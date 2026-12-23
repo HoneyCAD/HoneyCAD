@@ -1,9 +1,9 @@
 {
-  "app": "0.175.0",
+  "app": "0.176.0",
   "format": "HoneyCAD-Profil",
   "generator": "Ventilkappe",
   "name": "Standard",
-  "saved": "2026-12-23 20:02:47",
+  "saved": "2026-12-23 21:09:50",
   "settings": {
     "color": "#2b2b2b",
     "depth": 0.0,

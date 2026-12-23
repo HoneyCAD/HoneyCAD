@@ -161,7 +161,7 @@ Fünf eigene Add-ons sind schon eingeschaltet:
 - **Colorierer:** bemalt 3D-Modelle für den Mehrfarbdruck, mit Pinsel, Lasso und einem Füllwerkzeug, das Kanten erkennt
 - **CYMK Mischer** (experimentell): mischt viele Farben aus nur vier oder fünf Filamenten
 - **Wandlöcher:** Lochmuster durch die Wände, zum Beispiel Waben, Tropfen oder Voronoi
-- **Aufnahme:** nimmt das HoneyCAD-Fenster als Video auf
+- **Aufnahme:** nimmt das HoneyCAD-Fenster als Video auf, auf Wunsch als Ausschnitt in 16:9, 9:16, 4:3 und weiteren Formaten, der mit der Maus mitfährt
 - **Bilder importieren:** ein Bild als Vorlage zum Nachbauen
 
 So malst du im **Colorierer** eine Figur an: Farbe wählen und Flächen mit einem Klick füllen. Das Werkzeug „Höhe“ zieht einen Streifen mit einem Klick ganz um die Figur herum. Mit gedrückter rechter Maustaste drehst du sie und malst auf jeder Seite weiter, das Gesicht kommt mit dem Pinsel dazu.
@@ -420,7 +420,7 @@ Five add-ons of our own are already switched on:
 - **Colorierer:** paints 3D models for multi-colour printing, with a brush, a lasso and a fill tool that detects edges
 - **CYMK Mixer** (experimental): mixes many colours from only four or five filaments
 - **Wall holes:** hole patterns through the walls, for example honeycomb, teardrops or Voronoi
-- **Recording:** records the HoneyCAD window as a video
+- **Recording:** records the HoneyCAD window as a video, if you like as a section in 16:9, 9:16, 4:3 and other formats that moves with the mouse
 - **Import pictures:** a picture as a reference for modelling
 
 This is how you paint a figure in the **Colorierer**: choose a colour and fill areas with one click. The “Height” tool puts a stripe all the way around the figure with one click. Hold the right mouse button to turn the figure and keep painting on every side, then add the face with the brush.

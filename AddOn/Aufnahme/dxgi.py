@@ -4,7 +4,8 @@
 """Aufnahme - Bildschirmbild ueber die DXGI-Desktop-Duplizierung (Teil von Windows, per ctypes/COM, seit Add-on 0.3.0).
 
 Viel schneller als GDI-BitBlt (das zwingt DWM, das ganze Bild von der Grafikkarte zurueckzulesen): die Grafikkarte kopiert nur den
-Ausschnitt in eine Textur, die dann gelesen wird. Fenster mit WDA_EXCLUDEFROMCAPTURE (der rote Punkt) fehlen auch hier; der Mauszeiger
+Ausschnitt in eine Textur, die dann gelesen wird. Faehrt der Ausschnitt mit der Maus (wide, 0.4.0), bleibt der ganze
+Bildschirm als Textur auf der Grafikkarte: so stimmt der Ausschnitt auch, wenn sich seit dem letzten Bild nur seine Lage geaendert hat. Fenster mit WDA_EXCLUDEFROMCAPTURE (der rote Punkt) fehlen auch hier; der Mauszeiger
 ist nicht im Bild (wir zeichnen ihn selbst). Geht etwas nicht (anderer Grafikchip, gedrehter Bildschirm, Fernsitzung ...), wirft
 Duplicator einen OSError - capture.py nimmt dann GDI."""
 import ctypes
@@ -70,11 +71,14 @@ def _rel(obj):
 
 class Duplicator:
     """Ausschnitt rect = (x, y, b, h) in echten Bildpunkten (aufrufender Faden DPI-bewusst!). grab(px) schreibt das Bild in das
-    numpy-Feld px (h, b, 4, BGRX) - ohne neues Bild seit dem letzten Mal bleibt px, wie es ist. Nur in EINEM Faden benutzen."""
+    numpy-Feld px (h, b, 4, BGRX) - ohne neues Bild seit dem letzten Mal bleibt px, wie es ist. Nur in EINEM Faden benutzen.
+    have: es kam schon ein echtes Bild (vorher ist px leer - das allererste Bild von Windows ist oft schwarz und zaehlt nicht)"""
 
-    def __init__(self, rect):
-        self.dev = self.ctx = self.out = self.dup = self.stage = None
+    def __init__(self, rect, wide=False):
+        self.dev = self.ctx = self.out = self.dup = self.stage = self.full = None
         self.rect = tuple(int(v) for v in rect)
+        self.wide = bool(wide)
+        self.have = self.moved = False
         self.fresh = 0                      # wie viele neue Bilder kamen (Messung)
         try:
             self._open()
@@ -121,6 +125,7 @@ class Duplicator:
             if dsc.rotation not in (0, 1):
                 raise OSError('gedrehter Bildschirm')
             self.ox, self.oy = dsc.l, dsc.t
+            self.ow, self.oh = dsc.r - dsc.l, dsc.b - dsc.t
             dev, ctx = VP(), VP()
             _ok(d3d.D3D11CreateDevice(ad, 0, None, 0, None, 0, 7, ctypes.byref(dev), None, ctypes.byref(ctx)), 'D3D11CreateDevice')
             self.dev, self.ctx = dev, ctx
@@ -136,6 +141,12 @@ class Duplicator:
         _ok(_hr(self.dev, 5, (ctypes.POINTER(TEX_DESC), VP, ctypes.POINTER(VP)), ctypes.byref(td), None, ctypes.byref(st)),
             'CreateTexture2D')
         self.stage = st
+        if self.wide:                                               # ganzer Bildschirm, bleibt auf der Grafikkarte (DEFAULT)
+            td = TEX_DESC(self.ow, self.oh, 1, 1, 87, 1, 0, 0, 8, 0, 0)
+            fu = VP()
+            _ok(_hr(self.dev, 5, (ctypes.POINTER(TEX_DESC), VP, ctypes.POINTER(VP)), ctypes.byref(td), None, ctypes.byref(fu)),
+                'CreateTexture2D')
+            self.full = fu
         self.box = BOX(x - self.ox, y - self.oy, 0, x - self.ox + w, y - self.oy + h, 1)
 
     def _dup(self):
@@ -145,35 +156,30 @@ class Duplicator:
         d = VP()
         _ok(_hr(self.out, 22, (VP, ctypes.POINTER(VP)), self.dev, ctypes.byref(d)), 'DuplicateOutput')
         self.dup = d
+        mode = (W.UINT * 16)()                               # DXGI_OUTDUPL_DESC: beginnt mit Breite und Hoehe
+        _void(d, 7, (VP,), ctypes.byref(mode))
+        if (mode[0], mode[1]) != (self.ow, self.oh):
+            raise OSError('Bildschirmaufloesung gewechselt')
 
     def move(self, x, y):
-        """Fenster verschoben: neuer Ausschnitt (gleiche Groesse, muss auf demselben Bildschirm bleiben)"""
+        """Ausschnitt verschoben (gleiche Groesse). Nicht mehr ganz auf demselben Bildschirm -> OSError"""
         w, h = self.rect[2], self.rect[3]
+        if x < self.ox or y < self.oy or x + w > self.ox + self.ow or y + h > self.oy + self.oh:
+            raise OSError('Ausschnitt liegt nicht mehr ganz auf dem Bildschirm')
         self.rect = (int(x), int(y), w, h)
+        self.moved = True
         self.box = BOX(x - self.ox, y - self.oy, 0, x - self.ox + w, y - self.oy + h, 1)
 
     def grab(self, px, timeout_ms=0):
         """neues Bild (falls da) in px kopieren -> True, wenn es neu war"""
-        info = (ctypes.c_byte * 64)()
-        res = VP()
-        hr = _hr(self.dup, 8, (W.UINT, VP, ctypes.POINTER(VP)), timeout_ms, ctypes.byref(info), ctypes.byref(res))
-        if hr == WAIT_TIMEOUT:
+        new = self._next(timeout_ms)
+        if self.full:
+            if not self.have or not (new or self.moved):
+                return False
+            self._copy(self.full)                            # der Ausschnitt aus dem gemerkten ganzen Bild
+        elif not new:
             return False
-        if hr == ACCESS_LOST:
-            self._dup()
-            return False
-        _ok(hr, 'AcquireNextFrame')
-        try:
-            tex = VP()
-            _ok(_hr(res, 0, (PG, ctypes.POINTER(VP)), ctypes.byref(IID_TEX2D), ctypes.byref(tex)), 'ID3D11Texture2D')
-            try:
-                _void(self.ctx, 46, (VP, W.UINT, W.UINT, W.UINT, W.UINT, VP, W.UINT, ctypes.POINTER(BOX)),
-                      self.stage, 0, 0, 0, 0, tex, 0, ctypes.byref(self.box))
-            finally:
-                _rel(tex)
-        finally:
-            _rel(res)
-            _hr(self.dup, 14, ())                            # ReleaseFrame
+        self.moved = False
         m = MAPPED()
         _ok(_hr(self.ctx, 14, (VP, W.UINT, W.UINT, W.UINT, ctypes.POINTER(MAPPED)), self.stage, 0, 1, 0, ctypes.byref(m)), 'Map')
         try:
@@ -186,8 +192,41 @@ class Duplicator:
         self.fresh += 1
         return True
 
+    def _copy(self, tex):
+        _void(self.ctx, 46, (VP, W.UINT, W.UINT, W.UINT, W.UINT, VP, W.UINT, ctypes.POINTER(BOX)),
+              self.stage, 0, 0, 0, 0, tex, 0, ctypes.byref(self.box))
+
+    def _next(self, timeout_ms):
+        """neues Bild des Bildschirms holen (wide: ganz merken, sonst gleich den Ausschnitt) -> True, wenn eins da war"""
+        info = (ctypes.c_int64 * 8)()                        # [0] = LastPresentTime
+        res = VP()
+        hr = _hr(self.dup, 8, (W.UINT, VP, ctypes.POINTER(VP)), timeout_ms, ctypes.byref(info), ctypes.byref(res))
+        if hr == WAIT_TIMEOUT:
+            return False
+        if hr == ACCESS_LOST:
+            self._dup()
+            return False
+        _ok(hr, 'AcquireNextFrame')
+        try:
+            if not info[0]:                                  # nur der Mauszeiger hat sich bewegt; ganz am Anfang: noch schwarz
+                return False
+            tex = VP()
+            _ok(_hr(res, 0, (PG, ctypes.POINTER(VP)), ctypes.byref(IID_TEX2D), ctypes.byref(tex)), 'ID3D11Texture2D')
+            try:
+                if self.full:
+                    _void(self.ctx, 47, (VP, VP), self.full, tex)         # CopyResource
+                else:
+                    self._copy(tex)
+            finally:
+                _rel(tex)
+            self.have = True
+            return True
+        finally:
+            _rel(res)
+            _hr(self.dup, 14, ())                            # ReleaseFrame
+
     def close(self):
-        for a in ('stage', 'dup', 'out', 'ctx', 'dev'):
+        for a in ('stage', 'full', 'dup', 'out', 'ctx', 'dev'):
             o = getattr(self, a, None)
             if o:
                 try:

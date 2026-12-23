@@ -3,7 +3,9 @@
 # Licensed under the GNU GPL v3 or later with the HoneyCAD add-on exception (see LICENSE and ADDON-EXCEPTION.md).
 """Aufnahme - HoneyCAD-Add-on: das HoneyCAD-Fenster als Video (MP4) aufnehmen.
 
-Menueleiste oben: "Aufnahme ▾" (Aufnahme starten, Aufnahmeordner wählen …, Einstellungen …). Waehrend der Aufnahme blinkt oben links
+Menueleiste oben: "Aufnahme ▾" (Aufnahme starten, Passendes Fenster aufnehmen …, Aufnahmeordner wählen …, Einstellungen …).
+"Passendes Fenster aufnehmen" (seit 0.4.0): Format und Videogroesse waehlen (fitwin.py), HoneyCAD bleibt, wie es ist, und ein Ausschnitt
+faehrt mit der Maus mit (follow.py). Waehrend der Aufnahme blinkt oben links
 in der 3D-Ansicht ein roter Punkt (eigenes kleines Fenster, per SetWindowDisplayAffinity von der Aufnahme ausgenommen);
 ein Klick darauf beendet sie. Bild: capture.py (GDI), Video: mfwriter.py (Media Foundation von Windows, keine Codecs dabei).
 Auftrag, Recherche und Stand: Claude-Context/WISSEN/Recorder_Auftrag.md."""
@@ -12,8 +14,10 @@ import os
 import time
 from ctypes import wintypes as W
 
+from . import follow
+
 DEF = dict(size='keep', notitle=True, scale=100, fps=30, codec='H.264', cursor=True, clicks=True, folder='', audio='',
-           maxmb=0)            # audio: '' = kein Ton, 'loop:<id>' Systemton, 'mic:<id>' Eingang; maxmb: Hoechstgroesse je Datei (0 = aus)
+           maxmb=0, fit='16:9', fitsize='1920x1080', smooth=True)            # audio: '' = kein Ton, 'loop:<id>' Systemton, 'mic:<id>' Eingang; maxmb: Hoechstgroesse je Datei (0 = aus)
 MAXMB = (0, 500, 1000, 2000, 4000)
 SIZES = ('keep', '1280x720', '1600x900', '1920x1080', '2560x1440')
 SCALES = (100, 75, 66, 50)
@@ -31,6 +35,8 @@ _last = None            # zuletzt beendete Aufnahme (fuer Tests und Meldung)
 _dot = None             # der rote Punkt (Toplevel)
 _winst = None           # Fensterzustand vor der Aufnahme
 _dlg = None             # Einstellungen-Fenster
+_fitdlg = None          # Fenster "Passendes Fenster aufnehmen"
+_box = None             # sichtbarer Rahmen um den Ausschnitt (follow.Kasten)
 _enc = None             # gefundene Encoder (einmal je Sitzung)
 
 
@@ -70,23 +76,27 @@ def register(api):
     _api = api
     api.add_translations(TEXTS)
     _btn = api.add_bar_button('Aufnahme', hint='Aufnahme (Add-on): das HoneyCAD-Fenster als Video aufnehmen (MP4)',
-                              menu=[('Aufnahme starten', toggle), ('Aufnahmeordner wählen …', choose_folder),
+                              menu=[('Aufnahme starten', toggle), ('Passendes Fenster aufnehmen …', open_fit),
+                                    ('Aufnahmeordner wählen …', choose_folder),
                                     ('Einstellungen …', open_settings)])
     api.on_quit(_on_quit)
 
 
 def unregister(api):
-    global _dlg
+    global _dlg, _fitdlg
+    _cancel('start')
     stop(wait=True)
-    if _dlg is not None:
-        try:
-            _dlg.destroy()
-        except Exception:   # noqa
-            pass
-        _dlg = None
+    for d in (_dlg, _fitdlg):
+        if d is not None:
+            try:
+                d.destroy()
+            except Exception:   # noqa
+                pass
+    _dlg = _fitdlg = None
 
 
 def _on_quit():
+    _cancel('start')
     stop(wait=True)
     return True
 
@@ -104,7 +114,11 @@ def cfg():
               maxmb=isinstance(c['maxmb'], (int, float)) and c['maxmb'] >= 0)
     for k, good in ok.items():
         if not good:
-            c[k] = DEF[k]
+            c[k] = DEF[k]
+    if not isinstance(c['fit'], str) or c['fit'] not in follow.FORMATS:
+        c['fit'] = DEF['fit']
+    if c['fitsize'] not in [follow.size_text(s) for s in follow.FORMATS[c['fit']][1]]:
+        c['fitsize'] = follow.size_text(follow.FORMATS[c['fit']][2])
     return c
 
 
@@ -164,31 +178,97 @@ def toggle():
 def _label(on):
     try:
         _btn._menu.entryconfig(0, label=tr('Aufnahme beenden' if on else 'Aufnahme starten'))
+        _btn._menu.entryconfig(1, state='disabled' if on else 'normal')
     except Exception:   # noqa
         pass
 
 
 def start():
     """Fenster auf die gewaehlte Groesse bringen, kurz warten (Neuaufbau), dann aufnehmen"""
-    global _rec
-    if _rec is not None or os.name != 'nt':
-        return False
     c = cfg()
+    if not _ready(c):
+        return False
+    _close_fit()
+    _prepare(c)
+    _jobs['start'] = _api.app.after(400, lambda: _begin(c))
+    return True
+
+
+def _ready(c):
+    """kann es losgehen? (keine Aufnahme laeuft oder startet gerade, Encoder da)"""
+    if _rec is not None or 'start' in _jobs or os.name != 'nt':
+        return False
     if c['codec'] not in encoders():
         _api.error(tr('Windows bietet keinen Encoder für %s an.') % c['codec'] + '\n' +
                    tr('Bei Windows „N“-Ausgaben fehlt das Media Feature Pack.'))
         return False
-    _prepare(c)
-    _api.app.after(400, lambda: _begin(c))
     return True
 
 
-def _begin(c):
+# ------------------------------------------------------------------ Passendes Fenster aufnehmen (seit 0.4.0)
+def fit_area():
+    """(x, y, b, h) des HoneyCAD-Fensters in echten Bildpunkten, soweit es auf dem Bildschirm liegt"""
+    return follow.visible(_client(_api.app)[0])
+
+
+def _fit_info():
+    """eine Zeile zu den Einstellungen, die auch hier gelten"""
+    c = cfg()
+    return ' · '.join((tr('%d Bilder je Sekunde') % c['fps'], tr('mit Ton') if c['audio'] else tr('ohne Ton')))
+
+
+def open_fit():
+    """Fenster „Passendes Fenster aufnehmen“ -> das Toplevel (fuer Tests)"""
+    global _fitdlg
+    if _rec is not None or 'start' in _jobs:
+        return None
+    from . import fitwin
+    _close_fit()
+    c = cfg()
+    _fitdlg = fitwin.FitWindow(_api.app, tr, _api.colors(), c['fit'], tuple(int(v) for v in c['fitsize'].split('x')), c['smooth'],
+                               lambda: fit_area()[2:], start_fit, _fit_info, open_settings, _fit_closed)
+    return _fitdlg
+
+
+def _fit_closed():
+    global _fitdlg
+    _fitdlg = None
+
+
+def _close_fit():
+    if _fitdlg is not None:
+        try:
+            _fitdlg.close()
+        except Exception:   # noqa
+            _fit_closed()
+
+
+def start_fit(fmt, size, smooth=True):
+    """Aufnahme eines Ausschnitts im Format fmt, Videogroesse size = (b, h); das HoneyCAD-Fenster bleibt, wie es ist"""
+    s = _api.settings
+    s['fit'], s['fitsize'], s['smooth'] = fmt, follow.size_text(size), bool(smooth)
+    _api.save_settings()
+    c = cfg()
+    if not _ready(c):
+        return False
+    fit = tuple(int(v) for v in c['fitsize'].split('x'))
+    _jobs['start'] = _api.app.after(400, lambda: _begin(c, fit))         # das Auswahlfenster ist dann vom Bildschirm verschwunden
+    return True
+
+
+def _begin(c, fit=None):
     global _rec
     from . import capture
+    _jobs.pop('start', None)
     app = _api.app
     app.update_idletasks()
     (x, y, w, h), _f = _client(app)
+    fol = None
+    if fit:
+        area = follow.visible((x, y, w, h))
+        w, h = follow.crop(fit, area[2:])
+        fol = follow.Follow((w, h), area, c['smooth'])
+        x, y = fol.now()
     if _winst and c['size'] in SIZES[1:]:                 # gewaehlte Groesse genau (bei 150 % rundet die Umrechnung um 1 px)
         W_, H_ = (int(v) for v in c['size'].split('x'))
         if abs(w - W_) <= 2 and abs(h - H_) <= 2:
@@ -198,6 +278,8 @@ def _begin(c):
     lim = 4096 if c['codec'] == 'H.264' else 8192          # groesste Breite/Hoehe des Encoders (Microsoft und NVIDIA: 4096)
     sc = min(sc, lim / max(w, 1), lim / max(h, 1))
     ow, oh = (w, h) if sc >= 1 else (max(64, int(w * sc) // 2 * 2), max(64, int(h * sc) // 2 * 2))
+    if fol is not None:
+        ow, oh = fit                                       # genau die gewaehlte Videogroesse („Ausgabegröße“ gilt hier nicht)
     d = folder()
     try:
         os.makedirs(d, exist_ok=True)
@@ -214,20 +296,44 @@ def _begin(c):
             au = ('', kind == 'loop')           # Geraet abgesteckt: Standardgeraet dieser Art
             _api.message(tr('Tongerät nicht gefunden – das Standardgerät wird aufgenommen.'))
     rec = capture.Recorder((x, y, w, h), (ow, oh), int(c['fps']), path, c['codec'], bool(c['cursor']), bool(c['clicks']), audio=au,
-                           max_bytes=int(float(c['maxmb']) * 1e6), hwnd=_hwnd(app))
+                           max_bytes=int(float(c['maxmb']) * 1e6), hwnd=_hwnd(app), follow=fol)
     if _dot is not None:
         rec.no_click = _dot_rect(_dot)
     _show_dot()
+    if fol is not None:
+        _show_box(fol)
     err = rec.start()
     if err:
+        _hide_box()
         _hide_dot()
         _restore()
         _api.error(tr('Die Aufnahme konnte nicht starten:') + '\n' + err)
         return
     _rec = rec
     _label(True)
-    _api.message(tr('Aufnahme läuft – Klick auf den roten Punkt beendet sie.'))
+    _api.message(tr('Aufnahme läuft – der gelbe Rahmen folgt der Maus, Klick auf den roten Punkt beendet sie.') if fol is not None
+                 else tr('Aufnahme läuft – Klick auf den roten Punkt beendet sie.'))
     _jobs['watch'] = app.after(500, _watch)
+
+
+def _show_box(fol):
+    """sichtbarer Rahmen um den Ausschnitt (nicht im Video); klappt es nicht, geht es ohne weiter"""
+    global _box
+    _hide_box()
+    b = follow.Kasten(fol.now, fol.size, _hwnd(_api.app), _dpi_scale())
+    if b.start():
+        _box = b
+
+
+def _hide_box():
+    global _box
+    b, _box = _box, None
+    if b is not None:
+        b.stop()
+
+
+def _dpi_scale():
+    return _api.app.winfo_fpixels('1i') / 96.0 * max(1.0, _client(_api.app)[1])
 
 
 _jobs = {}
@@ -250,14 +356,17 @@ def _watch():
         stop()
         return
     try:
-        (x, y, _w, _h), _f = _client(_api.app)            # Fenster verschoben: Ausschnitt wandert mit (Groesse bleibt)
+        (x, y, w, h), _f = _client(_api.app)              # Fenster verschoben: Ausschnitt wandert mit (Groesse bleibt)
         if not _u32().IsIconic(_hwnd(_api.app)):
-            _rec.rect = (x, y) + _rec.rect[2:]
+            if _rec.follow is not None:
+                _rec.follow.area = follow.visible((x, y, w, h))
+            else:
+                _rec.rect = (x, y) + _rec.rect[2:]
         if _dot is not None:
             _rec.no_click = _dot_rect(_dot)
     except Exception:   # noqa
         pass
-    _jobs['watch'] = _api.app.after(500, _watch)
+    _jobs['watch'] = _api.app.after(500 if _rec.follow is None else 100, _watch)
 
 
 def _dot_rect(d):
@@ -275,6 +384,7 @@ def stop(wait=False):
     _rec = None
     rec.stop()
     _cancel('watch')
+    _hide_box()
     _hide_dot()
     _restore()
     _label(False)
@@ -566,7 +676,8 @@ def open_settings():
             v['folder'].set(os.path.normpath(p))
     ttk.Button(f, text=tr('Ändern …'), command=pick).grid(row=n, column=2, sticky='e', padx=(6, 0))
     note = tr('Der rote Punkt oben links in der 3D-Ansicht beendet die Aufnahme und ist im Video nicht zu sehen. Gespeichert wird als MP4 mit dem '
-              'Encoder von Windows.') + ' ' + tr('Größere Videos werden in mehrere Dateien geteilt („… (Teil 2).mp4“).')
+              'Encoder von Windows.') + ' ' + tr('Größere Videos werden in mehrere Dateien geteilt („… (Teil 2).mp4“).') + ' ' + tr(
+        'Fenstergröße und Ausgabegröße gelten nur für „Aufnahme starten“.')
     ttk.Label(f, style='Aufnahme.TLabel', text=note, wraplength=F['px'](560), justify='left').grid(
         row=n + 1, column=0, columnspan=3, sticky='w', pady=(8, 4))
 
@@ -594,6 +705,8 @@ def open_settings():
         s['folder'] = '' if os.path.normcase(os.path.normpath(fo)) == os.path.normcase(os.path.normpath(default)) else fo
         _api.save_settings()
         close()
+        if _fitdlg is not None:
+            _fitdlg.refresh_info()
         return True
 
     def close():

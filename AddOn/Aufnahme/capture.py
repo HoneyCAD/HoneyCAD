@@ -50,6 +50,7 @@ def win():
                              (u, 'GetAsyncKeyState', [ctypes.c_int], ctypes.c_short),
                              (u, 'GetCursorPos', [ctypes.POINTER(W.POINT)], W.BOOL), (u, 'IsIconic', [VP], W.BOOL),
                              (u, 'SetThreadDpiAwarenessContext', [VP], VP), (u, 'MonitorFromPoint', [W.POINT, W.DWORD], VP),
+                             (u, 'GetSystemMetrics', [ctypes.c_int], ctypes.c_int),
                              (g, 'CreateCompatibleDC', [VP], VP), (g, 'DeleteDC', [VP], W.BOOL), (g, 'DeleteObject', [VP], W.BOOL),
                              (g, 'SelectObject', [VP, VP], VP),
                              (g, 'CreateDIBSection', [VP, VP, W.UINT, ctypes.POINTER(VP), VP, W.DWORD], VP),
@@ -107,10 +108,11 @@ def ring(px, cx, cy, p, s=1.0):
 class Recorder:
     """rect = (x, y, b, h) Bildschirmbereich in ECHTEN Bildpunkten, size = (b, h) Ausgabe (kleiner = verkleinert).
     audio = None oder (Geraete-id, loop). max_bytes: ab dieser Groesse geht es in einer neuen Datei weiter (0 = nie).
-    hwnd: Fenster (minimiert -> letztes Bild bleibt stehen). start() -> None oder Fehlertext."""
+    hwnd: Fenster (minimiert -> letztes Bild bleibt stehen). follow: follow.Follow - der Ausschnitt faehrt mit der Maus (0.4.0),
+    size darf dann auch groesser als der Ausschnitt sein (Windows vergroessert). start() -> None oder Fehlertext."""
 
     def __init__(self, rect, size, fps, path, codec='H.264', cursor=True, clicks=True, audio=None, max_bytes=0, hwnd=None,
-                 scale=1.0, use_dxgi=True):
+                 scale=1.0, use_dxgi=True, follow=None):
         self.rect = tuple(int(v) for v in rect)
         self.size = tuple(int(v) for v in size)
         self.fps = int(fps)
@@ -124,6 +126,8 @@ class Recorder:
         self.scale = float(scale)          # Bildschirm-Skalierung (Klick-Kreis waechst mit)
         self.no_click = None               # (x0, y0, x1, y1): dort keine Klick-Kreise (roter Punkt)
         self.use_dxgi = use_dxgi
+        self.follow = follow
+        self.track = []                    # (Zeit, x, y) des Ausschnitts je Bild (nur mit follow; Messung)
         self.method = ''                   # 'DXGI' oder 'GDI' (womit das Bild geholt wird)
         self.dxgi_error = ''
         self.paths = [path]                # alle Teile
@@ -325,6 +329,19 @@ class Recorder:
             hot = cache[ci.hCursor] = (ii.xHotspot, ii.yHotspot)
         u.DrawIconEx(dc, ci.pt.x - self.rect[0] - hot[0], ci.pt.y - self.rect[1] - hot[1], ci.hCursor, 0, 0, 0, None, 3)
 
+    def _mask(self, px, x, y):
+        """was ueber das HoneyCAD-Fenster hinausgeht, bleibt schwarz (nur wenn es waehrend der Aufnahme kleiner gemacht wurde)"""
+        ax, ay, aw, ah = self.follow.area
+        h, w = px.shape[:2]
+        if ax > x:
+            px[:, :min(w, ax - x)] = 0
+        if ay > y:
+            px[:min(h, ay - y)] = 0
+        if ax + aw < x + w:
+            px[:, max(0, ax + aw - x):] = 0
+        if ay + ah < y + h:
+            px[max(0, ay + ah - y):] = 0
+
     def _cap(self):
         u, g = win()
         x, y, w, h = self.rect
@@ -343,7 +360,7 @@ class Recorder:
             if self.use_dxgi:                      # schneller: DXGI-Desktop-Duplizierung (Grafikkarte), sonst GDI-BitBlt
                 try:
                     from . import dxgi
-                    dup = dxgi.Duplicator((x, y, w, h))
+                    dup = dxgi.Duplicator((x, y, w, h), wide=self.follow is not None)
                     clean = np.zeros_like(big.px)
                 except Exception as ex:   # noqa
                     dup, self.dxgi_error = None, '%s: %s' % (type(ex).__name__, ex)
@@ -374,19 +391,28 @@ class Recorder:
                     k += 1
                     continue
                 nx, ny = self.rect[0], self.rect[1]        # das Fenster darf wandern (_watch setzt rect)
+                if self.follow is not None:                # der Ausschnitt faehrt mit der Maus
+                    nx, ny = self.follow.now()
+                    self.rect = (nx, ny, w, h)
+                    self.track.append((now - t0, nx, ny))
+                real = False
                 if dup is not None:
                     try:
                         if (nx, ny) != (x, y):
                             dup.move(nx, ny)
                         dup.grab(clean, 0)             # ohne neues Bild bleibt das letzte (Bildschirm hat sich nicht geaendert)
-                        np.copyto(big.px, clean)
+                        real = dup.have                # ganz am Anfang liefert Windows Schwarz: dann GDI (0.4.0)
+                        if real:
+                            np.copyto(big.px, clean)
                     except Exception as ex:   # noqa - z. B. auf einen anderen Bildschirm geschoben: ab hier GDI
                         dup.close()
                         dup, self.method, self.dxgi_error = None, 'GDI', '%s: %s' % (type(ex).__name__, ex)
                 x, y = nx, ny
-                if dup is None:
+                if not real:
                     g.BitBlt(big.dc, 0, 0, w, h, scr, x, y, SRCCOPY)
                     g.GdiFlush()
+                if self.follow is not None:
+                    self._mask(big.px, x, y)
                 if self.clicks:
                     with self._lock:
                         self._clicks = [c for c in self._clicks if now - c[0] < CLICK_S]

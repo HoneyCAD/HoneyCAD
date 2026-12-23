@@ -1,9 +1,9 @@
 {
-  "app": "0.175.0",
+  "app": "0.176.0",
   "format": "HoneyCAD-Profil",
   "generator": "Mutter",
   "name": "Standard",
-  "saved": "2026-12-23 20:02:46",
+  "saved": "2026-12-23 21:09:50",
   "settings": {
     "color": "#f2b632",
     "d": 6.0,

@@ -2,6 +2,12 @@ HoneyCAD - Änderungen
 =====================
 (Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben.)
 
+0.176.0 - 2026-12-23
+- Aufnahme, neuer Punkt „Passendes Fenster aufnehmen …“: Format (16:9, 9:16, 4:3, 3:4, 1:1, 4:5, 21:9) und Videogröße wählen, dann
+  „Starten“. HoneyCAD bleibt so groß, wie es ist; aufgenommen wird ein Ausschnitt um den Mauszeiger, der bis an den Rand des Fensters
+  mitfährt. Ein gelber Rahmen zeigt ihn an und ist im Video nicht zu sehen.
+- Aufnahme: Das erste Bild eines Videos ist nicht mehr schwarz.
+
 0.175.0 - 2026-12-23
 - Update-Fenster, neuer Knopf „Dateien prüfen“: HoneyCAD vergleicht seine Programmdateien mit GitHub und holt fehlende oder beschädigte neu.
   Gibt es schon eine neuere Version, wird stattdessen das ganze Update eingespielt, damit alle Dateien zusammenpassen.

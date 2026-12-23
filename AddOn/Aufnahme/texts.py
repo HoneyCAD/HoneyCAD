@@ -7,6 +7,35 @@ TEXTS = {
     'Aufnahme (Add-on): das HoneyCAD-Fenster als Video aufnehmen (MP4)': 'Recording (add-on): record the HoneyCAD window as a video (MP4)',
     'Aufnahme starten': 'Start recording',
     'Aufnahme beenden': 'Stop recording',
+    'Passendes Fenster aufnehmen …': 'Record a matching window …',
+    'Passendes Fenster aufnehmen': 'Record a matching window',
+    'Das HoneyCAD-Fenster bleibt, wie es ist. Aufgenommen wird ein Ausschnitt um den Mauszeiger – er fährt mit der Maus mit, höchstens bis '
+    'an den Rand des Fensters.':
+        'The HoneyCAD window stays as it is. A section around the mouse pointer is recorded – it moves with the mouse, but never beyond the '
+        'edge of the window.',
+    'Format': 'Format',
+    'Breitbild': 'Widescreen',
+    'Handy': 'Phone',
+    'Klassisch': 'Classic',
+    'Hochformat': 'Portrait',
+    'Quadrat': 'Square',
+    'Beitrag': 'Post',
+    'Kino': 'Cinema',
+    'Größe des Videos': 'Video size',
+    'Vorschau (Maus hineinbewegen)': 'Preview (move the mouse over it)',
+    'Aufgenommen wird ein Ausschnitt von %d × %d Bildpunkten aus deinem Fenster (%d × %d), in voller Schärfe.':
+        'A section of %d × %d pixels of your window (%d × %d) is recorded, at full sharpness.',
+    'Dein Fenster (%d × %d) ist dafür zu klein: aufgenommen wird der größte passende Ausschnitt (%d × %d) und auf %d × %d vergrößert. Eine '
+    'kleinere Videogröße wird schärfer.':
+        'Your window (%d × %d) is too small for this: the largest matching section (%d × %d) is recorded and enlarged to %d × %d. A smaller '
+        'video size will be sharper.',
+    'Ausschnitt sanft mitfahren lassen (ruhigeres Bild)': 'Let the section glide gently (calmer picture)',
+    'Starten': 'Start',
+    '%d Bilder je Sekunde': '%d frames per second',
+    'mit Ton': 'with sound',
+    'ohne Ton': 'without sound',
+    'Aufnahme läuft – der gelbe Rahmen folgt der Maus, Klick auf den roten Punkt beendet sie.':
+        'Recording – the yellow frame follows the mouse, click the red dot to stop.',
     'Aufnahmeordner wählen …': 'Choose recording folder …',
     'Aufnahmeordner wählen': 'Choose recording folder',
     'Einstellungen …': 'Settings …',
@@ -52,5 +81,6 @@ TEXTS = {
     'Höchstgröße bitte als Zahl in MB oder GB eingeben, z. B. „750 MB“ oder „2 GB“ (leer = unbegrenzt).':
         'Please enter the maximum size as a number in MB or GB, e.g. “750 MB” or “2 GB” (empty = unlimited).',
     'Tongerät nicht gefunden – das Standardgerät wird aufgenommen.': 'Sound device not found – recording the default device.',
+    'Fenstergröße und Ausgabegröße gelten nur für „Aufnahme starten“.': 'Window size and output size only apply to “Start recording”.',
     'Größere Videos werden in mehrere Dateien geteilt („… (Teil 2).mp4“).': 'Larger videos are split into several files (“… (Teil 2).mp4”).',
 }

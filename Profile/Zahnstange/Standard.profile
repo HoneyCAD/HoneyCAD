@@ -1,0 +1,30 @@
+{
+  "app": "0.174.2",
+  "format": "HoneyCAD-Profil",
+  "generator": "Zahnstange",
+  "name": "Standard",
+  "saved": "2026-12-23 19:07:49",
+  "settings": {
+    "alpha": 20.0,
+    "base": 6.0,
+    "bore": 5.0,
+    "bore_f": "round",
+    "bore_l": 0.0,
+    "bore_r": 0.0,
+    "color": "#9aa0ab",
+    "fine": 1,
+    "flat": 0.0,
+    "hand": "r",
+    "helix": 20.0,
+    "mate": true,
+    "module": 2.0,
+    "style": "rack",
+    "teeth": 10,
+    "tol": 0.15,
+    "tooth": "spur",
+    "width": 10.0,
+    "z_pinion": 18
+  },
+  "title": "Zahnstange",
+  "version": 1
+}

@@ -1,0 +1,30 @@
+{
+  "app": "0.174.2",
+  "format": "HoneyCAD-Profil",
+  "generator": "Scharnier_mit_Stift",
+  "name": "Standard",
+  "saved": "2026-12-23 19:07:50",
+  "settings": {
+    "angle": 180.0,
+    "color": "#3b6fd6",
+    "corner_r": 2.0,
+    "fine": 1,
+    "finger_full": false,
+    "hole_d": 3.4,
+    "holes": 2,
+    "knuckle_d": 7.0,
+    "knuckles": 5,
+    "leaf_style": "plate",
+    "leaf_t": 2.4,
+    "leaf_w": 15.0,
+    "length": 40.0,
+    "pin_d": 3.0,
+    "pin_mode": "printed",
+    "screw": "M3",
+    "sink": "cone",
+    "style": "hg_pin",
+    "tol": 0.35
+  },
+  "title": "Scharnier mit Stift",
+  "version": 1
+}

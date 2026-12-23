@@ -1,0 +1,181 @@
+HoneyCAD - Änderungen
+=====================
+(Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben.)
+
+0.174.2 - 2026-12-23
+- „Über HoneyCAD“ ist ein eigenes Fenster mit anklickbaren Links: für Fragen, Fehler und Ideen zu den Issues auf GitHub und zur Projektseite.
+
+0.174.1 - 2026-12-23
+- Eigenschaften, Zeile „Toleranz“: Bei jedem Programmstart steht dort 0,15 mm (bisher 0,12 mm bzw. der zuletzt benutzte Wert). Ein selbst
+  eingetippter Wert gilt bis zum Beenden.
+- Der erste Wechsel ins Design „Hell“ oder „Dunkel“ hält das Fenster nicht mehr mehrere Sekunden an: Die Kachelbilder erscheinen nach und nach.
+
+0.174.0 - 2026-12-23
+- Selektive Rundung: Ecken, an denen Innen- und Außenkanten zusammentreffen (zum Beispiel die Innenecke einer Öffnung neben einem Pfosten),
+  werden glatt statt ausgefranst. Eine schon gespeicherte kaputte Ecke dieser Art heilt beim nächsten Klick auf eine Kante des Teils.
+- Schwierige Ecken (verschiedene Radien, vier und mehr Kanten) rechnet jetzt auch bei importierten und zusammengesetzten Teilen der genaue
+  Kern mit, wenn die Flächen eben sind.
+- Schneller: Ein Klick weit weg von den bisherigen Rundungen rechnet nur noch diese Kante, Rückgängig und derselbe Klick kommt sofort, und
+  aussichtslose Kanten werden früher gemeldet.
+
+0.173.0 - 2026-12-23
+- Neuer Generator „Rührbesen“ im neuen Ordner „Rührwerkzeuge“: Rühraufsatz für Bohrmaschine und Akkuschrauber. Einstellbar sind Anzahl, Größe
+  und Form der Schaufeln (offene Bügel oder volle Blätter, gerade oder verdreht), der Boden (Bogen oder flach und abgerundet für kleine
+  Becher), Länge und Dicke des Stabs und das Endstück (Sechskant, Quadrat, rund). In einem Stück druckt er hochkant ohne Stützen; geteilt
+  gibt es zwei liegende Hälften, Sechskant-Stecker und einen Ring, der sie zusammenhält.
+
+0.172.0 - 2026-12-23
+- Selektive Rundung: HoneyCAD merkt sich zu jedem Teil den scharfen Körper und alle Rundungen („round_save“, wenige KB im Projekt). Nach dem
+  Öffnen, Verschieben, Drehen, Spiegeln oder Skalieren wird damit sauber und schnell weitergerundet, ohne den Verlauf zu brauchen.
+- Stößt eine Kante an eine fertige Rundung ohne round_save (ältere Projekte, STL), erkennt HoneyCAD diese am Netz, nimmt sie kurz zurück und
+  setzt alles zusammen neu an.
+- Endet eine Rundung stumpf an einer Kante, lässt ein Klick auf das kleine Endstück sie rund auslaufen. Kleinste Reststücke werden nicht mehr
+  zerstückelt.
+- Pfosten neben einer Öffnung: Fuß, Pfostenkante und Rand laufen sauber ineinander. Zwei verschiedene Radien an einer Ecke lassen keine Nase
+  mehr stehen.
+- Geht etwas gerade nicht, erklärt das jetzt überall im Programm die kleine Karte neben dem Mauszeiger.
+
+0.171.1 - 2026-12-23
+- Wird HoneyCAD hart beendet oder stürzt es ab, enden jetzt auch seine Rechen-Hilfsprozesse sofort. Bisher konnten sie weiterrechnen und den
+  Rechner auslasten.
+- EXE: Beim Runden großer Körper konnte sich für 40 Sekunden ein zweites HoneyCAD-Fenster öffnen. Behoben.
+
+0.171.0 - 2026-12-23
+- Lässt sich beim selektiven Runden eine Kante nicht runden, erscheint neben der Klickstelle eine kleine Karte. Sie sagt, was los ist, und
+  nennt, was an dieser Stelle geht (zum Beispiel einen kleineren Radius, den HoneyCAD vorher ausprobiert hat).
+- Selektive Rundung: Geht eine innere Kante gerade in eine äußere über (Wand neben einer Öffnung), werden jetzt beide rund. Schwierige
+  Kanten sind deutlich schneller fertig, und eine ausgelassene Kante wird nicht mehr als gerundet gemeldet.
+- UI-Größe: Farbkacheln, Zeilen in „Aktionen & Teile“, Formen-Kacheln, Regler, Häkchen und Umbrüche in Eigenschaften, Fenstern und
+  mitgelieferten Add-ons wachsen jetzt mit. Add-ons bekommen dafür `api.colors()['px']`.
+
+0.170.2 - 2026-12-23
+- Selektive Rundung an Grundkörpern (Quader, Prisma, Keil, Dach, Pyramide, Kegel mit wenigen Seiten): Verschiedene Radien an Seiten, oben
+  und unten laufen sauber um die Ecken. Die Reihenfolge der Klicks spielt keine Rolle mehr, jede Kante behält genau ihr Maß, und die
+  Grundkörper bleiben änderbar.
+- Vor dem Übernehmen einer Rundung werden jetzt auch die Ecken geprüft; bleibt dort etwas scharf stehen, wird anders gerechnet.
+
+0.170.1 - 2026-12-23
+- Selektive Rundung: Sind die Seitenkanten schon rund, nimmt ein Klick auf den oberen oder unteren Rand jetzt den ganzen Rand, auch um
+  die runden Ecken herum. Ist der Rand zu groß für die Ecken, wird er auf das passende Maß begrenzt, und die Meldung nennt es.
+- Seitenkanten, oberer und unterer Rand dürfen verschiedene Radien haben; jede Kante behält ihr Maß.
+- Buchstaben und Schriftzüge lassen sich sauber runden und fasen, auch mit Serifen, spitzen Winkeln und sehr schmalen Strichen, und
+  deutlich schneller als bisher.
+- Auch an schrägen Wänden (Pyramidenstumpf, Dach) und am Fuß eines Sockels läuft die Rundung sauber um die Ecken.
+- An eine runde Fläche angeschmiegter Text bleibt beim Abrunden glatt.
+
+0.170.0 - 2026-12-22
+- „Update …“ steht jetzt unter „Über HoneyCAD“ (im Startmenü und unter Optionen) statt in der Leiste und sieht auf GitHub nach der
+  neuesten Version: Es zeigt, was neu ist, lädt sie mit Fortschrittsbalken, prüft die Prüfsumme, tauscht das Programm und startet neu.
+  Projekte, Einstellungen, eigene Profile und Add-ons bleiben erhalten. Gefragt wird nur nach einem Klick, nie von selbst. „Aus Datei …“
+  nimmt weiter ein RAR/ZIP-Archiv.
+- Geht beim Einspielen etwas schief, ist die bisherige Version wieder da; vom alten Programm bleiben keine Dateien liegen.
+- Deckel: „Magnete in den Ecken“ ist bei jedem Öffnen aus. Die übrigen Maße merkt sich das Fenster weiter.
+
+0.169.0 - 2026-12-22
+- Ansichtswürfel in neuer Form: ein honiggelber Körper mit 26 Flächen (Rhombenkuboktaeder), jede direkt anklickbar: sechs beschriftete
+  Seiten, zwölf Schrägen (zwischen zwei Seiten) und acht Dreiecke (über die Ecke). Die Fläche unter der Maus leuchtet hell auf. Die
+  Achsen X, Y und Z stehen mit Abstand daneben (auch im Zerschneider und im Colorierer).
+- Selektive Rundung: Werden beide Ränder eines dünnen Deckels gerundet, bleibt an den Ecken kein scharfes Stück mehr stehen. Die
+  Prüfung nach dem Klick erkennt jetzt auch solche winzigen Stellen.
+
+0.168.0 - 2026-12-22
+- Selektive Rundung neu gebaut für Kanten an ebenen Flächen: Deckel, Dosen und andere Generator-Teile mit runden Ecken werden auch an
+  den Ecken sauber rund. Jedes Ergebnis wird vor dem Übernehmen geprüft; geht eine Stelle nicht sauber, bleibt das Modell
+  unverändert und das Programm sagt es.
+- Ein Klick nimmt jetzt den ganzen Rand mit (auch bei grob geteilten Ecken und nach früheren Rundungen) und läuft nicht mehr um
+  scharfe Ecken herum weiter.
+- Kettengeflecht „HoneyCAD-Gewebe“: neu geformte Bögen mit deutlich mehr Luft dazwischen, rechnerisch zwei- bis dreimal so weit
+  biegbar und etwas fester. Vorgabe Rohrdicke 1,4 mm, kleinstes Rastermaß 11,25 mm.
+
+0.167.0 - 2026-12-22
+- Ansichtswürfel neu aufgebaut: In der Mitte steht ein kleiner Würfel, der nur noch die Aufschriften trägt. Rundherum schweben die
+  anklickbaren Teile, jede Sorte in eigener Farbe: sechs Glasplatten (gerade Ansichten), zwölf Stäbe (zwischen zwei Seiten) und acht
+  Kugeln (über die Ecke). Das Teil unter der Maus leuchtet honigfarben (auch im Zerschneider und im Colorierer).
+
+0.166.2 - 2026-12-22
+- Der Programmordner aus dem GitHub-Repo läuft jetzt vollständig: Die eine Datei, die für GitHub zu groß ist, liegt dort gepackt und wird
+  beim ersten Start von selbst ausgepackt.
+
+0.166.1 - 2026-12-22
+- Kettengeflecht: „Plattendicke“ macht nur noch die Platten dicker oder dünner, das Geflecht wird dabei nicht mehr breiter. Wächst das
+  Rastermaß wegen Rohrdicke, Toleranz oder Neigung, steht das jetzt da, und beim Zurückstellen geht es wieder zurück. Bei den
+  Drachenschuppen endet der Regler bei der Dicke, die noch passt. Das Fenster rechnet schneller, vor allem bei den Schuppen.
+- Ansichtswürfel: zwölf schwebende Stäbe rund um den Würfel statt der vier Pfeile. Sie drehen sich mit, jeder ist einzeln anklickbar
+  und führt zur Ansicht zwischen zwei Seiten (auch im Zerschneider).
+
+0.166.0 - 2026-12-22
+- Kettengeflecht: eigene Muster mit runden, geschlossenen Bögen. „HoneyCAD-Gewebe“ (Sechseck, jetzt mit Stern in der Mitte),
+  „Dreieck-Gewebe“ (runde Ecken, rechnerisch etwa doppelt so zugfest), „Bogenwaben“ (Sechsecke mit sechs dicken Bögen) und
+  Drachenschuppen mit Spitzbogen, die von oben ganz geschlossen sind. Ältere Projekte und Profile werden übernommen.
+- Ansichtswürfel: vier kleine Pfeile erscheinen beim Überfahren und drehen die Ansicht um 45 Grad (auch im Zerschneider);
+  Flächen und Ecken lassen sich wie bisher anklicken, der Rand einer Fläche gehört jetzt zur Fläche.
+
+0.165.0 - 2026-12-22
+- Werkzeug- und Generator-Fenster: Vorschau in 16:9 und perspektivisch wie das Hauptfenster (statt breitgezogen und parallel),
+  breitere Einstellungen links, breitere Rollbalken (auch Zerschneider, SVG Generator, CYMK Mischer und Colorierer).
+- Gussformen: Die Trennebene ist in „X-Ray“ violett eingezeichnet, mit Schnittlinie auf der Figur und gestrichelter Mitte
+  (abschaltbar); bei der negativen Gussform lassen sich Klemmen und Klammern in der Vorschau ausblenden.
+- Die Schnitt-Ansicht der Werkzeug-Fenster flimmert beim Drehen nicht mehr; Vorschau der Wandlöcher wächst mit dem Fenster.
+
+0.164.0 - 2026-12-22
+- Die mitgelieferten Add-ons (Bilder importieren, CYMK Mischer, Wandlöcher, Colorierer, Aufnahme) sind jetzt von Anfang an
+  eingeschaltet. Ausschalten geht wie bisher im Add-On Manager und bleibt gemerkt; fremde Add-ons sind weiterhin zuerst aus.
+- SVG Generator, SVG-Import, Kettengeflecht-Info und CYMK Mischer öffnen immer ganz auf dem Bildschirm (Knöpfe unten sichtbar).
+
+0.163.0 - 2026-12-22
+- Werkzeug- und Generator-Fenster und der Zerschneider öffnen in einer Größe passend zum Bildschirm, lassen sich mit der Maus
+  vergrößern/verkleinern (die Vorschau wächst mit) und merken sich ihre Größe; der SVG-Import hat eine größere Vorschau.
+- Eigenschaften-Feld: baut sich beim Auswählen in einem Zug auf statt Stück für Stück.
+- Bodenraster: Vorgabe 1 mm (feine Linien erscheinen, sobald sie weit genug auseinander liegen).
+- Beim Drehen der Ansicht etwas weniger Arbeit (Biene, Bildvergleich, Kantenglättung bei 4K).
+
+0.162.0 - 2026-12-21
+- Bildschirm-Skalierung und UI-Größe gründlich überarbeitet (geprüft bei 96 bis 192 dpi und 75 bis 150 %): Kachel-Leiste mit
+  allen Reitern, Griffe, Pfeile, Maßlinien, Ansichtswürfel, Biene, Startmenü und Fenster wie MCP, Verlauf und Druckerliste wachsen
+  mit, ebenso die linke Spalte aller Werkzeug- und Generator-Fenster; die Kurzhilfe links ist scrollbar und bricht um; die Startansicht passt zur Größe der Arbeitsplatte; der Ansichtswürfel
+  zeichnet beim Drehen schneller (scharf, sobald die Ansicht steht).
+- Startmenü: Schrift wächst mit der UI-Größe nur noch gedämpft mit, „Zurück zum Modell“ ist dezent grün.
+- Aufnahme 0.3.0: Bildschirmbild über DirectX (Desktop-Duplizierung) statt GDI, etwa viermal schneller, auch bei 4K ohne
+  ausgefallene Bilder; Windows verkleinert beim Schreiben; Hinweis, wenn ein Rechner die Bildrate nicht schafft.
+
+0.161.0 - 2026-12-21
+- Startmenü: Knopf „Über HoneyCAD“ unter „Zurück zum Modell“; das Logo ist deutlich größer.
+- „Über HoneyCAD“ nennt Kontakt und Projektseite (https://github.com/HoneyCAD).
+
+0.160.1 - 2026-12-21
+- UI-Größe: auch das Startmenü wächst ganz mit – Fenster, Logo, Abstände, Knöpfe und Kacheln, nicht nur die Schrift.
+
+0.160.0 - 2026-12-21
+- Optionen > „UI-Größe“: Stufen 75, 90, 100, 110, 125 und 150 % für alle Schriften, Menüs, Ränder und das Startmenü
+  (gilt nach einem Neustart, HoneyCAD fragt danach). Die bisherige Einstellung heißt jetzt „Icon-Größe anpassen …“.
+
+0.159.0 - 2026-12-21
+- Optionen > „Größe des Ansichtswürfels …“: der Würfel lässt sich wie die Biene von 50 bis 250 % einstellen; Kanten, Achsen
+  und Schrift wachsen mit, die Größe wird gemerkt.
+
+0.158.0 - 2026-12-21
+- Die EXE ist jetzt DPI-bewusst wie der Start mit Python: bei Bildschirm-Skalierung (z. B. 150 %) scharf statt von Windows
+  hochgezogen.
+- Aufnahme 0.2.1: der rote Punkt sitzt oben links in der 3D-Ansicht und ist so immer erreichbar, auch bei vielen Add-on-Knöpfen.
+
+0.157.0 - 2026-12-21
+- Add-on „Aufnahme“ 0.2.0: Ton wahlweise vom Mikrofon/Eingang oder als Systemton (AAC), Höchstgröße je Video (größere
+  Aufnahmen werden in „… (Teil 2).mp4“ usw. geteilt), auch in der EXE bei Bildschirm-Skalierung in echter Auflösung,
+  Klick-Kreis und roter Punkt wachsen mit der Skalierung, minimiertes Fenster hält das letzte Bild, verschobenes Fenster
+  wird verfolgt.
+
+0.156.0 - 2026-12-21
+- Neues Add-on „Aufnahme“ (Menüleiste „Aufnahme ▾“): nimmt das HoneyCAD-Fenster als MP4-Video auf, mit dem Encoder von
+  Windows (H.264, mit passender Grafikkarte auch H.265). Fenstergröße beim Start (ohne Titelleiste), Ausgabe verkleinern,
+  25/30/60/120 Bilder je Sekunde, Mauszeiger, Mausklicks als gelber Kreis, Aufnahmeordner wählbar. Ein blinkender roter
+  Punkt oben beendet die Aufnahme und ist im Video nicht zu sehen.
+
+0.155.2 - 2026-12-21
+- Lange Einstellungsspalten (Eigenschaften, Kachelseiten, Werkzeugfenster, Generatoren, Add-ons) scrollen ohne Schlieren -
+  mit dem Mausrad, weich und beim Ziehen an der Bildlaufleiste, auch auf langsameren Rechnern.
+- Lizenz: GNU GPL 3.0 oder später mit einer Ausnahme für Add-ons. Optionen > „Über HoneyCAD …“ zeigt Version und Lizenz;
+  THIRD_PARTY_LICENSES.md und der Ordner licenses nennen alle mitgelieferten fremden Bausteine.
+- Das Design „Frutiger Aero“ heißt jetzt „Honigglas“.
+- Die EXE bringt keine Einstellungen mehr mit: jede Installation legt beim ersten Start eigene an (mit eigenem MCP-Schlüssel).
+- Colorierer: „Farbränder glätten“ legt Farbgrenzen in die Mitte ihrer Rille und schneidet ausgefranste Ränder glatt;
+  die Form des Modells bleibt dabei gleich.

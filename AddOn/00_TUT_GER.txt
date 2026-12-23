@@ -1,0 +1,249 @@
+HoneyCAD – Eigene Add-ons schreiben (Anleitung, ab HoneyCAD 0.128.0)
+=====================================================================
+
+1. Was ist ein Add-on?
+----------------------
+Ein Add-on erweitert HoneyCAD um eigene Funktionen: neue Menüeinträge, eigene Fenster, neue Objekte,
+Importe, Rechnungen … – ohne dass HoneyCAD selbst geändert werden muss. Die Idee stammt aus Blender
+(Einstellungen > Add-ons).
+
+Jedes Add-on ist ein eigener Ordner im Ordner „AddOn“:
+  * im fertigen Programm: neben HoneyCAD.exe (neben „Modelle“ und „_internal“),
+  * beim Start aus dem Quelltext: im Programmordner (neben „hc“ und „Modelle“).
+
+Ein- und ausschalten: Optionen > Add-On Manager … – Haken setzen = aktiv. Das gilt sofort und
+bleibt auch nach einem Neustart so. Neue Add-ons sind zuerst aus
+(die fünf mitgelieferten sind ab HoneyCAD 0.164.0 von Anfang an eingeschaltet).
+
+
+2. Programmiersprache
+---------------------
+Add-ons werden in Python 3 geschrieben – in derselben Sprache wie HoneyCAD selbst (HoneyCAD 0.128.0
+benutzt Python 3.13). Du brauchst nur einen Texteditor (z. B. Notepad++, VS Code oder den Windows-Editor).
+Die Dateien müssen als UTF-8 gespeichert werden (Umlaute!).
+
+
+3. Aufbau eines Add-ons
+-----------------------
+  AddOn\
+    MeinAddon\              <- Ordnername = Name im Add-On Manager (ohne Punkt oder _ am Anfang)
+      addon.toml            <- Beschreibung (Name, Version, Text, wo es im Programm auftaucht)
+      __init__.py           <- der Python-Code (Pflicht)
+      helfer.py             <- weitere eigene Dateien (freiwillig), Bilder usw.
+
+HoneyCAD liest addon.toml, OHNE den Code auszuführen (wie Blender sein blender_manifest.toml). Erst
+wenn du den Haken setzt, wird __init__.py geladen und die Funktion register(api) aufgerufen.
+
+
+4. Die Beschreibung: addon.toml
+-------------------------------
+Das Format heißt TOML (einfache Zeilen „name = Wert“, Text in Anführungszeichen, # = Kommentar).
+
+  schema_version = 1
+  name = "MeinAddon"                       # Anzeigename
+  version = "1.0.0"                        # deine Versionsnummer
+  author = "Dein Name"
+  honeycad_min = "0.128.0"                 # ältere HoneyCAD-Versionen laden es nicht
+
+  description = "Was das Add-on macht (deutsch)."
+  description_en = "What the add-on does (English)."
+  location = "Datei → Mein Befehl …"       # wo man es im Programm findet
+  location_en = "File → My command …"
+
+  [permissions]                            # was das Add-on darf - nur zur Information für den Nutzer
+  Dateien = "liest die gewählte Datei"
+
+  [permissions_en]
+  files = "reads the chosen file"
+
+Alle Felder sind freiwillig. Fehlt addon.toml, zeigt der Add-On Manager den Ordnernamen.
+
+
+5. Der Code: __init__.py
+------------------------
+Zwei Funktionen, die HoneyCAD aufruft:
+
+  register(api)     beim Einschalten (und bei jedem Programmstart, solange das Add-on aktiv ist)
+  unregister(api)   beim Ausschalten (darf fehlen - Menüeinträge räumt HoneyCAD selbst weg)
+
+Das kleinste sinnvolle Add-on („Hallo Welt“):
+
+  # AddOn\HalloWelt\__init__.py
+  def register(api):
+      api.add_translations({'Hallo sagen': 'Say hello', 'Hallo aus meinem Add-on!': 'Hello from my add-on!'})
+      api.add_menu_item('options', 'Hallo sagen', lambda: api.message(api.tr('Hallo aus meinem Add-on!')))
+
+  def unregister(api):
+      pass
+
+Speichern, im Add-On Manager „Neu einlesen“ drücken, Haken bei „HalloWelt“ setzen – unter Optionen
+steht jetzt „Hallo sagen“. Ein Klick zeigt den Text unten in der Statuszeile.
+
+
+6. Was das api-Objekt kann
+--------------------------
+register(api) bekommt ein Objekt „api“ – darüber spricht dein Add-on mit HoneyCAD:
+
+  Menüs
+    api.add_menu_item(menu, text, befehl, after=None, before=None, separator=False)
+        menu: 'file' (Datei), 'edit' (Bearbeiten), 'view' (Ansicht), 'functions' (Funktionen), 'options' (Optionen)
+        text: deutscher Text; after/before: deutscher Text eines vorhandenen Eintrags (z. B. after='SVG importieren...')
+        Ohne after/before kommt der Eintrag ans Ende (im Menü 'file' vor „Beenden“).
+        Fehler in deinem Befehl fängt HoneyCAD ab und zeigt sie an.
+    api.add_bar_button(text, befehl=None, hint='', menu=None)          (seit HoneyCAD 0.138.0)
+        Knopf oben in der Menüleiste, rechts neben „Optionen“. hint: Text in der Statuszeile.
+        menu = [('Eintrag', befehl), None, ...] macht daraus ein Auswahlmenü „text ▾“ (None = Trennlinie).
+        Beispiel: AddOn/CYMKMischer/__init__.py.
+
+  Eigenes Merkmal am Objekt                                          (seit HoneyCAD 0.139.0)
+    api.add_feature('x_name', apply, 'Anzeigename', norm=None)
+        Ein Merkmal wie „Aushöhlen“ oder „Oberfläche“: der Wert steht im Objekt unter obj.params['x_name'] (Schlüssel
+        beginnt mit x_) und wird mit dem Projekt gespeichert. HoneyCAD ruft apply(obj, netz) bei jedem Neu-Rechnen auf -
+        nach Aushöhlung und Oberfläche, vor der Toleranz - mit dem Netz des Objekts in Einheitskoordinaten
+        (npmesh: tri_array, mal obj.size = mm). apply gibt ein neues Netz zurück (z. B. npmesh.LazyBase) oder None
+        (dann bleibt es ohne). Weil das Merkmal aus der Form in ihrer JETZIGEN Größe neu gerechnet wird, bleiben Maße
+        in mm gleich, wenn das Objekt größer oder kleiner wird.
+        norm(wert) -> hashbarer Wert (Tupel statt Listen) oder None; wird beim Setzen und Laden benutzt.
+        Ist das Add-on aus, bleibt der Wert im Objekt, wirkt aber nicht.
+    api.set_param(obj, 'x_name', wert)       Wert setzen (None = entfernen) - mit Rückgängig, neu rechnen, neu zeichnen
+    obj._base_unoffset(stop='x_name')         das Netz VOR deinem Merkmal (z. B. für eine Vorschau im eigenen Fenster)
+        Achtung: ein Merkmal rechnet bei JEDER Größenänderung neu. Ist das teuer (viele Löcher, große Netze), ruckelt
+        das Strecken - dann besser fest einrechnen (nächster Punkt).
+
+  Festes Netz (fest einrechnen)                                      (seit HoneyCAD 0.139.1)
+    api.set_mesh(obj, dreiecke, color=None, undo=True)
+        Das Objekt wird an seiner Stelle ein Netz: dreiecke = Feld (n, 3, 3) in Einheitskoordinaten des Objekts
+        (wie bei apply; Netz in mm geteilt durch obj.size). Lage, Drehung, Größe und Name bleiben, die Farbe auch
+        (color: neue Farbe). Alles, was schon im Netz steckt (Grundform, Verformung, Aushöhlung, Oberfläche, Merkmale),
+        fällt weg - nur die Toleranz bleibt und wirkt weiter. Beim Strecken wird das Netz danach nur mitgestreckt.
+        Mit Rückgängig (Strg+Z). Netz vorher z. B. mit obj._base_unoffset() holen (ohne Toleranz). Ein fester
+        AMS-Steckplatz (3MF) bleibt auch. Ist der Verlauf-Rückblick offen, wird er erst geschlossen; steht obj dann nicht
+        im Entwurf (z. B. eine Kopie aus dem Rückblick), kommt ValueError. Werkzeug-Modi an obj (Biegen, Text, selektives
+        Glätten) werden beendet. set_param prüft das seit 0.139.1 genauso.
+        Beispiel: AddOn/Wandloecher („Übernehmen“ in window.py; alte Projekte mit Merkmal: __init__._apply_old).
+        Seit 0.152.0 auch: colors=[...] = Farbe je Dreieck (hex oder None = Objektfarbe), params={...} = Werte, die danach
+        in obj.params stehen sollen (None = entfernen). Beispiel: AddOn/Colorierer (commit.py).
+
+  KI-Anbindung (MCP), seit HoneyCAD 0.152.0
+    api.add_mcp_tool(name, beschreibung, schema, fn, write=True, title=None)
+        Werkzeug für den MCP-Server: Eine KI (z. B. Claude) kann es aufrufen, solange das Add-on an ist. name = kleine
+        Buchstaben, Ziffern, _; beschreibung = kurz und genau, für die KI geschrieben; schema = JSON-Schema der Eingaben
+        ({'type': 'object', 'properties': {...}, 'required': [...]}). fn(**eingaben) läuft im Hauptfaden und gibt ein dict
+        zurück; '__image__': PIL-Bild wird als Bild mitgeschickt. ValueError('Text') kommt als Fehlermeldung bei der KI an.
+        write=False: auch im Nur-Lesen-Modus erlaubt. Die KI muss ihre Werkzeugliste nach dem Einschalten neu laden.
+        In addon.toml: mcp = "name1, name2" - dann sagt HoneyCAD der KI auch bei ausgeschaltetem Add-on, dass es das gibt.
+    api.addon('Ordnername')     Modul eines anderen Add-ons, wenn es an ist, sonst None (dann ohne seine Funktionen weiter
+                                und dem Nutzer sagen, was fehlt - Beispiel: Colorierer und CYMK Mischer)
+    api.on_quit(funktion)       wird vor dem Beenden von HoneyCAD gefragt; False = nicht beenden (z. B. Offenes im Fenster)
+
+  Sprache
+    api.add_translations({'deutscher Text': 'English text', ...})   eigene Übersetzungen anmelden
+    api.tr('deutscher Text')    Text in der eingestellten Sprache (für zusammengesetzte Texte: api.tr('Breite: %s mm') % wert)
+    api.lang                    'de' oder 'en'
+    Tipp: Schreibe alle Texte im Code auf Deutsch und melde die englischen mit add_translations an. Menüs,
+    Knöpfe und Fenstertitel übersetzt HoneyCAD dann von selbst.
+
+  Objekte
+    api.objects()               alle Objekte des Entwurfs (Liste)
+    api.selected()              die ausgewählten Objekte
+    api.add_object(obj)         neues Objekt einfügen (mit Rückgängig, Strg+Z) und auswählen
+    api.add_image_plane(bild, breite_mm=100, orientation='top', opacity=1.0, name=None)
+                                Bild als Ebene einfügen (Vorlage) - bild = Dateiname oder PIL-Bild;
+                                orientation: 'top' liegend, 'front' stehend von vorne, 'side' stehend von rechts
+    api.redraw()                Ansicht neu zeichnen
+
+    Ein neues Objekt baust du mit HoneyCAD-Mitteln:
+      from hc import scene
+      wuerfel = scene.Obj('box', pos=(0, 0, 10), size=(20, 20, 20), color='#e8554e', name='Mein Würfel')
+      api.add_object(wuerfel)
+    Arten (kind) u. a.: 'box' (Quader), 'cylinder', 'sphere', 'cone', 'pyramid', 'torus', 'tube', 'wedge', 'roof',
+    'star', 'heart', 'text' (params={'text': 'Hallo'}). pos = Mitte in mm, size = Breite/Tiefe/Höhe in mm,
+    rot = Drehung in Grad um x, y, z.
+
+  Meldungen, Dateien
+    api.message(text)           kurze Meldung in der Statuszeile
+    api.error(text)             Fehlerfenster
+    api.ask_open_file(titel, [('Bilder', '*.png *.jpg'), ('Alle Dateien', '*.*')])   Datei wählen -> Pfad oder ''
+
+  Eigene Einstellungen (bleiben über den Neustart)
+    api.settings['breite'] = 80     ein dict nur für dein Add-on
+    api.save_settings()             speichern
+
+  Eigene Fenster
+    api.app                     das HoneyCAD-Hauptfenster (tkinter) - als Eltern-Fenster für tk.Toplevel(api.app)
+    api.colors()                Farben/Schriften des Designs: bg, panel, panel2, fg, muted, accent, font, font_b;
+                                px(n) = Pixelmaß, das mit der UI-Größe mitwächst (ab 0.171.0)
+
+  Sonstiges
+    api.name, api.key           Name / Ordnername deines Add-ons
+    api.folder                  Pfad deines Add-on-Ordners (z. B. für eigene Bilder)
+    api.version                 HoneyCAD-Version, api.api_version = Fassung dieser Schnittstelle (1)
+
+  Fortgeschritten: über api.app kommst du an alles im Programm. Das ist mächtig, kann sich aber mit
+  neuen HoneyCAD-Versionen ändern. Was über die api-Funktionen geht, bleibt stabil.
+
+
+7. Mehrere Dateien, Bibliotheken
+--------------------------------
+  * Eigene Python-Dateien im Add-on-Ordner holst du mit relativem Import:   from . import helfer
+  * Dateien neben dem Code findest du über api.folder:   os.path.join(api.folder, 'symbol.png')
+  * Verfügbar sind: die Python-Standardbibliothek (json, csv, math, re, datetime, zipfile, urllib …),
+    numpy, Pillow (PIL), tkinter, manifold3d und alles aus HoneyCAD (Paket „hc“).
+  * In der fertigen EXE kann man nichts mit pip nachinstallieren. Reine Python-Bibliotheken (ohne .pyd/.dll)
+    legst du in deinen Add-on-Ordner und importierst sie relativ.
+
+
+8. Testen und Fehler finden
+---------------------------
+  * Nach jeder Änderung am Code: Add-On Manager > „Neu einlesen“ (lädt aktive Add-ons neu, kein Neustart nötig).
+  * Fehler beim Laden stehen rot im Add-On Manager (Fehlertext + Zeile). HoneyCAD läuft weiter.
+  * Startest du HoneyCAD aus dem Quelltext (python honeycad.py), erscheinen print()-Ausgaben und der volle
+    Fehlertext in der Konsole. In der EXE gibt es keine Konsole – dann api.message() oder eine Log-Datei nutzen.
+  * tkinter (Fenster, Menüs) nur im Hauptablauf benutzen, nicht aus eigenen Threads.
+  * Lange Rechnungen blockieren die Oberfläche – lieber in kleinen Schritten mit api.app.after(…).
+  * Tasten und Mausrad nur an das eigene Fenster binden (fenster.bind(…)), nie bind_all/unbind_all: das ersetzt oder
+    löscht die Belegung des ganzen Programms (z. B. zoomt das Mausrad danach nicht mehr).
+  * Tasten in deinem Fenster lösen keine Kürzel der Ansicht aus (seit HoneyCAD 0.129.1: Entf, Pfeile, Buchstaben und
+    Strg+C/V/D/Z wirken nur im Hauptfenster; Esc und Strg+S überall) – du kannst sie in deinem Fenster frei belegen.
+
+
+9. Weitergeben
+--------------
+Den Add-on-Ordner zippen. Wer ihn bekommt, entpackt ihn in seinen Ordner „AddOn“, drückt im
+Add-On Manager „Neu einlesen“ und setzt den Haken.
+
+Lizenz: HoneyCAD steht unter der GNU GPL 3 (oder später) mit einer Ausnahme für Add-ons (Datei ADDON-EXCEPTION.md
+neben dem Programm). Ein Add-on, das HoneyCAD nur über das api-Objekt aus Abschnitt 6 nutzt (und scene.Obj wie dort
+gezeigt), darf unter einer Lizenz deiner Wahl stehen – auch einer nicht freien. Wer weitere Teile von HoneyCAD nutzt
+(über api.app oder indem er andere Module von HoneyCAD importiert) oder Code aus HoneyCAD kopiert, muss sein Add-on
+unter der GPL (oder einer mit ihr verträglichen Lizenz) weitergeben.
+
+
+10. Sicherheit
+--------------
+Add-ons sind Python-Programme und laufen mit allen Rechten von HoneyCAD: sie können Dateien lesen,
+schreiben und löschen und ins Internet gehen. Aktiviere nur Add-ons aus Quellen, denen du vertraust,
+und schau dir fremden Code vorher an. Schreibe deine eigenen Add-ons so, dass sie nichts ungefragt löschen.
+
+
+11. Beispiel zum Abschauen
+--------------------------
+Der Ordner „PictureImport“ ist ein vollständiges Add-on: Datei > Bild importieren … lädt ein PNG-, JPG-
+oder BMP-Bild als Ebene, mit eigenem Fenster (Breite, Ausrichtung, Deckkraft), Übersetzungen und
+gespeicherten Einstellungen. Bild-Ebenen sind Vorlagen: sie werden nicht exportiert und nicht gruppiert.
+
+
+12. Für Blender-Kenner
+----------------------
+  * addon.toml entspricht blender_manifest.toml (bzw. bl_info), register/unregister wie in Blender.
+  * Statt bpy gibt es das api-Objekt; Menüeinträge räumt HoneyCAD beim Ausschalten selbst weg.
+  * Aktiv-Liste: Blender speichert sie in den Einstellungen – HoneyCAD in einstellungen.json („addons_on“).
+
+
+Häufige Fehler
+--------------
+  * „keine __init__.py im Ordner“    -> Datei fehlt oder heißt anders (z. B. __init__.py.txt).
+  * „braucht HoneyCAD … oder neuer“  -> honeycad_min in addon.toml ist höher als deine HoneyCAD-Version.
+  * „addon.toml: …“                  -> Tippfehler in der Beschreibung (Anführungszeichen vergessen?).
+  * SyntaxError / NameError          -> Fehler im Python-Code; die Zeile steht im Add-On Manager.
+  * Menüeintrag fehlt                -> Haken gesetzt? Menüname richtig ('file', 'edit', 'view', 'functions', 'options')?

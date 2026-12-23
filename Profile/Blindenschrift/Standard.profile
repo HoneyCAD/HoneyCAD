@@ -1,0 +1,31 @@
+{
+  "app": "0.174.2",
+  "format": "HoneyCAD-Profil",
+  "generator": "Blindenschrift",
+  "name": "Standard",
+  "saved": "2026-12-23 19:07:50",
+  "settings": {
+    "align": "left",
+    "cell_b": 6.2,
+    "color": "#2b2b2b",
+    "corner_r": 2.0,
+    "de_caps": "normal",
+    "dot_a": 2.5,
+    "dot_d": 1.5,
+    "dot_h": 0.7,
+    "fine": 1,
+    "fr_digits": "antoine",
+    "lang": "de",
+    "line_c": 10.0,
+    "margin": 4.0,
+    "max_cells": 0,
+    "plate": true,
+    "plate_t": 2.0,
+    "size_std": "sign",
+    "style": "braille",
+    "text": "Braille",
+    "tol": 0.15
+  },
+  "title": "Blindenschrift",
+  "version": 1
+}

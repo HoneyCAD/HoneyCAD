@@ -1,0 +1,24 @@
+# HoneyCAD add-on description / Beschreibung eines HoneyCAD-Add-ons.
+# HoneyCAD reads this file WITHOUT running any code (like Blender's blender_manifest.toml).
+# HoneyCAD liest diese Datei, OHNE Code auszufuehren (wie Blenders blender_manifest.toml).
+
+schema_version = 1
+name = "Aufnahme"
+version = "0.3.0"
+author = "HoneyCAD"
+honeycad_min = "0.156.0"
+
+description = "Nimmt das HoneyCAD-Fenster als Video (MP4) auf – mit dem Encoder, den Windows mitbringt (H.264, mit passender Grafikkarte auch H.265). Fenstergröße beim Start wählbar (ohne Titelleiste), Ausgabe verkleinern, 25 bis 120 Bilder je Sekunde, Mauszeiger und Mausklicks als gelber Kreis, Ton vom Mikrofon oder Systemton, große Videos in mehrere Dateien geteilt. Ein blinkender roter Punkt oben links in der 3D-Ansicht beendet die Aufnahme und ist im Video nicht zu sehen."
+description_en = "Records the HoneyCAD window as a video (MP4) – with the encoder that comes with Windows (H.264, with a suitable graphics card also H.265). Choose the window size at start (without title bar), shrink the output, 25 to 120 frames per second, mouse pointer and clicks as a yellow circle, sound from a microphone or the system, large videos split into several files. A blinking red dot at the top left of the 3D view stops the recording and does not appear in the video."
+location = "Menüleiste oben: Aufnahme ▾"
+location_en = "Top menu bar: Recording ▾"
+
+[permissions]
+Dateien = "schreibt Videos nur in den gewählten Aufnahmeordner (sonst „Aufnahmen“ im HoneyCAD-Ordner)"
+Bildschirm = "nimmt nur den Bereich des HoneyCAD-Fensters auf, solange die Aufnahme läuft"
+Ton = "nimmt nur auf, wenn du in den Einstellungen ein Tongerät wählst"
+
+[permissions_en]
+files = "writes videos only to the chosen recording folder (otherwise “Aufnahmen” in the HoneyCAD folder)"
+screen = "records only the area of the HoneyCAD window while recording"
+sound = "records only if you choose a sound device in the settings"

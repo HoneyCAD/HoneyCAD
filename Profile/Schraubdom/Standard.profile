@@ -1,0 +1,33 @@
+{
+  "app": "0.174.2",
+  "format": "HoneyCAD-Profil",
+  "generator": "Schraubdom",
+  "name": "Standard",
+  "saved": "2026-12-23 19:07:50",
+  "settings": {
+    "chamfer": 0.6,
+    "color": "#3b6fd6",
+    "depth": 0.0,
+    "fillet": 1.5,
+    "fine": 1,
+    "fix": "insert",
+    "height": 12.0,
+    "ins_d": 0.0,
+    "ins_l": 0.0,
+    "nut_h": 0.0,
+    "nut_s": 0.0,
+    "od": 0.0,
+    "plate": false,
+    "plate_t": 2.0,
+    "plate_w": 24.0,
+    "rib_h": 70.0,
+    "rib_l": 4.0,
+    "rib_t": 1.2,
+    "ribs": 0,
+    "size": "M3",
+    "style": "boss",
+    "tol": 0.15
+  },
+  "title": "Schraubdom",
+  "version": 1
+}

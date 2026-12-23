@@ -1,0 +1,31 @@
+{
+  "app": "0.174.2",
+  "format": "HoneyCAD-Profil",
+  "generator": "Mutter",
+  "name": "Standard",
+  "saved": "2026-12-23 19:07:50",
+  "settings": {
+    "color": "#f2b632",
+    "d": 6.0,
+    "drive": "none",
+    "fine": 1,
+    "form": "iso",
+    "hand": "r",
+    "head": "hex",
+    "head_d": 10.0,
+    "head_h": 4.0,
+    "layout": "mesh",
+    "length": 20.0,
+    "mate": false,
+    "nut_h": 5.0,
+    "nut_s": 10.0,
+    "pitch": 1.0,
+    "size": "M6",
+    "starts": 1,
+    "style": "nut",
+    "thread_len": 0.0,
+    "tol": 0.15
+  },
+  "title": "Mutter",
+  "version": 1
+}

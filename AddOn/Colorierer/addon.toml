@@ -1,0 +1,15 @@
+# HoneyCAD add-on description / Beschreibung eines HoneyCAD-Add-ons.
+# HoneyCAD reads this file WITHOUT running any code (like Blender's blender_manifest.toml).
+# HoneyCAD liest diese Datei, OHNE Code auszufuehren (wie Blenders blender_manifest.toml).
+
+schema_version = 1
+name = "Colorierer"
+version = "0.1.4"
+author = "HoneyCAD"
+honeycad_min = "0.152.0"
+mcp = "paint_start, paint_view, paint, paint_finish …"
+
+description = "Bemalt 3D-Modelle für den Druck mit mehreren Farben. Malmodus mit großer 3D-Ansicht (Steuerung wie im Hauptfenster), Pinsel, Lasso, Höhenstreifen, Pipette und einem Füllwerkzeug, das Rillen und Kanten erkennt; erhabene oder vertiefte Stellen und die Gegenseite auf Wunsch gleich mit. Zusammen mit dem Add-on „CYMK Mischer“ zeigt die Palette Farben, die sich aus fünf Rollen mischen lassen (Bambu Lab P3C, H3C). Export: Datei > Export als 3MF, in Bambu Studio fertig bemalt. Auch eine KI kann darüber malen (MCP)."
+description_en = "Paints 3D models for multi-colour printing. Paint mode with a large 3D view (same controls as the main window), brush, lasso, height band, pipette and a fill tool that detects grooves and edges; raised or recessed parts and the opposite side can be included automatically. Together with the add-on “CYMK Mixer” the palette shows colours that can be mixed from five spools (Bambu Lab P3C, H3C). Export: File > Export as 3MF, ready-painted in Bambu Studio. An AI can paint with it too (MCP)."
+location = "Menüleiste oben: Colorierer ▾"
+location_en = "Top menu bar: Colourer ▾"

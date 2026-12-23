@@ -1,0 +1,32 @@
+{
+  "app": "0.174.2",
+  "format": "HoneyCAD-Profil",
+  "generator": "Rastscharnier",
+  "name": "Standard",
+  "saved": "2026-12-23 19:07:50",
+  "settings": {
+    "angle": 180.0,
+    "bump": 0.7,
+    "color": "#8cc84b",
+    "corner_r": 2.0,
+    "fine": 1,
+    "finger_full": false,
+    "grip": 0.4,
+    "hole_d": 3.4,
+    "holes": 2,
+    "knuckle_d": 7.0,
+    "knuckles": 5,
+    "layout": "print",
+    "leaf_style": "plate",
+    "leaf_t": 2.4,
+    "leaf_w": 15.0,
+    "length": 40.0,
+    "pin_d": 3.0,
+    "sink": "cone",
+    "steps": 4,
+    "style": "hg_detent",
+    "tol": 0.35
+  },
+  "title": "Rastscharnier",
+  "version": 1
+}

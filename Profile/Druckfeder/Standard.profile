@@ -1,0 +1,26 @@
+{
+  "app": "0.174.2",
+  "format": "HoneyCAD-Profil",
+  "generator": "Druckfeder",
+  "name": "Standard",
+  "saved": "2026-12-23 19:07:50",
+  "settings": {
+    "color": "#e8554e",
+    "dm": 20.0,
+    "emod": 2000.0,
+    "ends": "ring",
+    "fine": 1,
+    "hand": "r",
+    "length": 40.0,
+    "mat": "petg",
+    "section": "rect",
+    "style": "spr_comp",
+    "tol": 0.15,
+    "turns": 5.0,
+    "wire_d": 2.0,
+    "wire_h": 1.6,
+    "wire_w": 2.4
+  },
+  "title": "Druckfeder",
+  "version": 1
+}

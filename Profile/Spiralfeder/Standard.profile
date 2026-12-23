@@ -1,0 +1,33 @@
+{
+  "app": "0.174.2",
+  "format": "HoneyCAD-Profil",
+  "generator": "Spiralfeder",
+  "name": "Standard",
+  "saved": "2026-12-23 19:07:50",
+  "settings": {
+    "bore": 5.0,
+    "bore_f": "round",
+    "bore_l": 0.0,
+    "bore_r": 0.0,
+    "color": "#f2b632",
+    "emod": 2000.0,
+    "end": "eye",
+    "eye_d": 3.2,
+    "eye_d_f": "round",
+    "eye_d_l": 0.0,
+    "eye_d_r": 0.0,
+    "fine": 1,
+    "flat": 0.0,
+    "gap": 1.4,
+    "hand": "r",
+    "hub_d": 10.0,
+    "mat": "petg",
+    "style": "spr_spiral",
+    "thick": 1.0,
+    "tol": 0.15,
+    "turns": 6.0,
+    "width": 6.0
+  },
+  "title": "Spiralfeder",
+  "version": 1
+}

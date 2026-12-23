@@ -1,0 +1,12 @@
+Freie Schriften, die HoneyCAD beiliegen (seit 0.153.2). Alle stehen unter der SIL Open Font License 1.1: frei nutzbar, auch gewerblich, und sie
+dürfen mit dem Programm weitergegeben werden. Bedingung: die Lizenztexte (OFL_*.txt) bleiben dabei, die Schriften werden nicht einzeln verkauft.
+
+  ArchivoBlack-Regular.ttf      Archivo Black      Vorgabe für den großen Buchstaben im Text-Großbuchstaben (wie Arial Black)
+  ComicRelief-Regular.ttf       Comic Relief       Vorgabe für die Schrift darüber (wie Comic Sans MS)
+  LiberationSans-Regular/Bold   Liberation Sans    springt ein, wenn Arial fehlt (gleiche Buchstabenbreiten)
+  LiberationMono-Regular.ttf    Liberation Mono    springt ein, wenn Courier New fehlt (gleiche Buchstabenbreiten)
+
+Quellen (2026-12-20, unverändert):
+  https://github.com/google/fonts/tree/main/ofl/archivoblack        Version 1.006
+  https://github.com/google/fonts/tree/main/ofl/comicrelief         Version 1.200
+  https://github.com/liberationfonts/liberation-fonts/releases      Version 2.1.5

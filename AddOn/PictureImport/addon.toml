@@ -1,0 +1,20 @@
+# HoneyCAD add-on description / Beschreibung eines HoneyCAD-Add-ons.
+# HoneyCAD reads this file WITHOUT running any code (like Blender's blender_manifest.toml).
+# HoneyCAD liest diese Datei, OHNE Code auszufuehren (wie Blenders blender_manifest.toml).
+
+schema_version = 1
+name = "PictureImport"
+version = "1.0.0"
+author = "HoneyCAD"
+honeycad_min = "0.128.0"
+
+description = "Bilder (PNG, JPG, BMP) als Ebene importieren – als Vorlage, um Dinge nachzubauen."
+description_en = "Import pictures (PNG, JPG, BMP) as a plane – a reference for modelling things."
+location = "Datei → Bild importieren …"
+location_en = "File → Import picture …"
+
+[permissions]
+Dateien = "liest die Bilddatei, die du auswählst"
+
+[permissions_en]
+files = "reads the picture file you choose"

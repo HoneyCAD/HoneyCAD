@@ -1,0 +1,32 @@
+{
+  "app": "0.174.2",
+  "format": "HoneyCAD-Profil",
+  "generator": "Regalhaken",
+  "name": "Standard",
+  "saved": "2026-12-23 19:07:50",
+  "settings": {
+    "arm_t": 5.0,
+    "board_t": 18.0,
+    "brace": "none",
+    "color": "#3f8f6b",
+    "depth": 40.0,
+    "drop": 18.0,
+    "fillet": 2.5,
+    "fine": 1,
+    "grip": 0.3,
+    "head_d": 7.0,
+    "leg_t": 5.0,
+    "mat": "petg",
+    "mount": "clamp",
+    "pose": "lie",
+    "reach": 20.0,
+    "screw_d": 3.5,
+    "sink": "cone",
+    "style": "hk_shelf",
+    "tip_h": 15.0,
+    "tol": 0.15,
+    "width": 20.0
+  },
+  "title": "Regalhaken",
+  "version": 1
+}

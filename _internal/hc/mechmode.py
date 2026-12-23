@@ -1,0 +1,419 @@
+# HoneyCAD - Copyright (C) 2026 The HoneyCAD Authors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Licensed under the GNU GPL v3 or later with the HoneyCAD add-on exception (see LICENSE and ADDON-EXCEPTION.md).
+"""Fenster der Mechanik-Generatoren (Zahnriemen, Scheiben, Getriebe, Schnecke, Kegelraeder, Zahnstange, Schrauben, Muttern, Federn).
+
+Rechnung und Beschreibung der Einstellungen: hc.mechgen (FIELDS). Das Fenster baut sich aus dieser Beschreibung, deshalb sehen
+alle Generatoren gleich aus und arbeiten gleich: jede Aenderung baut das Teil im Entwurf sofort neu (ein Rueckgaengig-Schritt
+fuer alle Aenderungen eines Fensters); "Abbrechen" stellt den Zustand vom Oeffnen wieder her. Ein vorhandenes Teil oeffnet der
+Knopf "Generator bearbeiten" bei den Eigenschaften."""
+import tkinter as tk
+
+from . import hollow as hw
+from . import i18n
+from . import mechgen as mg
+from . import profiles as pr
+from .hollowmode import _ToolWin, _num, aero_sb
+
+PV_VIEWS = {'iso': (-32.0, 40.0), 'top': (0.0, 89.0), 'side': (0.0, 6.0)}
+XRAY_ALPHA = 0.3                                                 # Vorschau "X-Ray" (seit 0.114.1)
+
+
+class MechMixin:
+    def _mech_init(self):
+        self._mech_win = None
+        self._mech_id = None
+        self._mech_job = None
+
+    def _mech_obj(self):
+        return next((o for o in self.objs if o.id == self._mech_id), None)
+
+    # ------------------------------------------------------------ oeffnen / schliessen
+    def cmd_mech(self, o=None):
+        """Fenster fuer das gewaehlte (oder uebergebene) Generator-Teil oeffnen."""
+        if o is None:
+            o = self.sel[0] if len(self.sel) == 1 else None
+        if not mg.is_mech(o):
+            self.nein('Generator: zuerst ein Teil aus den Ordnern „Zahnräder“, „Zahnriemen“, „Federn“, „Vasen“ oder „Schrauben“ wählen (Reiter „Generator“)')
+            return
+        if self._mech_win is not None:
+            self._mech_close(keep=True)
+        for closer in ('_hollow_close', '_lid_close'):
+            if hasattr(self, closer):
+                getattr(self, closer)()
+        for other, close in (('_sign_win', '_sign_close'), ('_chain_win', '_chain_close')):
+            if getattr(self, other, None) is not None:
+                getattr(self, close)(keep=True)
+        self._mech_id = o.id
+        self._mech_def = mg.get(o)
+        self._mech_orig = mg.get(o)
+        self._mech_changed = False
+        self._mech_sig = None
+        t = self._mech_win = _ToolWin(self, mg.label(self._mech_def['style']), 'Maße einstellen - das Teil baut sich sofort neu',
+                                      'Fertig', lambda: self._mech_close(keep=True), lambda: self._mech_close(keep=False))
+        t.name.configure(text=o.name)
+        st0 = self._mech_def['style']                            # Profile (seit 0.133.0): je Generator ein Ordner
+        t.profile_setup(pr.folder_name(mg.label(st0)), mg.label(st0), lambda: dict(self._mech_def), self._mech_profile_apply,
+                        lambda: mg.norm({'style': st0}))
+        views = [('iso', 'Schräg'), ('top', 'Von oben'), ('side', 'Von der Seite'), ('xray', 'X-Ray')]
+        if st0 == 'bigletter':                                   # dazu: wie gut jeder Buchstabe aufliegt, und wie alles auf der Platte liegt
+            views = [('iso', 'Schräg'), ('top', 'Von oben'), ('side', 'Von der Seite'), ('xray', 'X-Ray'), ('grip', 'Halt'), ('plate', 'Druckplatte')]
+        t.preview_setup(views, self._mech_scene, cols=3 if len(views) > 4 else None)
+        t.pv['yaw'], t.pv['pitch'] = PV_VIEWS['iso']
+        for key, b in t.pv['btn'].items():
+            b._cmd = (lambda k=key: self._mech_view(k))
+        t.on_rebuild = self._mech_build
+        self._mech_build()
+        self._mech_poll()
+
+    def _mech_view(self, key):
+        t = self._mech_win
+        if t is None:
+            return
+        if key in PV_VIEWS:                                      # X-Ray behaelt den Blickwinkel (mit der Maus drehen)
+            t.pv['yaw'], t.pv['pitch'] = PV_VIEWS[key]
+        t.preview_mode(key)
+
+    def _mech_poll(self):
+        if self._mech_win is None:
+            return
+        if self._mech_obj() is None:                             # geloescht oder durch Rueckgaengig verschwunden
+            self._mech_close(keep=True)
+            return
+        self.after(500, self._mech_poll)
+
+    def _mech_close(self, keep=True):
+        t = self._mech_win
+        if t is None:
+            return
+        if self._mech_job is not None:
+            try:
+                self.after_cancel(self._mech_job)
+            except Exception:   # noqa
+                pass
+            self._mech_job = None
+            if keep:
+                self._mech_apply()
+        if not keep and self._mech_changed and self._mech_obj() is not None:
+            self._mech_def = self._mech_orig
+            self._mech_apply(undo=False)
+            if self.undo_stack:
+                self.undo_stack.pop()
+            self.hint('Generator: Änderungen verworfen')
+        self._mech_win = None
+        if getattr(self, '_vimg_win', None) is not None:         # Fenster "Bild bearbeiten" der Vase gehoert dazu
+            self._vimg_close(True)
+        if getattr(self, '_vpat_pop', None) is not None:         # ... und die offene Musterauswahl
+            self._vpat_close()
+        t.win.destroy()
+
+    # ------------------------------------------------------------ rechnen
+    def _mech_text(self, res):
+        w, d, h = res['size']
+        s = i18n.T('%s × %s × %s mm') % (_num(w, 1), _num(d, 1), _num(h, 1))
+        if len(res['parts']) > 1:
+            s += i18n.T(' · %d Teile') % len(res['parts'])
+        for lab, val in res['facts']:
+            s += chr(10) + '%s: %s' % (lab, val)
+        if res.get('notes') and res['defn']['style'] != 'bigletter':      # (dort oft mehrere: sie stehen nur rot darunter)
+            s += chr(10) + ' '.join(res['notes']) + chr(10)
+        return s
+
+    def _mech_scene(self):
+        try:
+            res = mg.build(self._mech_def)
+        except mg.MechError as ex:
+            raise hw.HollowError(i18n.T(str(ex)))
+        d = res['defn']
+        own = d['color'] != mg.DEF[d['style']]['color']          # selbst gewaehlte Farbe: alles in dieser Farbe
+        items = [(m, d['color'] if own or len(res['parts']) == 1 else c) for m, c, _n in res['parts']]
+        if d['style'] in mg.MULTICOLOR:                          # Teile behalten ihre Farben (QR: Platte hell, Code dunkel)
+            items = [(m, c) for m, c, _n in res['parts']]
+
+        big = d['style'] == 'bigletter'
+        if big:                                                  # zusammengebaut von vorn, auch wenn die Teile zum Drucken daneben liegen
+            items = [(m, c) for m, c, _n in res['raw']['asm']]
+
+        def build(mode, side):
+            if big and mode == 'grip':
+                return [(m, c) for m, c, _n in res['raw']['grip3d']]
+            if big and mode == 'plate':
+                return [(m, c) for m, c, _n in res['parts']]
+            if mode == 'xray':                                   # durchsichtig mit Kanten: Stift, Kegel, Mulden innen sichtbar
+                return [(m, c, XRAY_ALPHA) for m, c in items]
+            return items
+        return dict(build=build, edges=res['mesh'].num_tri() < 20000 and not (big and d['edge'] != 'none'), info=self._mech_text(res))
+
+    def _mech_touch(self, rebuild=False, delay=280):
+        """Nach einer Aenderung: Vorschau und Entwurf kurz verzoegert neu aufbauen."""
+        t = self._mech_win
+        if t is None:
+            return
+        if rebuild:
+            y = t.canvas.yview()[0]
+            self._mech_build()
+            t.canvas.yview_moveto(y)
+        t.preview_request(delay)
+        if self._mech_job is not None:
+            try:
+                self.after_cancel(self._mech_job)
+            except Exception:   # noqa
+                pass
+        self._mech_job = self.after(delay + 40, self._mech_apply)
+
+    def _mech_apply(self, undo=True):
+        """Das Teil im Entwurf aus self._mech_def neu aufbauen (gleiche Stelle, gleiche Drehung). -> neues Objekt oder None"""
+        if self._mech_job is not None:
+            try:
+                self.after_cancel(self._mech_job)
+            except Exception:   # noqa
+                pass
+        self._mech_job = None
+        o = self._mech_obj()
+        t = self._mech_win
+        if o is None:
+            return None
+        try:
+            g, res = mg.make_obj(self._mech_def, o.name)
+        except mg.MechError as ex:
+            if t is not None:
+                t.error(i18n.T(str(ex)))
+            return None
+        except Exception as ex:   # noqa
+            if t is not None:
+                t.error(i18n.T('Das Teil ließ sich nicht aufbauen (%s).') % repr(ex)[:100])
+            return None
+        if undo and not self._mech_changed:
+            self.push_undo()
+            self._mech_changed = True
+        mg.place_like(g, o)
+        g.hidden, g.locked = o.hidden, o.locked
+        if o.params.get('offs'):                      # Toleranz (hc.offset) bleibt beim Bearbeiten erhalten
+            g.params['offs'] = o.params['offs']
+        g.hole = o.hole                                          # Loch bleibt Loch, festes Teil bleibt fest (Wahl des Nutzers)
+        g.touch()
+        old = o.base_polys() if hasattr(o, 'base_polys') else None
+        was_sel = o in self.sel
+        self.objs[self.objs.index(o)] = g
+        if old is not None and hasattr(self, '_gpu_forget'):
+            try:
+                self._gpu_forget(old)
+            except Exception:   # noqa
+                pass
+        self._mech_id = g.id
+        if was_sel:
+            self.sel = [g if q is o else q for q in self.sel]
+        self._selection_changed()
+        self.request_redraw()
+        if t is not None:
+            t.error(' '.join(i18n.T(n) for n in res['notes']))
+        return g
+
+    def _mech_textbox(self, t, f, d, setter):
+        """Mehrzeiliges Textfeld (z. B. Inhalt des QR-Codes): jede Aenderung baut das Teil kurz verzoegert neu."""
+        from . import ui
+        k = f['k']
+        tk.Label(t.body, text=f['label'], bg=ui.PANEL, fg=ui.FG, font=ui.FONT_B, anchor='w', justify='left',
+                 wraplength=t.wrap - 6).pack(fill='x', padx=14, pady=(6, 2))
+        box = tk.Text(t.body, height=f.get('lines', 3), wrap='char', bg=ui.PANEL2, fg=ui.FG, insertbackground=ui.FG, relief='flat',
+                      font=('Segoe UI', 10), highlightthickness=1, highlightbackground=ui.LINE, undo=True)
+        box.pack(fill='x', padx=14, pady=(0, 4))
+        box.insert('1.0', d[k])
+
+        def changed(_e=None):
+            v = box.get('1.0', 'end-1c')
+            if v != self._mech_def.get(k):
+                setter(k, v)
+        box.bind('<KeyRelease>', changed)
+        box.bind('<<Paste>>', lambda e: box.after(20, changed))
+        box.bind('<<Cut>>', lambda e: box.after(20, changed))
+        return box
+
+    def _mech_font(self, t, f, d, setter):
+        """Zeile mit der Schriftart: der Knopf oeffnet die Schriftauswahl (leer = die vorgeschlagene Schrift)"""
+        from . import textgen, ui
+        from .bigletter import FONTS_L, FONTS_S, font_or, initial, name_of
+        k = f['k']
+        cur = font_or(d[k], FONTS_L if f['pick'] == 'L' else FONTS_S)[0]
+        row = tk.Frame(t.body, bg=ui.PANEL)
+        row.pack(fill='x', padx=14, pady=(4, 2))
+        tk.Label(row, text=f['label'], bg=ui.PANEL, fg=ui.FG, font=ui.FONT_B, anchor='w').pack(side='left')
+
+        def pick():
+            from .fontpicker import FontPicker
+            now = self._mech_def
+            txt = initial(now) if f['pick'] == 'L' else name_of(now) or 'Honey'
+            return FontPicker(self, txt, textgen.display_name(cur), lambda name: setter(k, name, True))
+        b = ui.Btn(row, textgen.display_name(cur) + '  ▾', pick, 'Schriftart wählen (alle Schriften des Systems)', self, padx=10, pady=4,
+                   font=('Segoe UI', 9, 'bold'), highlightthickness=1, highlightbackground=ui.LINE)
+        b.pack(side='right')
+        return b
+
+    def _mech_colorrow(self, t, f, d, setter):
+        """Zeile mit einem Farbfeld (ein Teil mit mehreren Farben)"""
+        from . import ui
+        row = tk.Frame(t.body, bg=ui.PANEL)
+        row.pack(fill='x', padx=14, pady=(6, 2))
+        tk.Label(row, text=f['label'], bg=ui.PANEL, fg=ui.FG, font=ui.FONT_B, anchor='w').pack(side='left')
+        sw = tk.Label(row, bg=d[f['k']], width=5, height=1, cursor='hand2', highlightthickness=1, highlightbackground=ui.LINE)
+        sw.pack(side='right')
+
+        def pick(_e=None):
+            from tkinter import colorchooser
+            c = colorchooser.askcolor(color=self._mech_def[f['k']], parent=t.win, title=i18n.T('Farbe des Teils'))[1]
+            if c:
+                setter(f['k'], c.lower(), True)
+        sw.bind('<Button-1>', pick)
+        return sw
+
+    def _mech_magnet(self):
+        """Liste gaengiger Magnete (dieselbe wie im SVG Generator)"""
+        from . import ui
+        from .svggendialog import MagnetPicker
+        d = self._mech_def
+        pk = self._mech_magpick = MagnetPicker(self._mech_win.win, ui, (d['mag_form'], d['mag_a'], d['mag_b'], d['mag_h']))
+        pk.win.grab_set()
+        self._mech_win.win.wait_window(pk.win)
+        if pk.result and self._mech_win is not None:
+            form, a, b, h = pk.result
+            self._mech_def = mg.norm(dict(self._mech_def, mag_form=form, mag_a=a, mag_b=b, mag_h=h, mag_on=True))
+            self._mech_touch(True)
+
+    def _mech_readout(self, t, f, d):
+        """Feld nur zum Lesen, das bei jeder Aenderung mitlaeuft (Blindenschrift als Unicode-Braille unter dem Textfeld)"""
+        from . import ui
+        tk.Label(t.body, text=i18n.T(f['label']), bg=ui.PANEL, fg=ui.FG, font=ui.FONT_B, anchor='w', justify='left',
+                 wraplength=t.wrap - 6).pack(fill='x', padx=14, pady=(6, 2))
+        fr = tk.Frame(t.body, bg=ui.PANEL)
+        fr.pack(fill='x', padx=14, pady=(0, 4))
+        box = tk.Text(fr, height=f.get('lines', 3), wrap='none', bg=ui.PANEL2, fg=ui.FG, relief='flat', font=('Segoe UI Symbol', 15),
+                      highlightthickness=1, highlightbackground=ui.LINE, cursor='arrow', takefocus=0)
+        bar = aero_sb(fr, [(box, 'x')], orient='horizontal', command=box.xview)   # Aero: ttk (hell), sonst wie bisher
+        box.pack(fill='x')
+        bar.pack(fill='x')
+        self._mech_readout_fill(box, f['text'], d)
+        return box
+
+    @staticmethod
+    def _mech_readout_fill(box, func, d):
+        try:
+            txt = func(d)
+        except Exception as ex:   # noqa
+            txt = i18n.T('(nicht darstellbar: %s)') % repr(ex)[:80]
+        box.configure(state='normal')
+        box.delete('1.0', 'end')
+        box.insert('1.0', txt)
+        box.configure(state='disabled')
+
+    def _mech_readouts(self):
+        t = self._mech_win
+        for box, func in (getattr(t, 'w', None) or {}).get('_readouts', []) if t is not None else []:
+            try:
+                self._mech_readout_fill(box, func, self._mech_def)
+            except tk.TclError:
+                pass
+
+    # ------------------------------------------------------------ Fenster
+    def _mech_visible(self, d):
+        return tuple(bool(f['when'](d)) if f.get('when') else True for f in mg.FIELDS[d['style']]) + (d.get('join'),)
+
+    def _mech_set(self, key, value, rebuild=False):
+        d, again = mg.on_change(self._mech_def, key, value)
+        self._mech_def = d
+        if key == 'tol' and d['style'] == 'holescrew':           # Loch-Schraube: Toleranz fuer die naechste merken (wie frueher die Kacheln M1-M12)
+            from . import ui
+            self.settings['screw_tol'] = float(d['tol'])
+            ui.save_settings(self.settings)
+        self._mech_touch(rebuild or again or self._mech_visible(d) != self._mech_sig)
+        self._mech_readouts()                                    # Lesefelder (Blindenschrift) sofort mitziehen
+        if getattr(self, '_vimg_win', None) is not None:         # Fenster "Bild bearbeiten" ist offen: dort mitziehen
+            self._vimg_follow(key, d.get(key))
+
+    def _mech_profile_apply(self, d):
+        """Profil uebernehmen (seit 0.133.0): alle Werte auf einmal, Teil und Fenster neu"""
+        if getattr(self, '_vimg_win', None) is not None:         # "Bild bearbeiten" der Vase zeigte sonst alte Werte
+            self._vimg_close(True)
+        self._mech_def = mg.norm(dict(d, style=self._mech_def['style']))
+        self._mech_touch(True)
+
+    def _mech_color(self):
+        from tkinter import colorchooser
+        c = colorchooser.askcolor(color=self._mech_def['color'], parent=self._mech_win.win, title=i18n.T('Farbe des Teils'))[1]
+        if c:
+            self._mech_set('color', c.lower(), True)
+
+    def _mech_put(self, t, fields, d, setter):
+        """Die Felder einer Beschreibung (mechgen.FIELDS / EXTRA) in ein Werkzeug-Fenster setzen; setter(Schluessel, Wert, neu aufbauen).
+        -> welche Felder sichtbar sind (aendert sich das, muss das Fenster neu aufgebaut werden)"""
+        if not hasattr(t, 'w'):
+            t.w = {}
+        vis = tuple(bool(f['when'](d)) if f.get('when') else True for f in fields)
+        for f, show in zip(fields, vis):
+            if not show:
+                continue
+            k = f.get('k')
+            if f['t'] == 'head':
+                t.head(f['text'])
+            elif f['t'] == 'hint':
+                t.hint(f['text'](d) if callable(f['text']) else f['text'])
+            elif f['t'] == 'button':                             # Knopf: ruft die Methode f['act'] des Fensters auf
+                t.w['btn_' + f['act']] = t.wide(f['label'], False, getattr(self, f['act']), f['label'])
+            elif f['t'] == 'chips' and f.get('pick'):            # Auswahl mit Vorschaubild statt vieler Knoepfe (Muster der Vase)
+                t.w[k] = getattr(self, f['pick'])(t, f, d, setter)
+            elif f['t'] == 'chips':
+                t.w[k] = t.chips(list(f['items']), f['cols'], {d[k]}, lambda v, k=k: setter(k, v, True))
+            elif f['t'] == 'check':
+                t.w[k] = t.check(f['label'], d[k], lambda v, k=k: setter(k, bool(v), True))
+            elif f['t'] == 'text':
+                t.w[k] = self._mech_textbox(t, f, d, setter)
+            elif f['t'] == 'font':
+                t.w[k] = self._mech_font(t, f, d, setter)
+            elif f['t'] == 'color':
+                t.w[k] = self._mech_colorrow(t, f, d, setter)
+            elif f['t'] == 'readout':
+                t.w.setdefault('_readouts', []).append((self._mech_readout(t, f, d), f['text']))
+            elif f['t'] == 'slider':
+                whole = f['nd'] == 0 and f['unit'] == ''
+                t.w[k] = t.slider(f['label'], f['lo'], f['hi'], d[k],
+                                  lambda v, k=k, whole=whole: setter(k, int(round(v)) if whole else float(v)),
+                                  step=f['step'], unit=f['unit'], nd=f['nd'])
+        return vis
+
+    def _mech_build(self):
+        from . import ui
+        t, d = self._mech_win, self._mech_def
+        if t is None:
+            return
+        P = ui.PANEL
+        t.clear()
+        st = d['style']
+        t.help.configure(text=mg.HELP[st])
+        t.w = {}
+        self._mech_put(t, mg.FIELDS[st], d, self._mech_set)
+        self._mech_sig = self._mech_visible(d)
+        if mg.tol_used(d):                                       # Federn und Vasen haben kein Gegenstueck
+            t.head('Toleranz')
+            t.w['tol'] = t.slider('Toleranz (Spiel)', mg.TOL_MIN, mg.TOL_MAX, d['tol'], lambda v: self._mech_set('tol', float(v)), step=0.01)
+            t.hint(mg.TOL_HINT[mg.TOL_KIND.get(st, 'gear')])
+        t.head('Feinheit')
+        t.w['fine'] = t.chips(list(mg.FINES), 4, {d['fine']}, lambda k: self._mech_set('fine', k, True))
+        t.hint('Entwurf rechnet schnell und reicht zum Einstellen; Fein und Sehr fein machen Rundungen glatter und brauchen länger.')
+        if any(f['t'] == 'color' for f in mg.FIELDS[st]):        # mehrere Farben: ihre Felder stehen schon oben
+            t.hint(mg.PRINT[st])
+            t.error('')
+            t.fit()
+            t.preview_request(60)
+            return
+        row = tk.Frame(t.body, bg=P)
+        row.pack(fill='x', padx=14, pady=(10, 2))
+        tk.Label(row, text='Farbe', bg=P, fg=ui.FG, font=ui.FONT_B, anchor='w').pack(side='left')
+        sw = tk.Label(row, bg=d['color'], width=5, height=1, cursor='hand2', highlightthickness=1, highlightbackground=ui.LINE)
+        sw.pack(side='left', padx=10)
+        sw.bind('<Button-1>', lambda e: self._mech_color())
+        t.w['color'] = sw
+        t.hint(mg.PRINT[st])
+        if st not in mg.NO_TOL:
+            t.hint('Mehrere Teile liegen als EIN Objekt im Entwurf; „Objekte separieren“ macht einzelne Objekte daraus.')
+        t.error('')
+        t.fit()
+        t.preview_request(60)

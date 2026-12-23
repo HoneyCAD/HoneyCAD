@@ -1,9 +1,9 @@
 {
-  "app": "0.174.2",
+  "app": "0.175.0",
   "format": "HoneyCAD-Profil",
   "generator": "Zahnstange",
   "name": "Standard",
-  "saved": "2026-12-23 19:07:49",
+  "saved": "2026-12-23 20:02:46",
   "settings": {
     "alpha": 20.0,
     "base": 6.0,

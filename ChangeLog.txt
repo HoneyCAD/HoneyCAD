@@ -2,6 +2,11 @@ HoneyCAD - Änderungen
 =====================
 (Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben.)
 
+0.175.0 - 2026-12-23
+- Update-Fenster, neuer Knopf „Dateien prüfen“: HoneyCAD vergleicht seine Programmdateien mit GitHub und holt fehlende oder beschädigte neu.
+  Gibt es schon eine neuere Version, wird stattdessen das ganze Update eingespielt, damit alle Dateien zusammenpassen.
+- Startet HoneyCAD wegen einer fehlenden Datei nicht mehr, erscheint ein Fenster mit dem Knopf „Reparieren“.
+
 0.174.2 - 2026-12-23
 - „Über HoneyCAD“ ist ein eigenes Fenster mit anklickbaren Links: für Fragen, Fehler und Ideen zu den Issues auf GitHub und zur Projektseite.
 

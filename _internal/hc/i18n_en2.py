@@ -4809,4 +4809,33 @@ EN2.update({
     'steht auf dem flachen Boden, Stützen nötig': 'stands on the flat bottom, supports needed',
     'steht auf dem Endstück, Schaufeln oben, Stützen nötig': 'stands on the end piece, blades up, supports needed',
     'Ø %s mm, %s mm dünn - nach dem Druck abschneiden': 'Ø %s mm, %s mm thin - cut off after printing',
+    # Dateien pruefen und reparieren (0.175.0)
+    'Dateien prüfen': 'Check files',
+    'Fehlt eine Programmdatei oder ist sie beschädigt? HoneyCAD vergleicht sich mit GitHub und holt sie neu':
+        'Is a program file missing or damaged? HoneyCAD compares itself with GitHub and fetches it again',
+    'Fehlende oder beschädigte Programmdateien sind danach auch wieder in Ordnung.': 'Missing or damaged program files are fine again afterwards, too.',
+    'Programmdateien werden geprüft …': 'Checking program files …',
+    'HoneyCAD vergleicht jede Datei mit der Fassung auf GitHub.': 'HoneyCAD compares every file with the one on GitHub.',
+    'Alles in Ordnung': 'Everything is fine',
+    'Alle %d Programmdateien sind da und unbeschädigt.': 'All %d program files are present and undamaged.',
+    'fehlt': 'missing',
+    'verändert oder beschädigt': 'changed or damaged',
+    'Eine Datei fehlt oder ist beschädigt': 'One file is missing or damaged',
+    '%d Dateien fehlen oder sind beschädigt': '%d files are missing or damaged',
+    'Es gibt schon Version %s. HoneyCAD spielt sie vollständig ein, damit alle Dateien zusammenpassen. Projekte, Einstellungen, eigene Profile und Add-ons bleiben erhalten.':
+        'Version %s is already available. HoneyCAD installs it completely so that all files match. Projects, settings, your own profiles and add-ons are kept.',
+    'Update laden (%s MB)': 'Download update (%s MB)',
+    'HoneyCAD holt nur diese Dateien neu von GitHub (%s MB). Eigene Änderungen daran gehen verloren, Projekte und Einstellungen bleiben, wie sie sind.':
+        'HoneyCAD fetches only these files from GitHub again (%s MB). Your own changes to them are lost, projects and settings stay as they are.',
+    'Reparieren': 'Repair',
+    'Fehlende und beschädigte Dateien neu holen': 'Fetch missing and damaged files again',
+    'Dateien werden geholt …': 'Fetching files …',
+    'Ein Teil davon wird gerade benutzt und kommt erst mit „Jetzt neu starten“ an seinen Platz. Ungespeichertes geht dabei nicht verloren.':
+        'Some of them are in use right now and are only put in place with “Restart now”. Unsaved work is not lost.',
+    'Repariert': 'Repaired',
+    'Eine Datei ist wieder in Ordnung.': 'One file is fine again.',
+    '%d Dateien sind wieder in Ordnung.': '%d files are fine again.',
+    'Nach einem Neustart benutzt HoneyCAD sie. Ungespeichertes geht dabei nicht verloren.': 'HoneyCAD uses them after a restart. Unsaved work is not lost.',
+    '✓  Jetzt neu starten': '✓  Restart now',
+    'HoneyCAD schließen und gleich wieder öffnen': 'Close HoneyCAD and open it again right away',
 })

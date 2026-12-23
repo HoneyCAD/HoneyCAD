@@ -1,9 +1,9 @@
 {
-  "app": "0.174.2",
+  "app": "0.175.0",
   "format": "HoneyCAD-Profil",
   "generator": "Filmscharnier",
   "name": "Standard",
-  "saved": "2026-12-23 19:07:50",
+  "saved": "2026-12-23 20:02:47",
   "settings": {
     "color": "#e8554e",
     "corner_r": 2.0,

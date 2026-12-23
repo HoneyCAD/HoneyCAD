@@ -5,7 +5,10 @@
 
 Fragt GitHub nach der neuesten veröffentlichten Version, zeigt was neu ist, lädt sie mit Fortschritt, prüft und entpackt sie. Erst
 nach einem weiteren Klick schließt sich HoneyCAD, tauscht die Programmdateien und startet neu. "Aus Datei …" nimmt wie bisher ein
-RAR/ZIP-Archiv. Ohne diesen Klick fragt HoneyCAD nie im Netz nach. Rechnung und Dateien: hc/updater.py."""
+RAR/ZIP-Archiv. Ohne diesen Klick fragt HoneyCAD nie im Netz nach. Rechnung und Dateien: hc/updater.py.
+
+"Dateien prüfen" (seit 0.175.0) vergleicht die Programmdateien mit GitHub und holt fehlende oder beschädigte neu (hc_reparatur.py). Gibt
+es schon eine neuere Version, wird nicht geflickt, sondern aktualisiert: Alt und Neu mischen sich nie (Nutzer)."""
 import os
 import queue
 import sys
@@ -13,7 +16,9 @@ import threading
 import tkinter as tk
 import webbrowser
 
-from . import updater as up
+import hc_reparatur as rep
+
+from . import i18n, updater as up
 from .i18n import T
 from .version import VERSION
 
@@ -25,13 +30,20 @@ def _mb(n):
     return '%d' % round(n / 1e6)
 
 
+def _mb1(n):
+    """kleine Mengen genauer: 0,1 MB statt 0 MB"""
+    s = _mb(n) if n >= 9.5e6 else ('%.1f' % max(0.1, n / 1e6))
+    return s if i18n.LANG == 'en' else s.replace('.', ',')
+
+
 def _date(d):
     p = d.split('-')
     return '%s.%s.%s' % (p[2], p[1], p[0]) if len(p) == 3 else d
 
 
 class UpdateWin:
-    """Zustände: suche -> neu | aktuell | fehler;  neu -> laden -> entpacken -> bereit"""
+    """Zustände: suche -> neu | aktuell | fehler;  neu -> laden -> entpacken -> bereit
+    Dateien prüfen: pruefen -> heil | kaputt | fehler;  kaputt -> holen -> repariert, bei neuerer Version kaputt -> laden"""
 
     def __init__(self, app):
         from . import ui as U
@@ -105,9 +117,12 @@ class UpdateWin:
             kw = dict(bg=U.HONEY, fg='#1b1d23', font=('Segoe UI', 10, 'bold'), padx=14, pady=6) if honig else dict(padx=12, pady=6)
             b = self.btn[key] = U.Btn(self.foot, text, cmd, hint, self.app, **kw)
             b.pack(side='right', padx=(8, 0))
-        if state in ('neu', 'aktuell', 'fehler'):
+        if state in ('neu', 'aktuell', 'fehler', 'heil'):
             b = self.btn['datei'] = U.Btn(self.foot, 'Aus Datei …', self.from_file, 'Neue Version aus einem RAR/ZIP-Archiv einspielen', self.app, padx=12, pady=6)
             b.pack(side='left')
+            if self.frozen and state in ('aktuell', 'fehler'):       # bei „neu“ unnötig: das Update ersetzt ohnehin alle Dateien
+                b = self.btn['pruef'] = U.Btn(self.foot, 'Dateien prüfen', self.check, 'Fehlt eine Programmdatei oder ist sie beschädigt? HoneyCAD vergleicht sich mit GitHub und holt sie neu', self.app, padx=12, pady=6)
+                b.pack(side='left', padx=(8, 0))
 
     def _bar(self, a):
         w = int(self.bar.cget('width')) + 2
@@ -130,7 +145,7 @@ class UpdateWin:
                 if prev is not None:
                     prev.join(120)                               # erst muss der abgebrochene Vorgänger _update_tmp aufgeräumt haben
                 q.put(('fertig', fn(stop.is_set, lambda *a: q.put(('stand', a))), None))
-            except up.Abgebrochen:
+            except (up.Abgebrochen, rep.Abgebrochen):
                 q.put(('fertig', None, None))
             except Exception as ex:   # noqa - Meldung ins Fenster statt in die Konsole
                 q.put(('fertig', None, ex))
@@ -159,11 +174,86 @@ class UpdateWin:
         if was == 'laden':
             self._bar(a / float(b or 1))
             self.msg.configure(text=T('%s von %s MB geladen') % (_mb(a), _mb(b)))
+        elif was == 'pruefen':
+            self._bar(a)
         else:
             if self.state != 'entpacken':
                 self._show('entpacken', T('Version %s wird vorbereitet') % self.info['version'], self._installed(), T('Prüfsumme stimmt. Die Dateien werden entpackt …'),
                            bar=0.0, buttons=[('ab', 'Abbrechen', self.cancel, '', False)])
             self._bar(a)
+
+    # ---------------------------------------------------------------- Dateien prüfen und reparieren
+    def check(self):
+        self._show('pruefen', T('Programmdateien werden geprüft …'), self._installed(), T('HoneyCAD vergleicht jede Datei mit der Fassung auf GitHub.'), bar=0.0,
+                   buttons=[('ab', 'Abbrechen', self._check_cancel, '', False)])
+        rep.ENGLISCH = i18n.LANG == 'en'
+
+        def go(stop, melden):
+            up.cleanup()
+            p = rep.Pruefung(up.APP_DIR, VERSION, lambda a: melden('pruefen', a), stop)
+            neu = None
+            if p.bereiche:                                       # etwas kaputt: gibt es schon eine neuere Version?
+                neu = up.latest()
+                if up.vkey(neu['version']) <= up.vkey(VERSION):
+                    neu = None
+            return p, neu
+        self._run(go, self._checked)
+
+    def _check_cancel(self):
+        self._halt()
+        self.search()
+
+    def _checked(self, r, ex):
+        if ex is not None:
+            return self._fail(ex, 'Nach einer neuen Version suchen')
+        self.pruef, neu = r
+        p = self.pruef
+        if not p.bereiche:
+            self._show('heil', T('Alles in Ordnung'), self._installed(), T('Alle %d Programmdateien sind da und unbeschädigt.') % p.anzahl, buttons=[self._close_btn()])
+            return
+        n = len(p.fehlt) + len(p.kaputt)
+        liste = '\n'.join(['%s   –   %s' % (x, T('fehlt')) for x in p.fehlt] + ['%s   –   %s' % (x, T('verändert oder beschädigt')) for x in p.kaputt])
+        kopf = T('Eine Datei fehlt oder ist beschädigt') if n == 1 else T('%d Dateien fehlen oder sind beschädigt') % n
+        if neu is not None:                                      # nie Alt und Neu mischen (Nutzer): dann gleich das ganze Update
+            self.info = neu
+            geht = neu['url'] and neu['sha']
+            self._show('kaputt', kopf, self._installed(), T('Es gibt schon Version %s. HoneyCAD spielt sie vollständig ein, damit alle Dateien zusammenpassen. Projekte, Einstellungen, eigene Profile und Add-ons bleiben erhalten.')
+                       % neu['version'], notes=liste, buttons=[('laden', T('Update laden (%s MB)') % _mb(neu['size']), self.load, 'Die neue Version von GitHub laden, prüfen und entpacken - eingespielt wird sie erst danach', True)
+                                                               if geht else ('seite', 'Seite auf GitHub öffnen', self.page, 'Die neue Version im Browser ansehen und dort herunterladen', True), self._close_btn('Später')])
+            return
+        self._show('kaputt', kopf, self._installed(), T('HoneyCAD holt nur diese Dateien neu von GitHub (%s MB). Eigene Änderungen daran gehen verloren, Projekte und Einstellungen bleiben, wie sie sind.')
+                   % _mb1(p.noetig), notes=liste, buttons=[('rep', 'Reparieren', self.repair, 'Fehlende und beschädigte Dateien neu holen', True), self._close_btn('Später')])
+
+    def repair(self):
+        p = self.pruef
+        self._show('holen', T('Dateien werden geholt …'), self._installed(), ' ', bar=0.0, buttons=[('ab', 'Abbrechen', self._check_cancel, '', False)])
+
+        def go(stop, melden):
+            p.stop = p.fern.stop = stop
+            up.check_folder(p.noetig)
+            p.holen(up.TMP, lambda a, b: melden('laden', a, b))
+            return p.einsetzen(up.TMP)
+        self._run(go, self._repaired)
+
+    def _repaired(self, zu, ex):
+        if ex is not None:
+            return self._fail(ex, 'Nach einer neuen Version suchen')
+        self.offen = zu
+        n = len(self.pruef.fehlt) + len(self.pruef.kaputt)
+        self._show('repariert', T('Repariert'), self._installed(), (T('Eine Datei ist wieder in Ordnung.') if n == 1 else T('%d Dateien sind wieder in Ordnung.') % n) + ' '
+                   + (T('Nach einem Neustart benutzt HoneyCAD sie. Ungespeichertes geht dabei nicht verloren.') if not zu else
+                      T('Ein Teil davon wird gerade benutzt und kommt erst mit „Jetzt neu starten“ an seinen Platz. Ungespeichertes geht dabei nicht verloren.')),
+                   buttons=[('start', '✓  Jetzt neu starten', self.restart, 'HoneyCAD schließen und gleich wieder öffnen', True), self._close_btn('Später')])
+
+    def restart(self):
+        def start():
+            try:
+                rep.neustart(up.APP_DIR, up.TMP, self.offen)
+                return True
+            except Exception as ex:   # noqa
+                self._fail(ex, 'Nach einer neuen Version suchen')
+                return False
+        self.app.on_quit(start)
 
     # ---------------------------------------------------------------- Schritte
     def search(self):
@@ -186,7 +276,7 @@ class UpdateWin:
             sub += '   ·   %s MB' % _mb(info['size'])
         if self.frozen and info['url'] and info['sha']:
             b = ('laden', 'Herunterladen', self.load, 'Die neue Version von GitHub laden, prüfen und entpacken - eingespielt wird sie erst danach', True)
-            msg = T('Projekte, Einstellungen, eigene Profile und Add-ons bleiben erhalten.')
+            msg = T('Projekte, Einstellungen, eigene Profile und Add-ons bleiben erhalten.') + ' ' + T('Fehlende oder beschädigte Programmdateien sind danach auch wieder in Ordnung.')
         else:
             b = ('seite', 'Seite auf GitHub öffnen', self.page, 'Die neue Version im Browser ansehen und dort herunterladen', True)
             msg = (T('Diese Fassung läuft aus dem Quellcode. Auf GitHub gibt es das fertige Programm, deshalb lässt sie sich nicht von selbst ersetzen.')
@@ -253,7 +343,7 @@ class UpdateWin:
 
     def close(self):
         self._halt()
-        if self.state == 'bereit':
+        if self.state in ('bereit', 'repariert'):
             threading.Thread(target=up.cleanup, daemon=True).start()     # 570 MB löschen: nicht im Fenster darauf warten
         self.win.destroy()
         self.app._update_win = None

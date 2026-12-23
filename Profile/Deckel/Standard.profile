@@ -1,9 +1,9 @@
 {
-  "app": "0.174.2",
+  "app": "0.175.0",
   "format": "HoneyCAD-Profil",
   "generator": "Deckel",
   "name": "Standard",
-  "saved": "2026-12-23 19:07:50",
+  "saved": "2026-12-23 20:02:47",
   "settings": {
     "bdepth": 8.0,
     "bump_h": 0.4,

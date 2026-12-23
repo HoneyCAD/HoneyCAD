@@ -211,6 +211,8 @@ es auf Deutsch und Englisch.
 3. `HoneyCAD.exe` starten. Die EXE ist nicht signiert, deshalb kann Windows SmartScreen beim ersten Start warnen.
 4. Neue Versionen holst du direkt im Programm: im Startmenü auf **Update …** klicken. Projekte, Einstellungen, eigene Profile und Add-ons
    bleiben erhalten. HoneyCAD fragt nur nach diesem Klick bei GitHub nach, nie von selbst.
+5. Fehlt einmal eine Programmdatei, findet und ersetzt sie der Knopf **Dateien prüfen** im selben Fenster. Startet HoneyCAD deswegen gar
+   nicht mehr, bietet es die Reparatur von selbst an.
 
 Was im ZIP steckt, siehst du oben in der Dateiliste: Es ist der fertige Programmordner. Auch **Code → Download ZIP** funktioniert. Dort ist
 eine große Datei (`llvmlite.dll`) gepackt, HoneyCAD packt sie beim ersten Start selbst aus. Der Ordner darf dafür nicht schreibgeschützt sein.
@@ -465,6 +467,8 @@ comes in English and German.
 3. Start `HoneyCAD.exe`. The EXE is not signed, so Windows SmartScreen may show a warning the first time.
 4. Get new versions inside the program: click **Update …** in the start menu. Projects, settings, your own profiles and add-ons are
    kept. HoneyCAD only contacts GitHub after this click, never by itself.
+5. If a program file ever goes missing, **Check files** in the same window finds and replaces it. If HoneyCAD no longer starts because of
+   that, it offers the repair by itself.
 
 The file list at the top shows what is in the ZIP: it is the finished program folder. **Code → Download ZIP** works too. There, one large
 file (`llvmlite.dll`) is packed, and HoneyCAD unpacks it on first start. The folder must not be write-protected for that.

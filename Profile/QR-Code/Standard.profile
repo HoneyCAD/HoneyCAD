@@ -1,9 +1,9 @@
 {
-  "app": "0.179.0",
+  "app": "0.180.0",
   "format": "HoneyCAD-Profil",
   "generator": "QR-Code",
   "name": "Standard",
-  "saved": "2026-12-24 17:51:06",
+  "saved": "2026-12-24 18:49:20",
   "settings": {
     "code_h": 1.0,
     "color": "#2b2b2b",

@@ -1,9 +1,9 @@
 {
-  "app": "0.179.0",
+  "app": "0.180.0",
   "format": "HoneyCAD-Profil",
   "generator": "Kettengeflecht_Dreieck-Gewebe",
   "name": "Standard",
-  "saved": "2026-12-24 17:51:06",
+  "saved": "2026-12-24 18:49:20",
   "settings": {
     "bar": 2.0,
     "chamfer": true,

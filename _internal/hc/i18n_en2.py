@@ -1942,6 +1942,12 @@ for _k, _v in {
     'Andocken: ein gewähltes Objekt ist gesperrt (Strg+L zum Entsperren)': 'Snap to object: a selected object is locked (Ctrl+L to unlock)',
     'Andocken AN: Magnet-Punkt ziehen = passgenau an Ecken, Kanten und Mitten · Objekt ziehen = frei anheften · S / Esc = aus':
         'Snap to object ON: drag the magnet dot = exactly to corners, edges and centres · drag the object = attach freely · S / Esc = off',
+    'Beim Ziehen gedrückt halten:': 'Hold while dragging:', 'Strg': 'Ctrl', 'Shift': 'Shift', 'nicht drehen': 'do not turn',
+    'in das Objekt hinein': 'into the object',
+    'ungedreht auf der Platte': 'on the plate without turning', 'ungedreht an „%s“': 'to “%s” without turning',
+    'ungedreht versenkt in „%s“': 'sunk into “%s” without turning',
+    # Ueberschriften im Eigenschaften-Feld, die im englischen Programm noch deutsch waren
+    'Eigenschaften': 'Properties', 'Verdrehung & Neigung': 'Twist & lean', 'Aktionen & Teile': 'Actions & parts',
     'Andocken ausgeschaltet': 'Snap to object switched off',
     'Magnet-Punkt: ziehen = passgenau andocken (Ecken, Kanten, Mitten)': 'Magnet dot: drag = snap exactly (corners, edges, centres)',
     'Objekt ziehen = frei an eine Fläche heften (ohne Magnet)': 'Drag the object = attach it freely to a face (no magnet)',

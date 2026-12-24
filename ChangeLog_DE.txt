@@ -2,6 +2,12 @@ HoneyCAD - Änderungen
 =====================
 (Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben. Englische Fassung: ChangeLog_EN.txt)
 
+0.180.0 - 2026-12-24
+- Andocken: Strg gedrückt halten = das Objekt bleibt genau so, wie es steht, und dreht sich nicht zur Fläche. Strg + Shift = es geht
+  ungedreht in das andere Objekt hinein. Shift allein bleibt wie bisher.
+- Andocken: Neben dem Icon stehen jetzt beide Tasten mit einer kurzen Erklärung, solange der Modus an ist. Eine gedrückte Taste leuchtet.
+- Andocken: Die Tasten dürfen schon gedrückt sein, bevor man das Objekt anfasst.
+
 0.179.0 - 2026-12-24
 - Export als STL oder OBJ: Sind mehrere einzelne Teile dabei, fragt HoneyCAD, ob jedes eine eigene Datei bekommen soll. Name und Ordner
   wählen, dann entstehen aus „werwolf“ die Dateien werwolf_001.stl, werwolf_002.stl und so weiter. Gruppen und Körper, die ineinander

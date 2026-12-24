@@ -2,6 +2,12 @@ HoneyCAD - Changes
 ==================
 (Latest version first. Only new features and important changes, each described briefly. German version: ChangeLog_DE.txt)
 
+0.180.0 - 2026-12-24
+- Snap to object: hold Ctrl and the object stays exactly as it is instead of turning towards the face. Ctrl + Shift moves it into the
+  other object without turning. Shift alone works as before.
+- Snap to object: while the mode is on, both keys are shown next to the icon with a short explanation. A pressed key lights up.
+- Snap to object: you can hold the keys before you grab the object.
+
 0.179.0 - 2026-12-24
 - Export as STL or OBJ: if you export several separate parts, HoneyCAD asks whether each one should get its own file. Choose a name and a
   folder, and “werewolf” becomes werewolf_001.stl, werewolf_002.stl and so on. Groups and bodies that overlap stay together in one file.

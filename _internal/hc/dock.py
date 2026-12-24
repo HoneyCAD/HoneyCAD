@@ -13,12 +13,16 @@ Eigene Zutat (Nutzerwunsch 2026-11-24): der Magnet. Er dreht die Auswahl um die 
 Kanten der Zielflaeche liegen, und rastet in der Flaeche ein: je Richtung der Flaeche (u, v) passt einer der drei Bezuege der Auswahl
 (Rand links/rechts bzw. unten/oben, Mitte) auf eine Linie der Flaeche (ihre Raender, ihre Mitte, ihr Schwerpunkt, die Linien durch
 ihre Ecken) - so entstehen Ecke auf Ecke, Kante buendig, Mitte auf Mitte, Mitte auf Kante. Gerastet wird nur, wenn der Abstand unter
-SNAP_PX Bildpunkten liegt; sonst bleibt die Auswahl frei unter dem Zeiger. Auf der leeren Platte rastet der Magnet ins Raster."""
+SNAP_PX Bildpunkten liegt; sonst bleibt die Auswahl frei unter dem Zeiger. Auf der leeren Platte rastet der Magnet ins Raster.
+
+Ungedreht (Strg, 0.180.0): die Auswahl behaelt ihre Drehung und legt sich mit der Seite an, die zur Flaeche zeigt (extents). An
+schraegen und runden Flaechen beruehrt sie dabei oft woanders als am Treffpunkt - close schiebt sie dann bis zur wirklichen Beruehrung."""
 import math
+import time
 
 import numpy as np
 
-from . import scene as sc
+from . import csg, scene as sc
 
 SNAP_PX = 18.0           # Magnet: so nah (Bildpunkte am Bildschirm) muss eine Linie der Flaeche kommen, damit sie einrastet
 COPLANAR_DEG = 0.6       # Dreiecke, deren Normalen weniger als so viel voneinander abweichen, gehoeren zur selben ebenen Flaeche
@@ -27,7 +31,9 @@ AXIS_DEG = 2.0           # eine Achse des Zielobjekts gilt als Kantenrichtung de
 PREFER = {('rand', 'rand'): 0.7, ('mitte', 'mitte'): 0.8}       # Rangfolge beim Einrasten (kleiner = lieber)
 BLOCK = 256              # Dreiecke je Block im Strahltest
 MAX_LINES = 24           # hoechstens so viele Eck-Linien je Richtung (dichte Netze: nur Rand und Mitte)
+SMALL = 40000            # Ungedreht: bis zu so vielen Dreiecken (Auswahl + Ziel) wird die Beruehrung schon beim Ziehen gerechnet
 _CACHE = {}
+_SOLID = {}
 
 
 # ---------------------------------------------------------------- Dreiecke der Zielobjekte (je Fassung zwischengespeichert)
@@ -289,17 +295,76 @@ def frame_corners(pos, R, c_loc, ext):
     return np.asarray(pos, dtype=np.float64) + (np.asarray(c_loc, dtype=np.float64) + s * np.asarray(ext, dtype=np.float64)) @ np.asarray(R).T
 
 
-def place(movers, lead, P, n, magnet=False, axes=None, lines=None, thr=(0.0, 0.0), grid=0.0, sink=False):
+def extents(pts, u, v, n):
+    """Wirkliche Ausdehnung der Punkte (m, 3) entlang u, v, n (Flaeche: u, v in ihr, n = Normale). -> (lo (3,), hi (3,), Bereich
+    (u0, u1, v0, v1) der Punkte, die der Flaeche am naechsten sind - dort beruehrt eine ungedrehte Auswahl)."""
+    Q = np.asarray(pts, dtype=np.float64).reshape(-1, 3) @ np.stack([np.asarray(a, dtype=np.float64) for a in (u, v, n)], axis=1)
+    lo, hi = Q.min(0), Q.max(0)
+    c = Q[Q[:, 2] <= lo[2] + 1e-4 * max(1.0, float((hi - lo).max()))]
+    return lo, hi, (float(c[:, 0].min()), float(c[:, 0].max()), float(c[:, 1].min()), float(c[:, 1].max()))
+
+
+def solid(A):
+    """Dreiecke (T, 3, 3) in der Welt -> Koerper fuer close oder None (Netz nicht zu schliessen)."""
+    k = len(csg.REPAIRS)
+    try:
+        return csg.manifold_from_arrays(np.asarray(A, dtype=np.float64), np.zeros(len(A), dtype=np.int64), repair=True)
+    except Exception:  # noqa
+        return None
+    finally:
+        del csg.REPAIRS[k:]                               # nur eine Abstandsrechnung: kein Reparatur-Hinweis an den Nutzer
+
+
+def solid_of(o):
+    """Koerper des Objekts o in der Welt, je Fassung zwischengespeichert."""
+    c = _SOLID.get(id(o))
+    if c is None or c[0] != (o.id, o.version) or c[1] is not o:
+        if len(_SOLID) > 50:
+            _SOLID.clear()
+        c = _SOLID[id(o)] = ((o.id, o.version), o, solid(sc.world_tri_array(o)[0]))
+    return c[2]
+
+
+def close(movers, target, shift, n, limit, budget=1.0):
+    """Wie weit (mm) die um shift verschobenen Koerper movers entgegen n geschoben werden muessen, bis sie target beruehren - 0, wenn
+    sie es schon tun oder darin stecken, und 0, wenn auf dem Weg limit nichts kommt. Schrittweise um den kleinsten Abstand: so weit
+    darf man sicher schieben, ohne einzudringen. Die Suchweite waechst nur langsam, bei feinen Netzen bleibt sie klein - sonst
+    vergliche min_gap jedes Dreieck mit jedem (gemessen: 980 000 x 180 000 Dreiecke, Suchweite 10 mm = 55 s, 0,3 mm = 4 ms)."""
+    n = np.asarray(n, dtype=np.float64)
+    ms = [m for m in movers if m is not None]
+    if target is None or not ms:
+        return 0.0
+    def edge(m):
+        return math.sqrt(max(m.surface_area(), 1e-12) / max(1, m.num_tri()))
+    cap = min(limit, max(0.05, 4.0 * min([edge(target)] + [edge(m) for m in ms])))
+    d, L, t0 = 0.0, min(cap, 0.25), time.perf_counter()
+    for _ in range(400):
+        s = tuple(float(x) for x in np.asarray(shift, dtype=np.float64) - n * d)
+        g = min(m.translate(s).min_gap(target, L) for m in ms)
+        if g < (1e-3 if d == 0.0 else 2e-5):              # beruehrt (die Koerper rechnen mit einfacher Genauigkeit, ~1e-5 mm)
+            return d
+        d += g
+        if d > limit or time.perf_counter() - t0 > budget:
+            return 0.0
+        L = min(cap, 2.0 * L if g >= L else g)            # nichts in Reichweite: weiter schauen; sonst wird der Abstand nur kleiner
+    return d
+
+
+def place(movers, lead, P, n, magnet=False, axes=None, lines=None, thr=(0.0, 0.0), grid=0.0, sink=False, keep=None):
     """Lage der Auswahl auf der Flaeche (Treffpunkt P, Normale n).
     movers: [(pos0 (3,), R0 (3,3), Mitte der Huelle lokal (3,), Ausdehnung (3,))] im Ausgangszustand; lead = Index des fuehrenden Teils.
     magnet: Kanten parallel zu axes = (u, v) der Flaeche drehen und an den Linien lines (snap_lines, absolut) einrasten, wenn naeher
     als thr = (mm entlang u, mm entlang v) - nur so, dass die Auswahl die Flaeche noch beruehrt (sonst schwebte sie daneben).
     Buendige Raender und Mitte auf Mitte haben leichten Vorrang (PREFER). grid > 0: statt Linien das Raster der Platte.
     sink: versenken (Shift, wie layerling #940) - die OBERSEITE der Auswahl liegt in der Flaeche, der Koerper steckt im Ziel.
+    keep: ungedreht (Strg) - extents der Auswahl im Ausgangszustand entlang axes und n; sie legt sich mit ihrer der Flaeche
+    zugewandten Seite an (sink: mit der abgewandten). info['touch']: beruehrt sie die Flaeche dort, wo sie liegt?
     -> ([(pos, R)] je Teil, info)."""
     P = np.asarray(P, dtype=np.float64)
     n = np.asarray(n, dtype=np.float64)
     n = n / (np.linalg.norm(n) or 1.0)
+    if keep is not None:
+        return _place_keep(movers, P, n, magnet, axes, lines, thr, grid, sink, keep)
     C0 = np.concatenate([frame_corners(*m) for m in movers])
     R0L = np.asarray(movers[lead][1], dtype=np.float64)
     up = R0L[:, 2] / np.linalg.norm(R0L[:, 2])
@@ -322,32 +387,7 @@ def place(movers, lead, P, n, magnet=False, axes=None, lines=None, thr=(0.0, 0.0
     Cr = (C0 - foot) @ T.T                               # gedrehte Ecken, Fusspunkt im Ursprung
     au, av = Cr @ fu, Cr @ fv
     ext_u, ext_v = (float(au.min()), float(au.max())), (float(av.min()), float(av.max()))
-    off = [0.0, 0.0]
-    if magnet:
-        Pu, Pv = float(P @ fu), float(P @ fv)
-        for i, (ax_lo, ax_hi), Pa, ln_, bd, th in ((0, ext_u, Pu, lines['u'] if lines else None, lines['bu'] if lines else None, thr[0]),
-                                                   (1, ext_v, Pv, lines['v'] if lines else None, lines['bv'] if lines else None, thr[1])):
-            anchors = ((ax_lo, 'rand'), (0.5 * (ax_lo + ax_hi), 'mitte'), (ax_hi, 'rand'))
-            best = None
-            if grid and grid > 0:
-                a = Pa + ax_lo                            # Raster: die untere Kante der Auswahl auf eine Rasterlinie
-                s_ = round(a / grid) * grid - a
-                best = (abs(s_), s_, None, 'raster')
-            elif ln_:
-                for tval, tkind in ln_:
-                    for aval, akind in anchors:
-                        s_ = (tval - Pa) - aval
-                        if abs(s_) > th:
-                            continue
-                        lo_, hi_ = Pa + ax_lo + s_, Pa + ax_hi + s_
-                        if bd is not None and (hi_ <= bd[0] + 1e-6 or lo_ >= bd[1] - 1e-6):
-                            continue                      # die Auswahl laege ganz neben der Flaeche
-                        sc_ = abs(s_) * PREFER.get((akind, tkind), 1.0)
-                        if best is None or sc_ < best[0] - 1e-9:
-                            best = (sc_, s_, tval, '%s/%s' % (akind, tkind))
-            if best is not None:
-                off[i] = best[1]
-                info['snap_u' if i == 0 else 'snap_v'] = (best[2], best[3])
+    off = _snap(P, fu, fv, ext_u, ext_v, lines, thr, grid, info) if magnet else [0.0, 0.0]
     shift = P - foot + off[0] * fu + off[1] * fv
     out = []
     for pos0, R0, _c, _e in movers:
@@ -355,6 +395,56 @@ def place(movers, lead, P, n, magnet=False, axes=None, lines=None, thr=(0.0, 0.0
         out.append((foot + T @ (pos0 - foot) + shift, T @ np.asarray(R0, dtype=np.float64)))
     info.update(foot=foot + shift, ext_u=ext_u, ext_v=ext_v, T=T)
     return out, info
+
+
+def _place_keep(movers, P, n, magnet, axes, lines, thr, grid, sink, keep):
+    """place ohne Drehung (Strg): nur verschieben. Mitte der Auswahl (in der Flaeche gemessen) auf dem Treffpunkt."""
+    fu, fv = axes if axes is not None else (plane_frame(n)[:, 0], plane_frame(n)[:, 1])
+    fu, fv = np.asarray(fu, dtype=np.float64), np.asarray(fv, dtype=np.float64)
+    info = dict(P=P, n=n, u=fu, v=fv, snap_u=None, snap_v=None, magnet=bool(magnet), sink=bool(sink), keep=True)
+    lo, hi, con = keep
+    mu, mv = 0.5 * float(lo[0] + hi[0]), 0.5 * float(lo[1] + hi[1])
+    foot = n * float(hi[2] if sink else lo[2]) + fu * mu + fv * mv
+    ext_u, ext_v = (float(lo[0]) - mu, float(hi[0]) - mu), (float(lo[1]) - mv, float(hi[1]) - mv)
+    off = _snap(P, fu, fv, ext_u, ext_v, lines, thr, grid, info) if magnet else [0.0, 0.0]
+    shift = P - foot + off[0] * fu + off[1] * fv
+    info.update(foot=foot + shift, ext_u=ext_u, ext_v=ext_v, T=np.eye(3), depth=float(hi[2] - lo[2]), touch=True)
+    if lines is not None:
+        su, sv = float(shift @ fu), float(shift @ fv)
+        info['touch'] = all(a + s_ <= bd[1] + 1e-6 and b + s_ >= bd[0] - 1e-6
+                            for a, b, s_, bd in ((con[0], con[1], su, lines['bu']), (con[2], con[3], sv, lines['bv'])))
+    return [(np.asarray(m[0], dtype=np.float64) + shift, np.asarray(m[1], dtype=np.float64)) for m in movers], info
+
+
+def _snap(P, fu, fv, ext_u, ext_v, lines, thr, grid, info):
+    """Magnet: Versatz [entlang u, entlang v], mit dem die Auswahl (Ausdehnung ext_u, ext_v um den Fusspunkt) an einer Linie der
+    Flaeche einrastet; traegt snap_u / snap_v in info ein."""
+    off = [0.0, 0.0]
+    Pu, Pv = float(P @ fu), float(P @ fv)
+    for i, (ax_lo, ax_hi), Pa, ln_, bd, th in ((0, ext_u, Pu, lines['u'] if lines else None, lines['bu'] if lines else None, thr[0]),
+                                               (1, ext_v, Pv, lines['v'] if lines else None, lines['bv'] if lines else None, thr[1])):
+        anchors = ((ax_lo, 'rand'), (0.5 * (ax_lo + ax_hi), 'mitte'), (ax_hi, 'rand'))
+        best = None
+        if grid and grid > 0:
+            a = Pa + ax_lo                            # Raster: die untere Kante der Auswahl auf eine Rasterlinie
+            s_ = round(a / grid) * grid - a
+            best = (abs(s_), s_, None, 'raster')
+        elif ln_:
+            for tval, tkind in ln_:
+                for aval, akind in anchors:
+                    s_ = (tval - Pa) - aval
+                    if abs(s_) > th:
+                        continue
+                    lo_, hi_ = Pa + ax_lo + s_, Pa + ax_hi + s_
+                    if bd is not None and (hi_ <= bd[0] + 1e-6 or lo_ >= bd[1] - 1e-6):
+                        continue                      # die Auswahl laege ganz neben der Flaeche
+                    sc_ = abs(s_) * PREFER.get((akind, tkind), 1.0)
+                    if best is None or sc_ < best[0] - 1e-9:
+                        best = (sc_, s_, tval, '%s/%s' % (akind, tkind))
+        if best is not None:
+            off[i] = best[1]
+            info['snap_u' if i == 0 else 'snap_v'] = (best[2], best[3])
+    return off
 
 
 # ---------------------------------------------------------------- genaues Setzen (MCP)

@@ -1676,7 +1676,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             c.create_image(x1 - sz - ic.pad, y - ic.pad, anchor='nw', image=ic.img_hover if ic is self._ti_hover else ic.img,
                            tags='toolicon')
             y += sz + 2 * pad + 2
-        if self._ti_tip_on is not None and self._ti_tip_on.box:
+        self._draw_dock_keys()                          # Andocken an: Strg / Shift neben dem Icon
+        if self._ti_tip_on is not None and self._ti_tip_on.box and not (self._ti_tip_on is self.b_dock and self.dock is not None):
             ic = self._ti_tip_on
             x0b, y0b, x1b, y1b = ic.box
             t = c.create_text(x0b - 10, (y0b + y1b) / 2, text=ic.name, anchor='e', fill=FG, font=FONT, tags='toolicon')
@@ -1731,6 +1732,9 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
     def _ti_press(self, e):
         """Klick auf ein Icon: Befehl ausfuehren, Ereignis nicht an die 3D-Ansicht weitergeben."""
         ic = self._toolicon_at(e.x, e.y)
+        if ic is None and self._dock_keys_press(e.x, e.y) and not self.drag:      # Klick auf den Tasten-Hinweis: nichts tun
+            self._ti_down = True
+            return
         if ic is None:
             if self.chip_hit(e.x, e.y) and not self.drag:      # Projektname unten rechts: umbenennen
                 self._ti_down = True

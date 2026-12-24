@@ -9,6 +9,10 @@ Magnet-Punkt:
     "Cruise" und layerlings Taste C).
   * Shift gedrueckt halten = versenken (in Andock-Richtung): die Oberseite liegt in der Flaeche, der Koerper steckt im Ziel (wie
     layerling); der Punkt bekommt dann einen gelben Ring.
+  * Strg gedrueckt halten = nicht drehen (0.180.0, Nutzerwunsch): die Auswahl behaelt ihre Lage und legt sich mit der Seite an, die
+    zur Flaeche zeigt; blauer Ring. Strg + Shift = ungedreht versenken.
+Neben dem Icon stehen die beiden Tasten mit einer kurzen Erklaerung, solange der Modus an ist; gedrueckte leuchten in der Farbe ihres
+Rings. Die Tasten duerfen auch schon VOR dem Anfassen gedrueckt sein.
 Loslassen setzt ab (ein Schritt Rueckgaengig); der Modus bleibt, bis S, Esc oder ein Klick ins Leere ihn beendet.
 Rechnung: hc/dock.py. Als Mixin fuer die App (self.dock = None | dict)."""
 import math
@@ -16,8 +20,9 @@ import time
 
 import numpy as np
 
-from . import dock
+from . import aero, dock, render, scene as sc
 from .geom import euler_from_matrix
+from .i18n import T
 from .render import ray_plane_z
 
 PT_R = 12               # Radius des Magnet-Punkts (Bildpunkte)
@@ -25,6 +30,8 @@ GUIDE = '#ff8a4c'       # Hilfslinien des Magneten
 FACE_COL = '#2f7de0'    # Rand der Zielflaeche
 THR_MAX = 25.0          # (mm) groesste Fangweite des Magneten
 PANEL_DT = 0.06         # (s) Eigenschaften-Feld beim Ziehen hoechstens so oft auffrischen
+CLOSE_DRAG = 0.04       # (s) dauert die Beruehrung laenger, wird sie erst beim Loslassen gerechnet
+SHIFT_COL, CTRL_COL = '#ffd400', '#35b4ff'         # Ringe um den Magnet-Punkt und gedrueckte Tasten neben dem Icon
 
 _KIND_TXT = {'rand/rand': 'bündig', 'mitte/mitte': 'mittig', 'mitte/rand': 'Mitte auf Kante', 'rand/mitte': 'Kante auf Mitte',
              'rand/ecke': 'Kante an Ecke', 'mitte/ecke': 'Mitte an Ecke', 'raster': 'Raster'}
@@ -33,19 +40,29 @@ _KIND_TXT = {'rand/rand': 'bündig', 'mitte/mitte': 'mittig', 'mitte/rand': 'Mit
 class DockMixin:
     def _dock_init(self):
         self.dock = None
-        for ks in ('Shift_L', 'Shift_R'):          # Shift allein (ohne Mausbewegung) schaltet das Versenken sofort um
-            self.bind_all('<KeyPress-%s>' % ks, lambda e: self._dock_shift(True), add='+')
-            self.bind_all('<KeyRelease-%s>' % ks, lambda e: self._dock_shift(False), add='+')
+        self._dk_box, self._dk_cache = None, {}
+        for ks, nm in (('Shift_L', 'shift'), ('Shift_R', 'shift'), ('Control_L', 'ctrl'), ('Control_R', 'ctrl')):
+            # die Taste allein (ohne Mausbewegung) schaltet sofort um
+            self.bind_all('<KeyPress-%s>' % ks, lambda e, nm=nm: self._dock_mod(nm, True), add='+')
+            self.bind_all('<KeyRelease-%s>' % ks, lambda e, nm=nm: self._dock_mod(nm, False), add='+')
 
-    def _dock_shift(self, on):
-        if self.dock is None or bool(self.dock.get('shift')) == bool(on):
+    def _dock_mod(self, name, on):
+        """Shift ('shift') = versenken, Strg ('ctrl') = nicht drehen: Taste gedrueckt / losgelassen."""
+        if self.dock is None or bool(self.dock.get(name)) == bool(on):
             return
-        self.dock['shift'] = bool(on)
+        self.dock[name] = bool(on)
         d = self.drag
         if d and d.get('mode') == 'dock' and d.get('pushed') and d.get('last'):
-            self._dock_apply(d['last'][0], d['last'][1], bool(on))           # gleiche Stelle, jetzt (nicht) versenkt
+            self._dock_apply(*d['last'])                   # gleiche Stelle, jetzt (nicht) versenkt bzw. (nicht) gedreht
         else:
             self.request_redraw()
+
+    def _dock_mods(self, state):
+        """Tastenzustand aus einem Maus-Ereignis uebernehmen (Taste ausserhalb des Fensters gedrueckt/losgelassen). -> geaendert?"""
+        new = (bool(state & 0x1), bool(state & 0x4))
+        old = (bool(self.dock.get('shift')), bool(self.dock.get('ctrl')))
+        self.dock['shift'], self.dock['ctrl'] = new
+        return new != old
 
     # ---- ein / aus
     def cmd_dock_toggle(self):
@@ -77,9 +94,9 @@ class DockMixin:
         d = self.drag
         if d and d.get('mode') == 'dock':                 # Esc mitten im Ziehen: alles zurueck an den Ausgangsort
             if d.get('pushed'):
-                for q, (pos0, R0, _c, _e) in zip(d['objs'], d['frames']):
+                for q, (pos0, _R0, _c, _e), rot0 in zip(d['objs'], d['frames'], d['rots']):
                     q.pos = [float(v) for v in pos0]
-                    q.rot = list(euler_from_matrix(tuple(tuple(float(x) for x in row) for row in R0)))
+                    q.rot = list(rot0)
                     q.touch()
                 if self.undo_stack:
                     self.undo_stack.pop()
@@ -164,9 +181,13 @@ class DockMixin:
         x, y = pt
         hot = bool(self.dock.get('hover')) or bool(d and d.get('mode') == 'dock' and d.get('magnet'))
         r = PT_R + (2 if hot else 0)
-        if self.dock.get('shift'):                       # Shift: versenken - gelber Ring um den Punkt
-            c.create_oval(x - r - 6, y - r - 6, x + r + 6, y + r + 6, outline='#1a1a1a', width=5, tags=('dock', 'dockpt', 'docksink'))
-            c.create_oval(x - r - 6, y - r - 6, x + r + 6, y + r + 6, outline='#ffd400', width=3, tags=('dock', 'dockpt', 'docksink'))
+        q = r + 6
+        for on, col, tag in ((self.dock.get('shift'), SHIFT_COL, 'docksink'),       # Shift: versenken - gelber Ring um den Punkt
+                             (self.dock.get('ctrl'), CTRL_COL, 'dockkeep')):        # Strg: nicht drehen - blauer Ring (aussen)
+            if on:
+                c.create_oval(x - q, y - q, x + q, y + q, outline='#1a1a1a', width=5, tags=('dock', 'dockpt', tag))
+                c.create_oval(x - q, y - q, x + q, y + q, outline=col, width=3, tags=('dock', 'dockpt', tag))
+                q += 5
         c.create_oval(x - r, y - r, x + r, y + r, fill='#ffd24a' if hot else '#ffffff', outline='#1a1a1a', width=2,
                       tags=('dock', 'dockpt'))
         # Hufeisen-Magnet im Punkt: rot, Oeffnung nach unten, silberne Pole
@@ -179,15 +200,107 @@ class DockMixin:
             c.create_line(x + sx * 4.6 * k, y + 2.4 * k, x + sx * 4.6 * k, y + 5.2 * k, fill='#c9d3df',
                           width=max(2, int(round(3.4 * k))), capstyle='butt', tags=('dock', 'dockpt'))
 
+    # ---- Tasten-Hinweis neben dem Icon (0.180.0)
+    def _dock_keys_layout(self):
+        """Masse und Bilder des Hinweises, einmal je Sprache, Design und UI-Groesse."""
+        from . import ui
+        key = (T('Strg'), ui.THEME_NAME, round(float(self.tk.call('tk', 'scaling')), 3))
+        lay = self._dk_cache.get(key)
+        if lay is not None:
+            return lay
+        import tkinter.font as tkfont
+        fkey, ftxt = ('Segoe UI', 8, 'bold'), ui.FONT
+        fk, ft = tkfont.Font(root=self, font=fkey), tkfont.Font(root=self, font=ftxt)
+        u = self._ui_scale()
+        gap, pad = int(round(8 * u)), int(round(9 * u))
+        rows = [('ctrl', T('Strg'), T('nicht drehen'), CTRL_COL), ('shift', T('Shift'), T('in das Objekt hinein'), SHIFT_COL)]
+        head = T('Beim Ziehen gedrückt halten:')
+        kw = max(fk.measure(r[1]) for r in rows) + 2 * int(round(7 * u))
+        kh = fk.metrics('linespace') + int(round(5 * u))
+        rh = max(kh, ft.metrics('linespace')) + int(round(5 * u))
+        hh = ft.metrics('linespace') + int(round(4 * u))
+        w = 2 * pad + max(ft.measure(head), kw + gap + max(ft.measure(r[2]) for r in rows))
+        h = 2 * int(round(6 * u)) + hh + rh * len(rows)
+        lay = dict(w=w, h=h, pad=pad, top=int(round(6 * u)), hh=hh, rh=rh, kw=kw, kh=kh, gap=gap, rows=rows, head=head, fkey=fkey,
+                   ftxt=ftxt, img={})
+        if render.HAVE_PIL and render.ImageTk:
+            def box(w_, h_, fill, edge, r, alpha=255, lip=0):
+                from PIL import Image
+                im = Image.new('RGBA', (w_, h_), aero.hx(edge) + (0,))
+                im.putalpha(aero.rmask(w_, h_, r))
+                body = Image.new('RGBA', (w_, h_), aero.hx(fill) + (255,))
+                m = Image.new('L', (w_, h_), 0)
+                m.paste(aero.rmask(w_ - 2, h_ - 2 - lip, max(1.0, r - 1)), (1, 1))       # lip: dickere Unterkante wie an einer Taste
+                im.paste(body, (0, 0), m)
+                if alpha < 255:
+                    im.putalpha(im.getchannel('A').point(lambda a: a * alpha // 255))
+                return render.ImageTk.PhotoImage(im, master=self)
+            lip = max(1, int(round(2 * u)))
+            idle = ui.PANEL3 if ui.THEME_NAME == 'dark' else '#ffffff'
+            lay['img'] = {'bg': box(w, h, ui.PANEL2, ui.LINE, 7 * u, 238), None: box(kw, kh, idle, ui.MUTED, 4 * u, lip=lip)}
+            for name, _k, _t, col in rows:
+                lay['img'][name] = box(kw, kh, col, '#1b1d23', 4 * u, lip=lip)
+        self._dk_cache[key] = lay
+        return lay
+
+    def _draw_dock_keys(self):
+        """Links neben dem Icon „Andocken“, solange der Modus an ist: die beiden Tasten und was sie tun."""
+        self._dk_box = None
+        ic = getattr(self, 'b_dock', None)
+        if self.dock is None or ic is None or not ic.box:
+            return
+        from . import ui
+        c, L = self.canvas, self._dock_keys_layout()
+        x1 = ic.box[0] - 8
+        x0 = x1 - L['w']
+        y0 = 0.5 * (ic.box[1] + ic.box[3]) - 0.5 * L['h']
+        y0 = min(y0, c.winfo_height() - L['h'] - 4)
+        chip = getattr(self, '_chip_box', None)            # Projektname unten rechts: Hinweis darueber setzen, nicht darauf
+        if chip and x0 < chip[2] and x1 > chip[0] and y0 < chip[3] and y0 + L['h'] > chip[1]:
+            y0 = chip[1] - L['h'] - 4
+        y0 = int(max(4, y0))
+        if x0 < 4:
+            return                                         # Ansicht zu schmal
+        self._dk_box = (x0, y0, x1, y0 + L['h'])
+        tg = ('toolicon', 'dockkeys')
+        if 'bg' in L['img']:
+            c.create_image(x0, y0, anchor='nw', image=L['img']['bg'], tags=tg)
+        else:
+            c.create_rectangle(x0, y0, x1, y0 + L['h'], fill=ui.PANEL2, outline=ui.LINE, tags=tg)
+        x, y = x0 + L['pad'], y0 + L['top']
+        c.create_text(x, y + 0.5 * L['hh'] - 1, anchor='w', text=L['head'], fill=ui.MUTED, font=L['ftxt'], tags=tg)
+        y += L['hh']
+        for name, key, txt, col in L['rows']:
+            on = bool(self.dock.get(name))
+            ym = y + 0.5 * L['rh']
+            img = L['img'].get(name if on else None)
+            if img is not None:
+                c.create_image(x, int(ym - 0.5 * L['kh']), anchor='nw', image=img, tags=tg)
+            elif on:
+                c.create_rectangle(x, ym - 0.5 * L['kh'], x + L['kw'], ym + 0.5 * L['kh'], fill=col, outline='', tags=tg)
+            c.create_text(x + 0.5 * L['kw'], int(ym - 0.5 * L['kh']) + 0.5 * L['kh'] - 1, text=key, fill='#1b1d23' if on else ui.FG,
+                          font=L['fkey'], tags=tg)
+            c.create_text(x + L['kw'] + L['gap'], ym, anchor='w', text=txt, fill=ui.FG, font=L['ftxt'], tags=tg)
+            y += L['rh']
+        pt = self._dock_point() if self.sel else None
+        if pt is not None and self._dock_keys_hit(*pt[:2]):
+            c.tag_raise('dockpt')                          # Magnet-Punkt genau dahinter: bleibt sichtbar und greifbar
+
+    def _dock_keys_hit(self, x, y):
+        b = self._dk_box
+        return self.dock is not None and b is not None and b[0] <= x <= b[2] and b[1] <= y <= b[3]
+
+    def _dock_keys_press(self, x, y):
+        """Klick auf den Hinweis, der nichts ausloesen soll? (Der Magnet-Punkt davor bleibt greifbar.)"""
+        return self._dock_keys_hit(x, y) and not (self.sel and self._dock_hit_point(x, y))
+
     # ---- Maus
     def _dock_hit_point(self, x, y):
         pt = self._dock_point()
         return pt is not None and math.hypot(x - pt[0], y - pt[1]) <= PT_R + 5
 
     def _dock_hover(self, e):
-        sh = bool(e.state & 0x1)
-        if sh != bool(self.dock.get('shift')):         # Shift-Zustand auch aus der Mausbewegung (Taste ausserhalb des Fensters gedrueckt)
-            self.dock['shift'] = sh
+        if self._dock_mods(e.state):
             self.request_redraw()
         hot = self._dock_hit_point(e.x, e.y)
         if hot != bool(self.dock.get('hover')):
@@ -207,11 +320,18 @@ class DockMixin:
 
     def _dock_press(self, e):
         """True = vom Andocken erledigt."""
-        if e.state & 0x5:                                  # Shift / Strg: Auswahl wie gewohnt erweitern
-            return False
+        self._dock_mods(e.state)
         if self.sel and self._dock_hit_point(e.x, e.y):
             return self._dock_start(e, True, self._dock_movers()[0] if self._dock_movers() else None)
         o = self._pick_obj(e.x, e.y)
+        if e.state & 0x5:
+            # Taste schon vor dem Anfassen gedrueckt: gewaehltes Objekt ziehen = andocken; ohne Ziehen waehlt der Klick es wie
+            # gewohnt ab (_dock_release). Auf einem anderen Objekt / im Leeren: Auswahl wie gewohnt erweitern
+            if o is None or not any(q is o for q in self._dock_movers()):
+                return False
+            self._dock_start(e, False, o)
+            self.drag['click'] = o
+            return True
         if o is None:
             self.sel = []
             self._selection_changed()                      # Klick ins Leere: Auswahl weg, Andocken aus
@@ -230,7 +350,7 @@ class DockMixin:
             return True
         self._begin_interact()
         self.drag = dict(mode='dock', magnet=bool(magnet), x=e.x, y=e.y, pushed=False, objs=ms, lead=ms.index(lead),
-                         frames=[self._dock_frame(q) for q in ms], info=None, t_panel=0.0)
+                         frames=[self._dock_frame(q) for q in ms], rots=[tuple(q.rot) for q in ms], info=None, t_panel=0.0)
         self.canvas.configure(cursor='fleur')
         return True
 
@@ -272,14 +392,55 @@ class DockMixin:
         d = self.drag
         if not d['pushed'] and math.hypot(e.x - d['x'], e.y - d['y']) < 3:
             return
-        sink = bool(e.state & 0x1)
-        if sink != bool(self.dock.get('shift')):
-            self.dock['shift'] = sink
-        self._dock_apply(e.x, e.y, sink)
+        self._dock_mods(e.state)
+        self._dock_apply(e.x, e.y)
 
-    def _dock_apply(self, x, y, sink=False):
-        """Auswahl an der Bildschirmstelle (x, y) andocken (beim Ziehen und wenn Shift sich aendert)."""
+    def _dock_start_tris(self, d):
+        """Dreiecke der bewegten Teile (Welt) im Ausgangszustand, je Ziehen einmal: [(T, 3, 3)]."""
+        if d.get('tris') is None:
+            d['tris'] = []
+            for q, (pos0, R0, _c, _e) in zip(d['objs'], d['frames']):
+                A = np.asarray(sc.world_tri_array(q)[0], dtype=np.float64).reshape(-1, 3)
+                loc = (A - np.asarray(q.pos, dtype=np.float64)) @ np.asarray(q.rot_mat(), dtype=np.float64)
+                d['tris'].append((pos0 + loc @ R0.T).reshape(-1, 3, 3))
+        return d['tris']
+
+    def _dock_extents(self, d, tg):
+        """dock.extents der Auswahl entlang der Zielflaeche (auf derselben Flaeche nur einmal gerechnet)."""
+        key = np.round(np.concatenate([tg['axes'][0], tg['axes'][1], tg['n']]), 9).tobytes()
+        if d.get('ext_key') != key:
+            d['ext'] = dock.extents(np.concatenate(self._dock_start_tris(d)), tg['axes'][0], tg['axes'][1], tg['n'])
+            d['ext_key'] = key
+        return d['ext']
+
+    def _dock_close(self, d, final=False):
+        """Ungedreht (Strg) an einer schraegen oder runden Flaeche: bis zur wirklichen Beruehrung schieben (dock.close). Sehr feine
+        Netze erst beim Loslassen (final)."""
+        info = d.get('info')
+        if not info or not info.get('keep') or info['sink'] or info.get('obj') is None or info.get('closed'):
+            return
+        n_tri = sum(len(a) for a in self._dock_start_tris(d)) + len(dock._entry(info['obj'])['A'])
+        if n_tri > dock.SMALL and (info['touch'] or not final):
+            return
+        if not final and d.get('close_dt', 0.0) > CLOSE_DRAG:
+            return
+        if d.get('solids') is None:
+            d['solids'] = [dock.solid(a) for a in self._dock_start_tris(d)]
+        tgt = dock.solid_of(info['obj'])
+        shift = np.asarray(d['objs'][0].pos, dtype=np.float64) - d['frames'][0][0]
+        t0 = time.perf_counter()
+        gap = dock.close(d['solids'], tgt, shift, info['n'], info['depth'], budget=2.0 if final else 0.2)
+        d['close_dt'] = time.perf_counter() - t0
+        info['closed'] = True
+        if gap > 0.0:
+            for q in d['objs']:
+                q.pos = [round(float(v), 6) + 0.0 for v in np.asarray(q.pos, dtype=np.float64) - gap * info['n']]
+                q.touch()
+
+    def _dock_apply(self, x, y):
+        """Auswahl an der Bildschirmstelle (x, y) andocken (beim Ziehen und wenn Shift oder Strg sich aendert)."""
         d = self.drag
+        sink, keep = bool(self.dock.get('shift')), bool(self.dock.get('ctrl'))
         d['last'] = (x, y)
         tg = self._dock_target(x, y, d)
         if tg is None:
@@ -289,24 +450,28 @@ class DockMixin:
         grid = float(self.snap or 0.0) if (magnet and tg['obj'] is None) else 0.0
         try:
             res, info = dock.place(d['frames'], d['lead'], tg['P'], tg['n'], magnet, tg['axes'], tg['lines'], thr, grid,
-                                   sink=bool(sink) and tg['obj'] is not None)
+                                   sink=sink and tg['obj'] is not None, keep=self._dock_extents(d, tg) if keep else None)
         except Exception:  # noqa
             return
         if not d['pushed']:
             self.push_undo()
             d['pushed'] = True
-        for q, (pos, R) in zip(d['objs'], res):
+        for q, (pos, R), rot0 in zip(d['objs'], res, d['rots']):
             q.pos = [round(float(v), 6) + 0.0 for v in pos]
-            q.rot = list(euler_from_matrix(tuple(tuple(float(x) for x in row) for row in R)))
+            q.rot = list(rot0) if keep else list(euler_from_matrix(tuple(tuple(float(x) for x in row) for row in R)))
             q.touch()
         info['face'] = tg['face']
         info['obj'] = tg['obj']
         if tg['lines'] is not None:
             info['bu'], info['bv'] = tg['lines']['bu'], tg['lines']['bv']
         d['info'] = info
-        where = ('an „%s“' % tg['obj'].name) if tg['obj'] is not None else 'auf der Platte'
-        if info.get('sink'):
-            where = ('versenkt in „%s“' % tg['obj'].name)
+        self._dock_close(d)
+        if tg['obj'] is None:
+            where = 'ungedreht auf der Platte' if keep else 'auf der Platte'
+        elif info['sink']:
+            where = ('ungedreht versenkt in „%s“' if keep else 'versenkt in „%s“') % tg['obj'].name
+        else:
+            where = ('ungedreht an „%s“' if keep else 'an „%s“') % tg['obj'].name
         if magnet:
             parts = [_KIND_TXT.get(sn[1], sn[1]) for sn in (info.get('snap_u'), info.get('snap_v')) if sn]
             if len(parts) == 2:                            # (getrennte Texte statt ', '.join: so uebersetzt T jeden Teil)
@@ -323,7 +488,12 @@ class DockMixin:
 
     def _dock_release(self, d):
         self.canvas.configure(cursor='arrow')
+        if d.get('click') is not None and not d.get('pushed'):     # Shift / Strg + Klick ohne Ziehen: abwaehlen wie sonst auch
+            self.sel = [q for q in self.sel if q is not d['click']]
+            self._selection_changed()
+            return
         if d.get('pushed') and d.get('info') is not None:
+            self._dock_close(d, final=True)
             tgo = d['info'].get('obj')
             self.hint(('Angedockt an „%s“' % tgo.name) if tgo is not None else 'Auf die Platte gesetzt')
         self._sync_panel()

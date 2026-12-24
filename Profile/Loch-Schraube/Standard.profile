@@ -1,9 +1,9 @@
 {
-  "app": "0.177.1",
+  "app": "0.178.0",
   "format": "HoneyCAD-Profil",
   "generator": "Loch-Schraube",
   "name": "Standard",
-  "saved": "2026-12-24 06:52:29",
+  "saved": "2026-12-24 15:41:48",
   "settings": {
     "color": "#9aa0ab",
     "d": 3.0,

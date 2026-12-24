@@ -275,6 +275,15 @@ def fit(P, d, dirs=None, tilt=None, sure=None, solid=None, up=None, g=None, pad=
     return sh
 
 
+def scatter(T, n):
+    """n zufaellige Punkte gleichmaessig auf den Dreiecken T (k, 3, 3) -> (Punkte, Oberflaeche)"""
+    a = np.linalg.norm(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]), axis=1)
+    s, r = np.cumsum(a), np.random.default_rng(1)
+    Q = T[np.minimum(np.searchsorted(s, r.random(n) * s[-1]), len(T) - 1)]
+    u, v = np.sqrt(r.random(n))[:, None], r.random(n)[:, None]
+    return Q[:, 0] * (1 - u) + Q[:, 1] * (u * (1 - v)) + Q[:, 2] * (u * v), float(s[-1] / 2)
+
+
 def inward(sh, P):
     """Wohin laeuft die Flaeche an jeder Randkante P[i] -> P[i + 1] nach innen? -> Richtungen (n, 3)"""
     A = sh.flat(P)[0]
@@ -299,6 +308,30 @@ def air(sh, P, solid, g):
     ok = ((J >= 0) & (J < np.array(solid.shape))).all(1)
     ok[ok] = solid[J[ok, 0], J[ok, 1], J[ok, 2]]
     return float((~ok & (cKDTree(A).query(Q)[0] > 1.5 * g.h)).sum() / len(Q))
+
+
+def inside(sh, P, step=0.3, most=6000):
+    """Gleichmaessige Punkte auf der Flaeche innerhalb der Naht P -> (Punkte, Flaeche je Punkt)"""
+    import shapely
+    A = sh.flat(P)[0]
+    lo, hi = A.min(0), A.max(0)
+    s = max(step, float(np.sqrt(np.prod(hi - lo) / most)))
+    Q = np.stack(np.meshgrid(*[np.arange(a + s / 2, b, s) for a, b in zip(lo, hi)], indexing='ij'), -1).reshape(-1, 2)
+    Q = Q[shapely.contains_xy(shapely.buffer(shapely.Polygon(A), 0), Q[:, 0], Q[:, 1])] if len(Q) else Q
+    if not len(Q):
+        return np.zeros((0, 3)), np.zeros(0)
+    return sh.lift(Q, sh.at(Q)), s * s * np.sqrt(1.0 + (sh.slope(Q) ** 2).sum(1))
+
+
+def bulge(Q, a, skin):
+    """Wie viel Stoff (mm3) steht aus der Figur heraus, weil die Trennflaeche in einer Kehle ausserhalb laeuft? Q, a = Punkte der Flaeche und
+    ihr Anteil, skin = (Suchbaum, Punkte, Normalen) der Aussenhaut"""
+    if not len(Q):
+        return 0.0
+    t, P, N = skin
+    d, i = t.query(Q, workers=-1)
+    h = ((Q - P[i]) * N[i]).sum(1)
+    return float((a * np.where((h > 0.08) & (h > 0.35 * d), h, 0.0)).sum())
 
 
 def shift(P, W, old, sh, r, sure, free=FREE):

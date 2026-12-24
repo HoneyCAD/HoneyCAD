@@ -13,9 +13,11 @@ from scipy.spatial import cKDTree
 from . import body as bd
 from . import cut
 from . import farm as fm
-from . import seams, voxel
+from . import seams, sheet, voxel
 from .body import SepError
 
+INSET = 0.4, 0.35               # Einsatz: mindestens so viel seiner Oberflaeche liegt an, und hoechstens so gross ist er im Vergleich zum anderen
+BEAR = 0.5                      # Gesicht: nur Teile, die mindestens diesen Anteil vom groessten Stueck tragen
 STEP = 1000
 
 
@@ -51,6 +53,79 @@ def load(o):
     return np.asarray(A, float).reshape(-1, 3, 3), (cols if isinstance(cols, (list, tuple)) else None)
 
 
+def unfold(body, M, scale=1.0):
+    """Umgestuelpte Taschen aufloesen. Laeuft eine Trennflaeche ein Stueck ausserhalb der Figur quer durch eine Falte, bekommt ein Teil dort
+    einen kleinen Klumpen und sein Nachbar dieselbe Form umgestuelpt; manche Slicer fuellen die Tasche, dann passen die Teile nicht zusammen.
+    M = {Teil: Manifold oder None} wird geaendert, scale = echte Groesse je Einheit -> [geaenderte Teile]"""
+    from hc import csg
+    out = set()
+    for j in body.joints:
+        A, B = M.get(j.a), M.get(j.b)
+        if A is None or B is None:
+            continue
+        for c in (A ^ B).decompose():
+            if c.volume() * scale ** 3 > -0.05:
+                continue
+            T, _c = csg.manifold_to_arrays(c)
+            q = csg.manifold_from_arrays(np.asarray(T)[:, ::-1], np.zeros(len(T), int))
+            for p in (j.a, j.b) if q is not None else ():
+                N = M[p] - q
+                if N.volume() > M[p].volume():                    # hier war die Tasche: der andere behaelt seinen Klumpen
+                    D = [x for x in N.decompose() if abs(x.volume()) * scale ** 3 > 1e-3]
+                    M[p] = D[0] if len(D) == 1 else type(N).compose(D)
+                    out.add(p)
+                    break
+    return sorted(out)
+
+
+def ease(body, M, scale=1.0, step=0.4, most=12.0):
+    """Freischnitt: Was beim Zusammenstecken im Weg waere, wird vom Teil weggenommen. Bei einer sehr welligen Naht wird die Schnittflaeche nach
+    innen manchmal ein paar Zehntel mm breiter (Schwalbenschwanz): sie passt, laesst sich aber nicht hineinschieben. M wie bei unfold;
+    most = mm³, mehr wird nie weggenommen. Nur an der Schnittflaeche: streift weit weg eine Fluegelspitze, bleibt sie heil -> [geaenderte Teile]"""
+    from hc import csg
+    from scipy.spatial import cKDTree
+    out = []
+    for j in body.joints:
+        A, B = M.get(j.a), M.get(j.b)
+        if A is None or B is None or not j.main or j.plug is None:
+            continue
+        d, L = np.asarray(j.plug.d, float), j.plug.depth if j.plug.kind != 'none' else 2.0
+        face = cKDTree(np.concatenate([x for k in body.joints if {k.a, k.b} == {j.a, j.b} for x in [body.V[k.loop]] + [c[0] for c in (k.caps or {}).values() if c is not None]]) * body.scale)      # Druckgroesse, auch wenn M schon in mm ist
+
+        def hit(s):
+            """Was bei s mm Abstand noch aneinanderstoesst -> (mm³, Ecken am Platz des Teils in mm)"""
+            c = A.translate(tuple(float(x) for x in d * (s / scale))) ^ B
+            v = c.volume() * scale ** 3
+            return v, np.asarray(c.refine_to_length(0.5 / scale).to_mesh().vert_properties, float)[:, :3] * scale - d * s if 1e-3 < v < most else np.zeros((0, 3))
+        v = max(hit(s * L)[0] for s in (0.15, 0.3, 0.5, 0.75, 1.0))
+        if v < 0.2 or v > most:                                   # sehr viel ist kein Haken: ein anderes Koerperteil ist im Weg
+            continue
+        P = np.concatenate([hit(s)[1] for s in np.arange(step, L + 0.5 * step, step)])
+        P = P[face.query(P, distance_upper_bound=1.0)[0] < 1.0] if len(P) else P
+        if len(P) < 4:
+            continue
+        e = np.cross(d, np.eye(3)[np.argmin(np.abs(d))])
+        e /= np.linalg.norm(e)
+        near = np.concatenate([w * x for w in (-0.08, 0.08) for x in (e, np.cross(d, e))]).reshape(-1, 3)      # etwas Luft zur Seite
+        N = A
+        for q in np.unique(np.floor(P), axis=0):                  # in Stuecken von 1 mm: jede Huelle folgt der Flaeche
+            k = P[((P > q - 0.25) & (P < q + 1.25)).all(1)]
+            if len(k) > 3:
+                h = type(A).hull_points((k[:, None] + near).reshape(-1, 3).astype(np.float32) / np.float32(scale))
+                if h.volume() > 0:
+                    N = N - h
+        gone = (A.volume() - N.volume()) * scale ** 3
+        T, c = csg.manifold_to_arrays(N)
+        N = csg.manifold_from_arrays(T, c)                        # wie beim Speichern: nur, wenn das Netz danach noch geschlossen ist
+        if N is None or gone > most:
+            continue
+        D = [x for x in N.decompose() if x.volume() * scale ** 3 > 0.05]
+        if D:
+            M[j.a] = D[0] if len(D) == 1 else type(A).compose(D)
+            out.append(j.a)
+    return out
+
+
 class Session:
     def __init__(self, obj, options=None, later=False):
         """later: das Modell erst in start() lesen (Fenster: bis loaded gibt es noch keine Figuren)"""
@@ -64,10 +139,11 @@ class Session:
         self.version = 0                                          # zaehlt bei jeder Aenderung der Teile hoch
         self.stop = False
         self.farm = self.thread = None
-        self._home_key, self._homes = None, {}
+        self._home_key, self._homes, self._inset = None, {}, (0, {})
         self.loaded, self.error = False, ''
         self.plate = (256, 256)                                   # Druckplatte des Projekts (mm)
         self._for = {}                                            # fuer welche Teile gilt der Vorschlag des Gesichts?
+        self._bear = {}
         self.faces, self.sure, self.guard = {}, {}, True          # Gesichter je Figur [(Mitte, Blickrichtung, Radius, Grenze)]: dort nie eine Stuetze
         self.laid, self._lays, self._pick, self._own = {}, {}, {}, {}      # Lagen fuer den Druck: je Teil sein Zustand, dazu die gefundenen Lagen
         self.together, self._pairs = True, {}                     # Paare (beide Beine) mit einem Verbinder
@@ -206,7 +282,7 @@ class Session:
             b = g.body
             try:
                 b.suggest(lambda f, g=g: setattr(g, 'progress', 0.5 + 0.5 * f), halt, self.farm)
-                sure = [p for p in b.shown if p.level == 1 and p.q <= seams.AUTO]
+                sure = [p for p in b.shown if p.sure]
                 self._fine(b, sure, halt)
                 g.state = 'ready'
                 self._fine(b, [p for p in b.shown if id(p) not in b.fine], halt)
@@ -228,7 +304,7 @@ class Session:
             if not hasattr(b, 'file'):
                 b.file = self.farm.share(**b.data0)
             for i in range(0, len(parts), 28):
-                for p, psi in zip(parts[i:i + 28], self.farm.map(b.file, 'trace', [p.m for p in parts[i:i + 28]], stop=halt)):
+                for p, psi in zip(parts[i:i + 28], self.farm.map(b.file, 'trace', [(p.m, p.bar) for p in parts[i:i + 28]], stop=halt)):
                     if psi is not None:
                         b.fine[id(p)] = psi
         except (OSError, RuntimeError):
@@ -288,7 +364,7 @@ class Session:
         if uid % STEP:
             return T('Teil %d') % self.count_of(uid)
         base = p.name if p is not None and p.name not in ('', 'Körper') else T('Körper')
-        many = sum(1 for g in self.figs if g.state != 'small') > 1
+        many = sum(1 for i, g in enumerate(self.figs) if g.state != 'small' and i not in self.small_home()) > 1
         return base + (' %d' % (uid // STEP + 1) if many else '')
 
     def count_of(self, uid):
@@ -297,14 +373,15 @@ class Session:
         return sorted(k).index(uid) + 1 if uid in k else 0
 
     def small_home(self):
-        """Winzige Huellen (Augen, Knoepfe) gehoeren zum naechstgelegenen Teil: {Figur: Teil-Nummer}"""
+        """Winzige Huellen (Augen, Knoepfe) und Einsaetze (Bauch, Flughaut) gehoeren zum Teil, an dem sie liegen: {Figur: Teil-Nummer}"""
         ready = sum(1 for g in self.figs if g.body is not None)
         if self._home_key != (self.version, ready):
             from scipy.spatial import cKDTree
             self._home_key, self._homes = (self.version, ready), {}
             small = [i for i, g in enumerate(self.figs) if g.body is None and g.state == 'small']
-            big = [(i, g.body) for i, g in enumerate(self.figs) if g.body is not None]
-            if small and big:
+            inset = {i: j for i, j in self._insets(ready).items() if not self.figs[i].body.joints}      # selbst zerlegt: dann ist es eine eigene Figur
+            big = [(i, g.body) for i, g in enumerate(self.figs) if g.body is not None and i not in inset]
+            if (small or inset) and big:
                 P = np.concatenate([b.V[b.F].mean(1) for _i, b in big])
                 U = np.concatenate([i * STEP + b.lab for i, b in big])
                 t = cKDTree(P)
@@ -312,7 +389,31 @@ class Session:
                     V = self.figs[i].V
                     d, k = t.query(V[:: max(1, len(V) // 40)])
                     self._homes[i] = int(U[k[int(np.argmin(d))]])
+                for i, j in inset.items():
+                    on = U // STEP == j
+                    d, k = cKDTree(P[on]).query(sheet.scatter(self.figs[i].V[self.figs[i].F], 1500)[0])
+                    near = U[on][k[d <= np.quantile(d, 0.5)]]
+                    self._homes[i] = int(np.bincount(near).argmax())
         return self._homes
+
+    def _insets(self, ready):
+        """Huellen, die grossflaechig an einer viel groesseren anliegen: {Figur: groessere Figur}"""
+        if self._inset[0] != ready:
+            from scipy.spatial import cKDTree
+            figs = [i for i, g in enumerate(self.figs) if g.body is not None]
+            S = {i: sheet.scatter(self.figs[i].V[self.figs[i].F], 30000) for i in figs} if len(figs) > 1 else {}
+            size = max((float(np.ptp(self.figs[i].V, axis=0).max()) for i in figs), default=0.0)
+            out = {}
+            for i in S:
+                for j in sorted((j for j in S if S[i][1] < INSET[1] * S[j][1]), key=lambda j: -S[j][1]):
+                    if (cKDTree(S[j][0]).query(S[i][0][:3000], distance_upper_bound=0.008 * size)[0] < np.inf).mean() > INSET[0]:
+                        out[i] = j
+                        break
+            for i in out:                                         # Einsatz im Einsatz: zum aeussersten
+                while out[i] in out:
+                    out[i] = out[out[i]]
+            self._inset = ready, out
+        return self._inset[1]
 
     def joint(self, uid):
         """Hauptverbindung eines abgetrennten Teils (dort sitzt der Verbinder) oder None"""
@@ -366,7 +467,7 @@ class Session:
         ps = [p for _a, p in keep]
         if not ps:
             return [], 0
-        best = [i for i, p in enumerate(ps) if p.level == 1 and p.q <= seams.AUTO] or [i for i, p in enumerate(ps) if p.level == 1]
+        best = [i for i, p in enumerate(ps) if p.sure] or [i for i, p in enumerate(ps) if p.level == 1]
         if not best:
             best = [int(np.argmin([p.q for p in ps]))]
         return ps, best[0]
@@ -462,7 +563,7 @@ class Session:
         col = self.next_color()
 
         def go(b):
-            n = b.cut(c.psi, c.pid, dict(self.opt, **(opt or {})), name, c.flat, c.keep)
+            n = b.cut(c.psi, c.pid, dict(self.opt, **(opt or {})), name, c.flat, c.keep, c.part if c.part is not None and c.part.stand else None)
             b.pieces[n].color = col
             return n
         try:
@@ -592,7 +693,7 @@ class Session:
         together: Paare (beide Beine) als ein Teil vorschlagen, None = wie eingestellt"""
         out = []
         for i, g in enumerate(self.figs):
-            if g.state == 'ready':
+            if g.state == 'ready' and i not in self.small_home():
                 nl = self._nodes(g)
                 home = {id(p): self._home(g, nl, p) for p in g.body.shown}
                 later = set()
@@ -606,7 +707,7 @@ class Session:
                             out.append(((0, c.q), i, c))
                 for p in g.body.shown:
                     if home[id(p)] is not None:
-                        out.append(((0 if p.level == 1 and p.q <= seams.AUTO and id(p) not in later else max(1, p.level), p.q), i, p))
+                        out.append(((0 if p.sure and id(p) not in later else max(1, p.level), p.q), i, p))
         out.sort(key=lambda t: t[0])
         return [(i, p) for _k, i, p in out], sum(1 for k, _i, _p in out if k[0] == 0)
 
@@ -727,12 +828,14 @@ class Session:
         out, M = [], {}
 
         def man(b, p):
-            k = (id(b), p)
-            if k not in M:
-                V, F = b.mesh(p)
-                V = V * b.scale
-                M[k] = csg.manifold_from_arrays(V[F], np.zeros(len(F), int))
-            return M[k]
+            if id(b) not in M:
+                q = M[id(b)] = {}
+                for i in b.pieces if uid is None else {i for j in b.joints if uid % STEP in (j.a, j.b) for i in (j.a, j.b)} | {uid % STEP}:
+                    V, F = b.mesh(i)
+                    q[i] = csg.manifold_from_arrays((V * b.scale)[F], np.zeros(len(F), int))
+                unfold(b, q)
+                ease(b, q)
+            return M[id(b)].get(p)
         for u, g, p in self.pieces():
             if p is None or u % STEP == 0 or uid is not None and u != uid:
                 continue
@@ -759,7 +862,7 @@ class Session:
             f, cap = g.body.tris(u % STEP)
             T = np.concatenate([g.body.V[g.body.F[f]], cap])
             hid = np.arange(len(T)) >= len(f)
-            for j in g.body.joints:
+            for j in g.body.joints if not g.body.pieces[u % STEP].stand else ():
                 if j.a == u % STEP:                               # Flaechenvektor der Schnittflaeche: zeigt aus dem Teil heraus
                     ax += cut.area_vector(g.body.V[j.loop]) * (1.0 if np.dot(cut.area_vector(g.body.V[j.loop]), j.plug.d) < 0 else -1.0)
         more = [self.figs[i].V[self.figs[i].F] for i, h in self.small_home().items() if h == u]
@@ -786,7 +889,7 @@ class Session:
         """Wo ist das Gesicht? Vorschlag fuer jede Figur, zu der noch nichts festgelegt ist"""
         from . import lay
         for i, g in enumerate(self.figs):
-            if g.body is not None and g.state == 'ready' and self.sure.get(i) != 'user' and self._for.get(i) != tuple(sorted(g.body.pieces)):
+            if g.body is not None and g.state == 'ready' and i not in self.small_home() and self.sure.get(i) != 'user' and self._for.get(i) != tuple(sorted(g.body.pieces)):
                 b, sk = g.body, g.body.skin
                 w = np.zeros((sk.nn, b.count))
                 np.add.at(w, (b.lb[b.F[:, 0]], b.lab), b._areas())
@@ -796,9 +899,26 @@ class Session:
                 self.faces[i], self.sure[i] = ([], False) if r is None else ([r[0]], r[1])
         return self.faces
 
+    def _bears(self, i):
+        """Teile der Figur i, die das Gesicht wirklich tragen (Feuer vor dem Maul oder eine Hand davor gehoeren nicht dazu)"""
+        from . import lay
+        b, L = self.figs[i].body, self.faces.get(i, [])
+        key = tuple(sorted(b.pieces)), tuple(tuple(np.round(np.r_[f[0], f[1], f[2], f[3]], 4)) for f in L)
+        if self._bear.get(i, (None,))[0] != key:
+            t, w = b._areas(), np.zeros(b.count)
+            P = b.V[b.F].mean(1)
+            n = np.cross(b.V[b.F[:, 1]] - b.V[b.F[:, 0]], b.V[b.F[:, 2]] - b.V[b.F[:, 0]])
+            n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-30)
+            for f in L:
+                m = lay.in_face(P, n, [f])
+                v = np.bincount(b.lab[m], weights=t[m], minlength=b.count)
+                w = np.maximum(w, v / max(v.max(initial=0.0), 1e-9))
+            self._bear[i] = key, set(np.flatnonzero(w >= BEAR).tolist())
+        return self._bear[i][1]
+
     def face_of(self, k):
         """Gesichter fuer ein Teil, in echter Groesse"""
-        if isinstance(k, str) or not self.guard:
+        if isinstance(k, str) or not self.guard or not self.faces.get(k // STEP) or k % STEP not in self._bears(k // STEP):
             return []
         z = self.scale
         return [(np.asarray(c) * z, np.asarray(f), r * z, m) for c, f, r, m in self.faces.get(k // STEP, [])]
@@ -902,6 +1022,7 @@ class Session:
 
     def result(self, spread=False, keep_colors=False, plate=(256, 256), laid=None):
         """Fertige Teile: [(Name, Farbe hex, Dreiecke (n, 3, 3), Farben je Dreieck oder None)]. laid: Lagen aus lay_place"""
+        from hc import csg
         from hc.i18n import T
         out = []
         for u, g, p in self.pieces():
@@ -916,13 +1037,21 @@ class Session:
             cols = None
             if keep_colors and self.cols is not None and g.src is not None:
                 cols = [self.cols[i] or self.color for i in g.src[g.body.src[f]]] + [self.color] * len(cap)
-            out.append([self.title(u), col, A, cols, u])
+            out.append([None if u // STEP in self.small_home() else self.title(u), col, A, cols, u])
         k = 0
         for g in self.figs:
             if g.body is not None:
                 for _j, V, F in g.body.pins():
                     k += 1
                     out.append([T('Stift %d') % k, self.color, V[F], None, 'pin%d' % k])
+        for i, g in enumerate(self.figs):                           # umgestuelpte Taschen aufloesen
+            if g.body is not None:
+                R = {r[4] % STEP: r for r in out if not isinstance(r[4], str) and r[4] // STEP == i}
+                C = {p: sorted({c for c in r[3]}) if r[3] is not None else None for p, r in R.items()}
+                M = {p: csg.manifold_from_arrays(r[2], np.zeros(len(r[2]), int) if C[p] is None else np.searchsorted(C[p], r[3])) for p, r in R.items()}
+                for p in sorted(set(unfold(g.body, M, self.scale)) | set(ease(g.body, M, self.scale))):
+                    A, c = csg.manifold_to_arrays(M[p])
+                    R[p][2], R[p][3] = np.asarray(A, float), None if C[p] is None else [C[p][int(k)] for k in c]
         z = self.scale
         if laid is not None:
             for r in out:

@@ -14,13 +14,15 @@ from scipy.sparse import csgraph as cg
 from scipy.sparse import linalg as sla
 from scipy.spatial import cKDTree
 
-from . import cut, seams, sheet, voxel
+from . import base, cut, seams, sheet, voxel
 
 COLORS = [(0.90, 0.27, 0.25), (0.20, 0.58, 0.95), (0.27, 0.75, 0.36), (0.98, 0.68, 0.13), (0.64, 0.37, 0.86), (0.10, 0.74, 0.75),
           (0.95, 0.46, 0.70), (0.62, 0.82, 0.24), (0.58, 0.44, 0.28), (0.36, 0.38, 0.84), (0.96, 0.52, 0.30), (0.42, 0.80, 0.64),
           (0.80, 0.77, 0.28), (0.72, 0.22, 0.50), (0.32, 0.52, 0.46), (0.52, 0.74, 1.00)]
 OPT = dict(kind='part', shape='square', tol=0.2, size=1.0, depth=1.0, gap=0.15)
 APART = 3.5                   # so viel Abstand (mm) halten zwei Naehte, wenn sonst kein Verbinder passt
+LUMP = 0.03                     # Note je mm³ Stoff, der aus der Figur heraussteht (Lappen), weil die Trennflaeche in einer Kehle draussen laeuft
+PEG = 0.12                    # kleinere Nebenstellen (Anteil an der groessten Schnittflaeche) bekommen keinen eigenen Verbinder
 STEPS = 60                    # so viele Schritte lassen sich zuruecknehmen
 KINDS = ('part', 'body', 'pin', 'fil', 'none')                    # Zapfen am Teil / am Koerper / loser Stift / Filamentstift / ohne
 SHAPES = ('square', 'round', 'hex')
@@ -165,7 +167,7 @@ def _apart(V, F, dup, eps):
 
 class Joint:
     """Verbindung zweier Teile an einer Nahtschleife. a = Glied (positiv), b = Koerper"""
-    __slots__ = ('id', 'group', 'loop', 'a', 'b', 'opt', 'plug', 'caps', 'main', 'note', 'flat', 'inner', 'way', 'lean', 'sides', 'keep')
+    __slots__ = ('id', 'group', 'loop', 'a', 'b', 'opt', 'plug', 'caps', 'main', 'note', 'flat', 'inner', 'way', 'lean', 'sides', 'keep', 'peg', 'push')
 
     def copy(self):
         j = Joint()
@@ -175,7 +177,10 @@ class Joint:
 
 
 class Piece:
-    __slots__ = ('id', 'name', 'color', 'off', 'cells', 'mesh')
+    __slots__ = ('id', 'name', 'color', 'off', 'cells', 'mesh', 'stand')
+
+    def __init__(self):
+        self.stand = False                                        # Sockel mit Beinen: liegt immer auf seiner eigenen Flaeche
 
     def copy(self):
         p = Piece()
@@ -184,10 +189,10 @@ class Piece:
         return p
 
 
-def job_trace(b, m):
+def job_trace(b, m, bar=None):
     """Feine Naht eines Vorschlags am unzerlegten Modell (Hilfsprozess) -> psi oder None"""
     try:
-        return b.trace(b.region(m, 0), 0).astype(np.float32)
+        return b.trace(b.region(m, 0), 0, bar=bar).astype(np.float32)
     except SepError:
         return None
 
@@ -269,16 +274,17 @@ class Body:
     # ------------------------------------------------------------------ Naht
     def suggest(self, progress=None, stop=None, farm=None):
         """Naehte suchen (einmal je Figur)"""
-        self.parts = None
-        if farm is not None and farm.procs:
-            try:
-                f = farm.share(coarse=self.skin.state())
-                self.parts = seams.find(self.skin, self.tips, progress, stop, lambda job, items, tk: farm.map(f, job, items, tk, stop))
-            except OSError:
-                pass
-        if self.parts is None:
-            self.parts = seams.find(self.skin, self.tips, progress, stop)
-        self.shown = seams.choose(self.skin, self.parts)
+        def find(skin, tips):
+            if farm is not None and farm.procs:
+                try:
+                    f = farm.share(coarse=skin.state())
+                    return seams.find(skin, tips, progress, stop, lambda job, items, tk: farm.map(f, job, items, tk, stop))
+                except OSError:
+                    pass
+            return seams.find(skin, tips, progress, stop)
+        self.parts = find(self.skin, self.tips)
+        r = base.stand(self.skin, self.parts, lambda s: find(s, voxel.tips(s.grid)))      # Sockel: Beine bleiben daran, der Koerper kommt herunter
+        self.parts, self.shown = r or (self.parts, seams.choose(self.skin, self.parts))
         return self.shown
 
     def adapt(self, psi, pid):
@@ -302,8 +308,8 @@ class Body:
         f = self.fine.get(id(part))
         psi = None if f is None else self.adapt(f, pid)
         if psi is None:
-            psi = self.trace(self.region(part.m, pid), pid)
-        return psi if shun is None else self.trace(psi > 0, pid, shun=shun)
+            psi = self.trace(self.region(part.m, pid), pid, bar=part.bar)
+        return psi if shun is None else self.trace(psi > 0, pid, shun=shun, bar=part.bar)
 
     def plane(self, pid, o, n, only=None):
         """Gerader Schnitt: Ebene durch o mit Richtung n. only(Punkte) -> bool je Punkt: nur Schnittlinien, die ueberwiegend darin liegen.
@@ -401,8 +407,8 @@ class Body:
             x[on & (cc != int(np.argmax(s)))] = not side
         return x
 
-    def trace(self, x, pid, width=2.6, snap=True, shun=None, even=False):
-        """Naht auf dem vollen Netz genau in die Falte legen. x = bool je Punkt -> psi je Punkt (> 0: Teil)"""
+    def trace(self, x, pid, width=2.6, snap=True, shun=None, even=False, bar=None):
+        """Naht auf dem vollen Netz genau in die Falte legen. x = bool je Punkt -> psi je Punkt (> 0: Teil). bar: grobe Knoten, die nie zum Teil kommen"""
         fi = np.flatnonzero(self.lab == pid)
         F = self.F[fi]
         s = x[F].sum(1)
@@ -445,6 +451,8 @@ class Body:
                 w = w * (1.0 + 25.0 * np.maximum(0.0, 1.0 - cKDTree(shun).query(self.V[E[keep, 0]], workers=-1)[0] * self.scale / APART))
             m = x[nod].copy()
             band = near[nod].copy()
+            if bar is not None:
+                band &= ~bar[self.lb[nod]] | m
             for lp in self._loops_of(pid):                        # eine vorhandene Naht wechselt nur als Ganzes die Seite
                 q = lp[ix[lp] >= 0]
                 if len(q) and (not turn or len(q) < len(lp) or not band[ix[q]].all()):
@@ -479,9 +487,10 @@ class Body:
         return psi
 
     # ------------------------------------------------------------------ Schneiden
-    def cut(self, psi, pid, opt=None, name=None, flat=False, keep=()):
+    def cut(self, psi, pid, opt=None, name=None, flat=False, keep=(), legs=None):
         """Teil pid entlang psi = 0 trennen; psi > 0 wird das neue Glied. -> Nummer des neuen Teils. Vorher mark() aufrufen.
-        keep = [(Mitte, Richtung, Radius, Tiefe)]: dort soll spaeter ein Verbinder hinein, die Schnittflaeche weicht aus"""
+        keep = [(Mitte, Richtung, Radius, Tiefe)]: dort soll spaeter ein Verbinder hinein, die Schnittflaeche weicht aus
+        legs: Vorschlag "Sockel mit Beinen" - alle Stellen in eine Richtung stecken, an jedem Bein ein Verbinder"""
         fi = np.flatnonzero(self.lab == pid)
         s = (psi > 0)[self.F[fi]].sum(1)
         if not ((s > 0) & (s < 3)).any():
@@ -489,7 +498,7 @@ class Body:
         opt = dict(OPT, **(opt or {}))
         way = None
         if not flat:
-            psi, way = self.settle(psi, pid, opt, keep)
+            psi, way = self.settle(psi, pid, opt, keep, legs)
         V2, F2, src, (a, b, t), loops, up = self._halves(psi, fi)
         new = self.count
         F = np.concatenate([self.F[self.lab != pid], F2])
@@ -518,6 +527,7 @@ class Body:
                     j.b = new
         p = Piece()
         p.id, p.name, p.color, p.off, p.cells, p.mesh = new, name or '', COLORS[(new - 1) % len(COLORS)], None, ca, None
+        p.stand = legs is not None
         self.pieces[new] = p
         q = self.pieces[pid]
         q.cells, q.mesh = cb, None
@@ -528,7 +538,9 @@ class Body:
             j.id, j.group, j.loop, j.a, j.b, j.opt = self.jcount, self.gcount, lp, new, pid, opt
             j.plug, j.caps, j.main, j.note, j.flat, j.inner = None, None, i == int(np.argmax(areas)), '', flat, None
             j.way, j.lean, j.keep = way if leans[i] else None, leans[i] or None, keep
+            j.push = way if legs is not None and len(loops) > 1 else None      # Sockel mit Beinen: die gemeinsame Richtung gilt auch ohne Hoehenfeld
             j.sides = [cut.area_vector(V2[q]) for k, q in enumerate(loops) if k != i] if j.main else ()
+            j.peg = j.main or legs is not None and areas[i] > PEG * max(areas)
             self.joints.append(j)
             self.fit(j)
         return new
@@ -561,20 +573,26 @@ class Body:
         ln = np.linalg.norm(a)
         return ln > 1.0 and a @ d > 0.55 * ln
 
-    def settle(self, psi, pid, opt, keep=()):
+    def settle(self, psi, pid, opt, keep=(), legs=None):
         """Grobe Naht in eine druckbare verwandeln: Steckrichtung suchen, eine glatte Flaeche durch die Naht legen, die Naht auf diese Flaeche
         schieben. Danach verhakt sich nichts, kein Rand ist messerscharf, keine Straehne steht ab. -> (psi, Steckrichtung oder None)"""
-        r = self._tries(psi, pid, opt, keep)
+        r = self._tries(psi, pid, opt, keep, legs)
         if r[0] > 0.15:                                            # flach untergeschobenes Teil: in der Falte bleibt nur eine Messerschneide
             try:                                                  # -> dicht daneben quer durch, auf dem kuerzesten Weg
-                q = self._tries(self.trace(psi > 0, pid, even=True), pid, opt, keep)
+                q = self._tries(self.trace(psi > 0, pid, even=True, bar=None if legs is None else legs.bar), pid, opt, keep, legs)
             except SepError:
                 q = r
-            if q[0] < r[0] - 0.08:
+            if q[0] < r[0] - 0.08 and (legs is None or self._spots(q[1], pid) >= self._spots(r[1], pid)):      # Beine nicht wieder zu einer Naht verschmelzen
                 r = q
         return r[1], r[2]
 
-    def _tries(self, psi, pid, opt, keep):
+    def _spots(self, psi, pid):
+        """Zahl der Schnittstellen, die gross genug fuer einen eigenen Verbinder sind"""
+        V, _F, _s, _n, loops, _u = self._halves(psi, np.flatnonzero(self.lab == pid))
+        a = [np.linalg.norm(cut.area_vector(V[lp])) for lp in loops]
+        return sum(q > PEG * max(a) for q in a)
+
+    def _tries(self, psi, pid, opt, keep, legs=None):
         """-> (Guete, psi, Steckrichtung oder None): die beste von mehreren Moeglichkeiten, siehe _bad"""
         fi = np.flatnonzero(self.lab == pid)
         z = self.scale
@@ -593,28 +611,34 @@ class Body:
         old = psi > 0
         near, r, fl = self._way(old, fi, sheet.FAR / z)
         lens = [cut._length(V2[lp]) * z for lp in loops]
+        skin = self._outside(fi)
         air = 0.0                                                 # Anteil, der durch Luft laeuft
         for lp, (Y, T) in zip(loops, X):
             A = np.concatenate([V2[lp], Y])[T] * z
             C = A.mean(1)
             w = np.linalg.norm(np.cross(A[:, 1] - A[:, 0], A[:, 2] - A[:, 0]), axis=1) * (cKDTree(V2[lp] * z).query(C)[0] > 1.5 * g.h)
+            air += LUMP * sheet.bulge(C, 0.5 * np.linalg.norm(np.cross(A[:, 1] - A[:, 0], A[:, 2] - A[:, 0]), axis=1), skin)
             J = np.clip(np.rint((C - g.o) / g.h).astype(int), 0, np.array(cells.shape) - 1)
             air += 2.0 * float(w[~cells[J[:, 0], J[:, 1], J[:, 2]]].sum() / max(w.sum(), 1e-12)) * cut._length(V2[lp]) * z / sum(lens)
         best = [(self._bad(V2, F2, loops, X, None, [sheet.sides(V2[lp] * z, V2 * z, F2, up) for lp in loops]) + air, psi, None)]   # wie bisher: Naht genau in der Falte, Flaeche wie eine Seifenhaut
         ways = [plug.d]
+        if legs is not None and len(loops) > 1:
+            more = self._joint_way(av, ca, cells & ~ca, g)
+            best[0] = (best[0][0] + (0.3 if more else 0.0),) + best[0][1:]      # die Seifenhaut achtet nicht auf die gemeinsame Richtung
+            ways = more[:1] or ways                               # hoechstens drei, siehe unten: jede kostet viel Rechenzeit und Speicher
         for w in more:                                            # weitere Steckrichtungen, falls die erste keine saubere Kante gibt
             if len(ways) < 3 and max(w @ q for q in ways) < 0.94:
                 ways.append(w)
         self._phi()
-        skin = [sheet.resample(V2[lp] * z, 0.25)[0] for lp in loops]
-        skin = [(Q, sheet.sides(Q, V2 * z, F2, up)) for Q in skin]
+        rims = [sheet.resample(V2[lp] * z, 0.25)[0] for lp in loops]
+        rims = [(Q, sheet.sides(Q, V2 * z, F2, up)) for Q in rims]
 
         def lay(d):
             """Trennflaechen quer zur Steckrichtung d"""
             out = []
             for k, lp in enumerate(loops):
                 if self._over(V2[lp] * z, d):
-                    Q, ab = skin[k]
+                    Q, ab = rims[k]
                     ln = sheet.lean(Q, d, ab)
                     out.append((Q, sheet.fit(Q, d, *ln, solid=solid, up=ca, g=g, frame=cut.frame), ln[2]))
             return out
@@ -627,7 +651,7 @@ class Body:
             n1 = [cut._length(V3[lp]) * z for lp in now]
             if sum(q > 1.0 for q in n1) > sum(q > 1.0 for q in lens) or sum(n1) > 1.2 * sum(lens) + 1.0:
                 return
-            best.append((self._rate(V3, F3, u3, now, d, cells, g) + (0.0 if first else 0.05), out, d))
+            best.append((self._rate(V3, F3, u3, now, d, cells, g, skin) + (0.0 if first else 0.05), out, d))
         S = lay(ways[0])
         if S:                                                     # erst frei schieben, dann nur wenig (weicht Nachbarn aus), zuletzt gar nicht
             rate(ways[0], S, sheet.FREE, True)
@@ -638,6 +662,24 @@ class Body:
                 for f in [ex.submit(*q) for q in jobs]:
                     f.result()
         return min(best, key=lambda q: q[0])
+
+    @staticmethod
+    def _joint_way(av, A, B, g):
+        """Steckrichtungen fuer mehrere Schnittflaechen (Beine) auf einmal: jede soll sich moeglichst gerade loesen, nichts darf im Weg sein"""
+        ln = np.array([np.linalg.norm(a) for a in av])
+        N = np.array([a / max(n, 1e-12) for a, n in zip(av, ln) if n > PEG * ln.max()])
+        k = np.arange(4000) + 0.5
+        z, w = 1 - 2 * k / len(k), np.pi * (1 + 5 ** 0.5) * k
+        D = np.stack([np.cos(w) * np.sqrt(1 - z * z), np.sin(w) * np.sqrt(1 - z * z), z], 1)
+        s = (D @ N.T).min(1)
+        i = np.argsort(-s)
+        i = i[s[i] > max(0.12, s.max() - 0.35)]
+        i = i[::max(1, len(i) // 60)]
+        if not len(i):
+            return []
+        hit = cut.clash(g, A, B, D[i])
+        k = hit < hit.min() + 0.004                               # anstossen darf nichts, erst danach zaehlt, wie gerade es sich loest
+        return [D[q] for q in i[k][np.argsort(-(s[i] - 60.0 * hit)[k])]]
 
     def _skins(self, V, F, up, loops, way):
         """Schnittflaechen aller Schleifen -> ([(Punkte, Dreiecke)], [Neigung am Rand; None: ohne
@@ -653,7 +695,16 @@ class Body:
             L.append(ln if sh is None or sh.ok else False)
         return X, L
 
-    def _rate(self, V, F, up, loops, way, solid, g):
+    def _outside(self, fi):
+        """Aussenhaut der Dreiecke fi in echter Groesse -> (Suchbaum, Punkte, Normalen)"""
+        F = self.F[fi]
+        u, ix = np.unique(F, return_inverse=True)
+        P, ix = self.V[u] * self.scale, ix.reshape(-1, 3)
+        n = np.cross(P[ix[:, 1]] - P[ix[:, 0]], P[ix[:, 2]] - P[ix[:, 0]])
+        N = np.stack([np.bincount(ix.ravel(), weights=np.repeat(n[:, k], 3), minlength=len(u)) for k in range(3)], 1)
+        return cKDTree(P), P, N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-30)
+
+    def _rate(self, V, F, up, loops, way, solid, g, skin):
         """Guete wie _bad, ohne die Schnittflaechen erst zu vernetzen"""
         X, S, s, n = [], [], 0.0, sum(cut._length(V[lp]) for lp in loops) * self.scale
         for lp in loops:
@@ -663,7 +714,7 @@ class Body:
                 sh = sheet.fit(P, way, *sheet.lean(P, way, S[-1]), exact=True, frame=cut.frame)
                 if cut.spans(P, sh):
                     X.append((sheet.inward(sh, P), None))
-                    s += 2.0 * sheet.air(sh, P, solid, g) * cut._length(P) / n
+                    s += 2.0 * sheet.air(sh, P, solid, g) * cut._length(P) / n + LUMP * sheet.bulge(*sheet.inside(sh, P), skin)
                     continue
                 s += 0.5
             else:
@@ -831,16 +882,18 @@ class Body:
         z = self.scale                                            # Verbinder haben echte mm: hier wird in echter Groesse gerechnet
         P = self.V[j.loop] * z
         o = dict(j.opt, most=300.0 / (self.skin.size * z))
-        if not j.main:
+        if not j.main and not j.peg:
             o['kind'] = 'none'
         lead = None if j.main else next((k.plug for k in self.joints if k.group == j.group and k.main and k.plug is not None), None)
-        if plug is None and lead is not None:                     # Nebenflaeche: gleiche Steckrichtung, kein eigener Verbinder
+        if plug is None and lead is not None and o['kind'] == 'none':               # Nebenflaeche: gleiche Steckrichtung, kein eigener Verbinder
             plug = cut.Plug(P.mean(0), lead.d, lead.u, 1.0, 1.0, kind='none', tol=o['tol'])
         sh = None if j.way is None else self._sheet(j, P)
         if plug is None:
             taken = [p for p in self._taken(j.a, j.b) if p is not j.plug] + self._zones(j.keep)
             Y = None if sh is None else cut.film(P, None, None, sh)[0]
-            plug = cut.seat(self.grid.scaled(z), P, self.pieces[j.a].cells, self.pieces[j.b].cells, o, taken, j.way, Y, j.sides, sh if sh is not None and sh.ok else None)
+            plug = cut.seat(self.grid.scaled(z), P, self.pieces[j.a].cells, self.pieces[j.b].cells, o, taken, lead.d if lead is not None else j.way if j.way is not None else j.push, Y, j.sides, sh if sh is not None and sh.ok else None)
+        if lead is not None and plug.kind != 'none' and (plug.kind != o['kind'] or plug.tight or plug.wall < cut.GOOD_WALL):      # Nebenstelle ohne Platz: dort nur anliegen
+            plug = cut.Plug(P.mean(0), lead.d, lead.u, 1.0, 1.0, kind='none', tol=o['tol'])
         j.plug = plug
         if sh is not None and plug.kind != 'none' and not plug.lies(sh) and not plug.lies(sh, True):
             sh = self._sheet(j, P, plug)                          # kurzer Zapfen an einer steilen Stelle: Flaeche dort eben machen

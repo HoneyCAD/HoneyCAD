@@ -208,7 +208,14 @@ def _sheet(loop, pad, sh=None):
         s = min(1.45 * s, smax)
     B = np.concatenate([A] + pts)
     F = _bound(B, E, g)
-    if F is None:                                # schmale Stellen: nur die Randpunkte verbinden
+    if F is None:                                # schmale Stellen: von den Randpunkten aus verfeinern, sonst kommt innen das Spiel nicht an
+        el = np.zeros(len(A))
+        for q in (0, 1):
+            np.maximum.at(el, E[:, q], np.linalg.norm(A[E[:, 0]] - A[E[:, 1]], axis=1))
+        r = net.fill(A, g, lambda P, d, i: np.maximum(np.minimum(FINE + 0.5 * d, max(size / 14.0, FINE)), el[i]))
+        if r is not None and _borders(r[1], E, len(r[0])):
+            B, F = r
+    if F is None:                                # klappt auch das nicht: nur die Randpunkte verbinden
         B = A
         try:
             t = shapely.constrained_delaunay_triangles(g)

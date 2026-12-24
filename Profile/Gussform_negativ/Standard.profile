@@ -1,9 +1,9 @@
 {
-  "app": "0.177.1",
+  "app": "0.178.0",
   "format": "HoneyCAD-Profil",
   "generator": "Gussform_negativ",
   "name": "Standard",
-  "saved": "2026-12-24 06:52:30",
+  "saved": "2026-12-24 15:41:49",
   "settings": {
     "axis": "auto",
     "base_add": 0.0,

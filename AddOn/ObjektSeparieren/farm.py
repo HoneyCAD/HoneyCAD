@@ -58,7 +58,7 @@ class Farm:
         if not live or self.closed:
             raise OSError('keine Hilfsprozesse')
         out, wait, run = [None] * len(items), list(range(len(items)))[::-1], {}
-        t0, tries = time.time(), {}
+        t0, tries, late = time.time(), {}, {}
         while wait or run:
             if self.closed or stop is not None and stop():
                 raise InterruptedError()
@@ -73,15 +73,21 @@ class Farm:
                         p.stdin.write(('%s\t%s\n' % (a, b)).encode('utf-8'))
                         p.stdin.flush()
                         run[p] = (i, a, b)
-                    except OSError:
+                    except (OSError, ValueError):                 # ValueError: gerade geschlossen
                         wait.append(i)
             got = False
             there = set(os.listdir(self.dir))
             for p in list(run):
                 i, a, b = run[p]
                 if os.path.basename(b) in there:
-                    with open(b, 'rb') as h:
-                        ok, r = pickle.load(h)
+                    try:
+                        with open(b, 'rb') as h:
+                            ok, r = pickle.load(h)
+                    except PermissionError:                       # der Virenschutz schaut gerade hinein: gleich noch einmal
+                        late[b] = late.get(b, 0) + 1
+                        if late[b] > 2000:
+                            raise
+                        continue
                     del run[p]
                     got = True
                     for f in (a, b):
@@ -174,7 +180,7 @@ def serve(lines=None):
             with open(q[0], 'rb') as h:
                 f, job, it = pickle.load(h)
             d = _load(f, cache)
-            r = (True, _pack(body.job_trace(d, it) if job == 'trace' else seams.JOBS[job](d, it)))
+            r = (True, _pack(body.job_trace(d, *it) if job == 'trace' else seams.JOBS[job](d, it)))
         except Exception as ex:   # noqa
             r = (False, '%s: %s' % (type(ex).__name__, ex))
         with open(q[1] + '.t', 'wb') as h:

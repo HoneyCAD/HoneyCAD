@@ -2,6 +2,15 @@ HoneyCAD - Änderungen
 =====================
 (Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben.)
 
+0.178.0 - 2026-12-24
+- „Objekt separieren“: Figuren auf einem Sockel. Die Beine (oder der Schwanz) bleiben am Sockel, der Körper kommt davon los. So erreichen die
+  Stützen den Bauch. Alle Zapfen des Sockels zeigen in dieselbe Richtung, damit sich der Körper gerade auf alle Beine stecken lässt.
+- „Objekt separieren“: Was beim Zusammenstecken im Weg wäre, wird in der verdeckten Schnittfläche von selbst weggenommen.
+- „Teile ausrichten“: Der Sockel liegt immer mit seiner größten Fläche flach auf der Platte. Köpfe werden stärker gekippt, wenn das Gesicht
+  dadurch frei von Stützen bleibt.
+- „Objekt separieren“: „Automatisch trennen“ erkennt Flügel, Köpfe, Arme und ausgespucktes Feuer an mehr Figuren. Wo sich zwei Teile nur
+  hauchdünn berühren, wird ohne Verbinder getrennt.
+
 0.177.1 - 2026-12-24
 - „Objekt separieren“: Die Schnittflächen sind jetzt glatt und lassen sich gerade zusammenstecken. Auch bei Fell und tiefen Falten bleiben
   keine Fetzen und keine hauchdünnen Kanten mehr stehen; dadurch passt an mehr Stellen ein Zapfen.

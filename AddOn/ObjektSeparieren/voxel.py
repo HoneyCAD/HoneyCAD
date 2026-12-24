@@ -81,14 +81,17 @@ class Grid:
         W, self.o = fill(V, F, h)
         self.h = float(h)
         self.deep = int(W.max())                                  # > 1: Huellen stecken ineinander
-        self.G = G = W > 0
+        self.E = ndi.distance_transform_edt(W > 0) * self.h       # Abstand zur Oberflaeche in mm (auf halbe Wuerfel genau)
+        self._link(W > 0)
+
+    def _link(self, G):
+        self.G = G
         self.n = int(G.sum())
         if self.n < 50:
             raise ValueError('Das Modell ist zu dünn oder nicht geschlossen.')
         self.num = np.full(G.shape, -1, np.int32)
         self.num[G] = np.arange(self.n, dtype=np.int32)
         self.ijk = np.argwhere(G)
-        self.E = ndi.distance_transform_edt(G) * self.h           # Abstand zur Oberflaeche in mm (auf halbe Wuerfel genau)
         P, Q, L = [], [], []
         for k, d in enumerate(DIRS):
             a, b = zip(*[_shift(x) for x in d])
@@ -102,6 +105,16 @@ class Grid:
         self.P, self.Q, L = np.concatenate(P), np.concatenate(Q), np.concatenate(L)
         self.gr = sp.csr_matrix((np.r_[L, L], (np.r_[self.P, self.Q], np.r_[self.Q, self.P])), shape=(self.n, self.n))
         self._near = None
+
+    def only(self, keep):
+        """Nur die Wuerfel keep (bool je Koerperwuerfel): die Figur ohne ihren Sockel"""
+        g = Grid.__new__(Grid)
+        g.o, g.h, g.deep = self.o, self.h, self.deep
+        G = np.zeros(self.G.shape, bool)
+        G[tuple(self.ijk[keep].T)] = True
+        g.E = np.where(G, self.E, 0.0)
+        g._link(G)
+        return g
 
     def scaled(self, z):
         """Dasselbe Gitter in anderer Groesse (nur was der Verbinder braucht)"""

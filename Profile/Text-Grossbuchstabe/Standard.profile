@@ -1,9 +1,9 @@
 {
-  "app": "0.177.1",
+  "app": "0.178.0",
   "format": "HoneyCAD-Profil",
   "generator": "Text-Grossbuchstabe",
   "name": "Standard",
-  "saved": "2026-12-24 06:52:29",
+  "saved": "2026-12-24 15:41:49",
   "settings": {
     "bold_auto": true,
     "color": "#8b5a2b",

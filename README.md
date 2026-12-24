@@ -169,7 +169,7 @@ So malst du im **Colorierer** eine Figur an: Farbe wählen und Flächen mit eine
 
 <p align="center"><img src="docs/bilder/biene_malen.webp" alt="Die graue HoneyCAD-Biene wird im Colorierer angemalt: Streifen ringsum, dabei von allen Seiten gedreht" width="800"></p>
 
-Mit **Objekt separieren** zerlegst du eine Figur in Teile, die sich einzeln drucken und wieder zusammenstecken lassen: Kopf oder Arm anklicken, „Trennen“, fertig. „Automatisch trennen“ nimmt alle sinnvollen Stellen auf einmal. Ist es irgendwo zu eng für einen Verbinder, schlägt HoneyCAD eine passende Größe vor. „Teile ausrichten“ dreht danach alles für den Druck: Die Verbindungsstellen zeigen zur Platte, und ins Gesicht kommt nie eine Stütze.
+Mit **Objekt separieren** zerlegst du eine Figur in Teile, die sich einzeln drucken und wieder zusammenstecken lassen: Kopf oder Arm anklicken, „Trennen“, fertig. „Automatisch trennen“ nimmt alle sinnvollen Stellen auf einmal. Steht die Figur auf einem Sockel, bleiben die Beine daran und der Körper lässt sich abnehmen; so erreichen die Stützen auch den Bauch. Ist es irgendwo zu eng für einen Verbinder, schlägt HoneyCAD eine passende Größe vor. „Teile ausrichten“ dreht danach alles für den Druck: Die Verbindungsstellen zeigen zur Platte, und ins Gesicht kommt nie eine Stütze.
 
 <p align="center"><img src="docs/bilder/biene_trennen.webp" alt="Die HoneyCAD-Biene wird in Kopf, Körper, Arme und Flügel getrennt, für den Druck ausgerichtet und auf die Platte gelegt" width="800"></p>
 
@@ -433,7 +433,7 @@ This is how you paint a figure in the **Colorierer**: choose a colour and fill a
 
 <p align="center"><img src="docs/bilder/biene_malen.webp" alt="The grey HoneyCAD bee is painted in the Colorierer: stripes all the way around, turned to every side" width="800"></p>
 
-**Split object** takes a figure apart into pieces that you print one by one and plug back together: click the head or an arm, press “Split”, done. “Split automatically” takes all sensible places at once. If there is not enough room for a connector somewhere, HoneyCAD suggests a suitable size. “Orient parts” then turns everything for printing: the joints face the plate, and no support ever touches the face.
+**Split object** takes a figure apart into pieces that you print one by one and plug back together: click the head or an arm, press “Split”, done. “Split automatically” takes all sensible places at once. If the figure stands on a base, the legs stay on it and the body comes off, so supports can reach the belly too. If there is not enough room for a connector somewhere, HoneyCAD suggests a suitable size. “Orient parts” then turns everything for printing: the joints face the plate, and no support ever touches the face.
 
 <p align="center"><img src="docs/bilder/biene_trennen.webp" alt="The HoneyCAD bee is split into head, body, arms and wings, oriented for printing and placed on the plate" width="800"></p>
 

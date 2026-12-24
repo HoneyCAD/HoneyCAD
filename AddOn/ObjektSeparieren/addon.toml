@@ -4,9 +4,9 @@
 
 schema_version = 1
 name = "Objekt separieren"
-version = "0.1.1"
+version = "0.2.0"
 author = "HoneyCAD"
-honeycad_min = "0.177.1"
+honeycad_min = "0.178.0"
 mcp = "split_start, split_view, split_auto, split_cut …"
 
 description = "Zerlegt Figuren in Körperteile, die sich drucken und wieder zusammenstecken lassen. Findet Arme, Beine, Kopf und mehr samt dem natürlichen Übergang, legt die Naht genau in die Falte und setzt Zapfen und Loch mit einstellbarer Toleranz. Von Hand (Körperteil, Pinsel, Linie), automatisch oder durch eine KI (MCP). Ist es irgendwo zu eng, schlägt das Programm eine passende Größe für die ganze Figur vor."

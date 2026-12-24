@@ -4852,4 +4852,18 @@ EN2.update({
     'Import abgebrochen': 'Import cancelled',
     'Parametrischer Import abgebrochen.\n\nDas Modell normal importieren?': 'Parametric import cancelled.\n\nImport the model normally?',
     'Ebenen erkennen (%d gefunden)': 'Detecting planes (%d found)',
+    # 0.179.0 Export: mehrere Teile einzeln speichern
+    'Mehrere Teile exportieren': 'Export several parts', 'Jedes Teil als eigene Datei speichern?': 'Save each part as its own file?',
+    'Es sind %d einzelne Teile. Im Slicer lassen sie sich dann einzeln verschieben und drehen.':
+        'There are %d separate parts. In the slicer you can then move and rotate each one on its own.',
+    'Zielordner': 'Folder', 'Ordner wählen …': 'Choose folder …', 'Ordner für die Teile wählen': 'Choose a folder for the parts',
+    '… und %d weitere': '… and %d more', 'Alles in eine Datei': 'All in one file', 'Wie bisher: alle Teile zusammen in einer Datei': 'As before: all parts together in one file',
+    'Einzeln speichern': 'Save separately', 'Je Teil eine Datei mit fortlaufender Nummer': 'One numbered file per part',
+    'Bitte einen Ordner wählen.': 'Please choose a folder.',
+    'In diesem Ordner gibt es schon %d Dateien mit diesen Namen (%s). Überschreiben?':
+        'This folder already contains %d files with these names (%s). Overwrite?',
+    'Von früher liegt dort außerdem %s. Das gehört nicht zu diesem Export und bleibt liegen.':
+        'It also contains %s from an earlier export. That is not part of this export and is left there.',
+    'Teil %d von %d wird gespeichert ...': 'Saving part %d of %d ...',
+    '%d Teile einzeln gespeichert: %s in %s': '%d parts saved separately: %s in %s',
 })

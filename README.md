@@ -153,7 +153,7 @@ Vorschau und Schnitt zeigen die Form, bevor du sie baust. Danach liegen alle Tei
   lassen sich direkt am Objekt anklicken und eintippen.
 - **Werkzeuge:** Kanten fasen, Zerschneider mit Passstiften, Stempel und Lineal.
 - **Import:** STL, OBJ, GLB (auf Wunsch mit Farben) und SVG. **Export:** STL, OBJ und 3MF – in Bambu Studio bleiben die Teile
-  einer Gruppe einzeln wählbar.
+  einer Gruppe einzeln wählbar. Mehrere Teile speichert HoneyCAD auf Wunsch jedes in eine eigene Datei.
 
 ### Add-ons: von Anfang an dabei und leicht erweiterbar
 Sechs eigene Add-ons sind schon eingeschaltet:
@@ -229,7 +229,7 @@ eine große Datei (`llvmlite.dll`) gepackt, HoneyCAD packt sie beim ersten Start
 - Bildschirm ab 1920 × 1080
 
 ### Mehr erfahren
-- [Änderungen je Version](ChangeLog.txt)
+- [Änderungen je Version](ChangeLog_DE.txt)
 - [Eigene Add-ons schreiben](AddOn/00_TUT_GER.txt)
 
 ### Kontakt
@@ -417,7 +417,7 @@ The preview and the cut view show the mould before you build it. Afterwards all 
   the object to type a new value.
 - **Tools:** chamfer edges, a cutter with alignment pins, stamps and a ruler.
 - **Import:** STL, OBJ, GLB (with colours if you like) and SVG. **Export:** STL, OBJ and 3MF – in Bambu Studio the parts of a
-  group stay individually selectable.
+  group stay individually selectable. Several parts can each be saved to a file of their own.
 
 ### Add-ons: included from the start and easy to extend
 Six add-ons of our own are already switched on:
@@ -490,7 +490,7 @@ Windows 10 or 11, 64-bit (tested on Windows 10) · graphics with OpenGL 3.3, int
 recommended · about 600 MB of disk space · screen of 1920 × 1080 or larger
 
 ### More
-[Changes per version](ChangeLog.txt) (German) · [Write your own add-ons](AddOn/00_TUT_ENG.txt)
+[Changes per version](ChangeLog_EN.txt) · [Write your own add-ons](AddOn/00_TUT_ENG.txt)
 
 ### Contact
 Questions, bugs and ideas: [Issues](https://github.com/HoneyCAD/HoneyCAD/issues) (free GitHub account required)

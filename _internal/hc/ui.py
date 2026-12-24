@@ -11518,6 +11518,16 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             if r is None:
                 return
             apply_holes = r
+        if ext in ('.stl', '.obj'):                              # mehrere Teile: auf Wunsch jedes in eine eigene Datei (0.179.0)
+            from . import partexport
+            ps = partexport.parts(objs)
+            if len(ps) > 1:
+                r = partexport.ask(self, ps, ext)
+                if r is None:
+                    return
+                if r != 'one':
+                    partexport.run(self, ps, [o for o in objs if o.hole and not o.hidden], func, ext, apply_holes, *r)
+                    return
         p = filedialog.asksaveasfilename(parent=self, initialdir=self._work_dir(), title=label,
                                          defaultextension=ext, filetypes=[(label, '*' + ext)],
                                          initialfile=(os.path.splitext(os.path.basename(self.path))[0]

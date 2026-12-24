@@ -14,6 +14,23 @@ import zipfile
 PACKED = ('llvmlite/binding/llvmlite.dll',)
 
 
+def old_files(base=None):
+    """Nach einem Update: ChangeLog.txt heisst seit 0.179.0 ChangeLog_DE.txt / ChangeLog_EN.txt - die alte Datei bliebe sonst neben der EXE
+    liegen. Geloescht wird nur HoneyCADs eigene, und nur, wenn beide neuen da sind. -> True, wenn sie weg ist"""
+    base = base or (os.path.dirname(sys.executable) if getattr(sys, 'frozen', False) else os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    p = os.path.join(base, 'ChangeLog.txt')
+    try:
+        if os.path.isfile(p) and all(os.path.isfile(os.path.join(base, 'ChangeLog_%s.txt' % k)) for k in ('DE', 'EN')):
+            with open(p, encoding='utf-8', errors='replace') as f:
+                own = f.read(11) == 'HoneyCAD - '
+            if own:
+                os.remove(p)
+                return True
+    except OSError:                                              # schreibgeschuetzt, gerade offen: bleibt liegen, schadet nicht
+        pass
+    return False
+
+
 def unpack(base=None):
     """-> Liste der frisch ausgepackten Dateien. Wirft nie: klappt es nicht (Ordner schreibgeschuetzt, Platte voll, Datei beschaedigt),
     startet HoneyCAD trotzdem, nur ohne den schnellen Rechenteil."""

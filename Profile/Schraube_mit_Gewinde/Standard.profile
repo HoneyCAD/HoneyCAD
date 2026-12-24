@@ -1,9 +1,9 @@
 {
-  "app": "0.178.0",
+  "app": "0.179.0",
   "format": "HoneyCAD-Profil",
   "generator": "Schraube_mit_Gewinde",
   "name": "Standard",
-  "saved": "2026-12-24 15:41:48",
+  "saved": "2026-12-24 17:51:06",
   "settings": {
     "color": "#9aa0ab",
     "d": 6.0,

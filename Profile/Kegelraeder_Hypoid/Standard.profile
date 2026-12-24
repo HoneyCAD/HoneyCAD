@@ -1,9 +1,9 @@
 {
-  "app": "0.178.0",
+  "app": "0.179.0",
   "format": "HoneyCAD-Profil",
   "generator": "Kegelraeder_Hypoid",
   "name": "Standard",
-  "saved": "2026-12-24 15:41:48",
+  "saved": "2026-12-24 17:51:06",
   "settings": {
     "alpha": 20.0,
     "body": 3.0,

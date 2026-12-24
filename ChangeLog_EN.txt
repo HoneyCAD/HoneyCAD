@@ -1,0 +1,225 @@
+HoneyCAD - Changes
+==================
+(Latest version first. Only new features and important changes, each described briefly. German version: ChangeLog_DE.txt)
+
+0.179.0 - 2026-12-24
+- Export as STL or OBJ: if you export several separate parts, HoneyCAD asks whether each one should get its own file. Choose a name and a
+  folder, and “werewolf” becomes werewolf_001.stl, werewolf_002.stl and so on. Groups and bodies that overlap stay together in one file.
+- This change log now comes in German and English: ChangeLog_DE.txt and ChangeLog_EN.txt.
+
+0.178.0 - 2026-12-24
+- “Split object”: figures on a base. The legs (or the tail) stay on the base and the body comes off, so supports can reach the belly.
+  All pegs of the base point in the same direction, so the body slides straight onto all legs at once.
+- “Split object”: anything that would be in the way when the parts are put together is removed automatically in the hidden cut face.
+- “Orient parts”: the base always lies flat on the plate with its largest face. Heads are tilted further if that keeps the face free of
+  supports.
+- “Split object”: “Split automatically” finds wings, heads, arms and breathed fire on more figures. Where two parts only touch by a hair,
+  they are separated without a connector.
+
+0.177.1 - 2026-12-24
+- “Split object”: the cut faces are now smooth and can be pushed straight together. Even with fur and deep folds no shreds and no
+  paper-thin edges remain, so a peg fits in more places.
+- “Split object”: by default there is 0.15 mm of clearance between the cut faces, on the inside where nobody sees it. The slider is now
+  called “Clearance of the cut faces”. On the outside the parts touch along the seam.
+- “Split object”: the face is now also looked for on the correct side if the figure was saved lying down. If it is not clear, the window
+  asks.
+
+0.177.0 - 2026-12-24
+- New add-on “Split object” (button in the bar at the top): takes figures apart into body parts for printing and plugging together. One
+  click finds the head, an arm or a leg up to its natural transition; the seam runs exactly in the fold or along the edge of the clothing.
+  There is also a brush and a cutting line. The peg sits on the body part, the hole in the body, tolerance 0.2 mm (freely adjustable).
+  In the preview, separated parts move away from each other and get their own colours.
+- “Split automatically” only cuts where it is worthwhile: legs that blend softly into the body, a staff held in both hands and the rock
+  under the feet stay attached. On request both legs stay together (one connector instead of two).
+- If there is not enough room for a connector, the program suggests a size for the whole figure: with a 1 mm wall or a safe 2 mm wall.
+- “Orient parts” turns the separated parts for printing: the joints face the plate, where marks from supports will not be visible later.
+  There is never a support on the face (marked pink, change it with “Point at the face”); it is blocked for supports in the 3MF file.
+- 21 AI tools (MCP) for this: split_start, split_view, split_auto, split_cut, split_orient, split_check and more.
+- Import of STL and OBJ: these files contain no unit. HoneyCAD now clearly shows the size in mm and lets you switch to cm, m or inches.
+- Parametric import: the program stays responsive, the process can be cancelled, and for figures without regular faces you get a note first.
+
+0.176.0 - 2026-12-23
+- Recording, new item “Record a matching window …”: choose the format (16:9, 9:16, 4:3, 3:4, 1:1, 4:5, 21:9) and the video size, then
+  “Start”. HoneyCAD keeps its size; what is recorded is a section around the mouse pointer that follows it up to the edge of the window.
+  A yellow frame shows the section and is not visible in the video.
+- Recording: the first frame of a video is no longer black.
+
+0.175.0 - 2026-12-23
+- Update window, new button “Check files”: HoneyCAD compares its program files with GitHub and fetches missing or damaged ones again.
+  If a newer version is available, the whole update is installed instead so that all files match.
+- If HoneyCAD no longer starts because a file is missing, a window with a “Repair” button appears.
+
+0.174.2 - 2026-12-23
+- “About HoneyCAD” is a separate window with clickable links: to the issues on GitHub for questions, bugs and ideas, and to the project page.
+
+0.174.1 - 2026-12-23
+- Properties, row “Tolerance”: every time the program starts it shows 0.15 mm (before: 0.12 mm or the last value used). A value you type in
+  stays until you quit.
+- Switching to the “Light” or “Dark” theme for the first time no longer freezes the window for several seconds: the tile images appear one
+  after another.
+
+0.174.0 - 2026-12-23
+- Selective rounding: corners where inner and outer edges meet (for example the inner corner of an opening next to a post) come out smooth
+  instead of frayed. A broken corner of this kind that is already saved heals the next time you click an edge of the part.
+- Difficult corners (different radii, four or more edges) are now also handled by the exact kernel on imported and combined parts, as long
+  as the faces are flat.
+- Faster: a click far away from the existing roundings only calculates that edge, undo followed by the same click is instant, and hopeless
+  edges are reported earlier.
+
+0.173.0 - 2026-12-23
+- New generator “Mixing whisk” in the new folder “Mixing tools”: a mixing attachment for drills and cordless screwdrivers. You can set the
+  number, size and shape of the blades (open loops or solid blades, straight or twisted), the bottom (curved, or flat and rounded for small
+  cups), length and thickness of the rod, and the end piece (hexagon, square, round). In one piece it prints upright without supports;
+  split, you get two halves lying flat, hexagonal plugs and a ring that holds them together.
+
+0.172.0 - 2026-12-23
+- Selective rounding: for every part HoneyCAD remembers the sharp body and all roundings (“round_save”, a few KB in the project). After
+  opening, moving, rotating, mirroring or scaling you can continue rounding cleanly and quickly without needing the history.
+- If an edge meets a finished rounding without round_save (older projects, STL), HoneyCAD recognises it from the mesh, takes it back for a
+  moment and builds everything again together.
+- If a rounding ends bluntly at an edge, a click on the small end piece lets it fade out. Tiny leftovers are no longer chopped up.
+- Post next to an opening: foot, post edge and rim blend cleanly into each other. Two different radii at one corner no longer leave a nose.
+- If something is not possible right now, the small card next to the mouse pointer explains it everywhere in the program.
+
+0.171.1 - 2026-12-23
+- If HoneyCAD is terminated or crashes, its helper processes now stop immediately too. Before, they could keep calculating and keep the
+  computer busy.
+- EXE: when rounding large bodies, a second HoneyCAD window could open for 40 seconds. Fixed.
+
+0.171.0 - 2026-12-23
+- If an edge cannot be rounded with selective rounding, a small card appears next to the click. It says what the problem is and what does
+  work at this spot (for example a smaller radius that HoneyCAD has tried out beforehand).
+- Selective rounding: where an inner edge runs straight into an outer one (wall next to an opening), both are now rounded. Difficult edges
+  finish much faster, and an edge that was skipped is no longer reported as rounded.
+- UI size: colour tiles, rows in “Actions & parts”, shape tiles, sliders, check boxes and line breaks in the properties, windows and
+  included add-ons now grow too. Add-ons get `api.colors()['px']` for this.
+
+0.170.2 - 2026-12-23
+- Selective rounding on basic shapes (box, prism, wedge, roof, pyramid, cone with few sides): different radii on the sides, top and bottom
+  run cleanly around the corners. The order of clicks no longer matters, every edge keeps exactly its size, and the basic shapes stay
+  editable.
+- Before a rounding is applied, the corners are now checked as well; if something stays sharp there, it is calculated differently.
+
+0.170.1 - 2026-12-23
+- Selective rounding: if the side edges are already round, a click on the top or bottom rim now takes the whole rim, including around the
+  round corners. If the rim radius is too large for the corners, it is limited to a size that fits, and the message tells you which.
+- Side edges, top rim and bottom rim may have different radii; every edge keeps its size.
+- Letters and lettering can be rounded and chamfered cleanly, even with serifs, sharp angles and very thin strokes, and much faster than
+  before.
+- The rounding also runs cleanly around the corners on sloped walls (truncated pyramid, roof) and at the foot of a base.
+- Text wrapped onto a round surface stays smooth when it is rounded.
+
+0.170.0 - 2026-12-22
+- “Update …” is now found under “About HoneyCAD” (in the start menu and under Options) instead of in the bar and looks for the latest
+  version on GitHub: it shows what is new, downloads it with a progress bar, verifies the checksum, replaces the program and restarts.
+  Projects, settings, your own profiles and add-ons are kept. It only asks GitHub after a click, never on its own. “From file …” still
+  takes a RAR/ZIP archive.
+- If something goes wrong while installing, the previous version is back; no files of the old program are left behind.
+- Lid: “Magnets in the corners” is off every time you open the window. The window still remembers the other sizes.
+
+0.169.0 - 2026-12-22
+- View cube in a new shape: a honey-yellow body with 26 faces (rhombicuboctahedron), each of them clickable: six labelled sides, twelve
+  slopes (between two sides) and eight triangles (over the corner). The face under the mouse lights up. The X, Y and Z axes stand next to
+  it with some distance (also in the Cutter and the Colourer).
+- Selective rounding: if both rims of a thin lid are rounded, no sharp piece remains at the corners any more. The check after the click now
+  finds even such tiny spots.
+
+0.168.0 - 2026-12-22
+- Selective rounding rebuilt for edges on flat faces: lids, boxes and other generator parts with round corners are now rounded cleanly at
+  the corners too. Every result is checked before it is applied; if a spot does not come out clean, the model stays unchanged and the
+  program says so.
+- One click now takes the whole rim (even with coarsely divided corners and after earlier roundings) and no longer runs on around sharp
+  corners.
+- Chainmail fabric “HoneyCAD fabric”: newly shaped arches with much more space between them, by calculation two to three times as flexible
+  and slightly stronger. Default tube thickness 1.4 mm, smallest grid size 11.25 mm.
+
+0.167.0 - 2026-12-22
+- View cube rebuilt: in the middle there is a small cube that only carries the labels. The clickable parts float around it, each kind in
+  its own colour: six glass plates (straight views), twelve bars (between two sides) and eight balls (over the corner). The part under the
+  mouse glows honey-coloured (also in the Cutter and the Colourer).
+
+0.166.2 - 2026-12-22
+- The program folder from the GitHub repository now runs completely: the one file that is too large for GitHub is stored there compressed
+  and unpacked automatically at the first start.
+
+0.166.1 - 2026-12-22
+- Chainmail fabric: “Plate thickness” only makes the plates thicker or thinner, the fabric no longer gets wider. If the grid size grows
+  because of tube thickness, tolerance or tilt, this is now shown, and it goes back when you reset the value. For the dragon scales the
+  slider ends at the thickness that still fits. The window calculates faster, especially for the scales.
+- View cube: twelve floating bars around the cube instead of the four arrows. They turn with it, each can be clicked separately and leads
+  to the view between two sides (also in the Cutter).
+
+0.166.0 - 2026-12-22
+- Chainmail fabric: our own patterns with round, closed arches. “HoneyCAD fabric” (hexagon, now with a star in the middle), “Triangle
+  fabric” (round corners, by calculation about twice the tensile strength), “Arched honeycomb” (hexagons with six thick arches) and dragon
+  scales with a pointed arch that are completely closed from above. Older projects and profiles are carried over.
+- View cube: four small arrows appear when you hover over it and turn the view by 45 degrees (also in the Cutter); faces and corners can be
+  clicked as before, the rim of a face now belongs to the face.
+
+0.165.0 - 2026-12-22
+- Tool and generator windows: preview in 16:9 and with perspective like the main window (instead of stretched and parallel), wider settings
+  on the left, wider scroll bars (also in the Cutter, SVG Generator, CYMK Mixer and Colourer).
+- Molds: the parting plane is drawn in violet in “X-Ray”, with a cutting line on the figure and a dashed centre (can be switched off); for
+  the negative mold, clamps and clips can be hidden in the preview.
+- The section view of the tool windows no longer flickers when you rotate it; the preview of the wall holes grows with the window.
+
+0.164.0 - 2026-12-22
+- The included add-ons (image import, CYMK Mixer, wall holes, Colourer, Recording) are now switched on from the start. You can still switch
+  them off in the Add-On Manager and it is remembered; third-party add-ons are still off at first.
+- SVG Generator, SVG import, chainmail info and CYMK Mixer always open completely on the screen (buttons at the bottom visible).
+
+0.163.0 - 2026-12-22
+- Tool and generator windows and the Cutter open in a size that fits the screen, can be resized with the mouse (the preview grows with
+  them) and remember their size; the SVG import has a larger preview.
+- Properties panel: builds up in one go when you select something instead of piece by piece.
+- Floor grid: default 1 mm (fine lines appear as soon as they are far enough apart).
+- A little less work when rotating the view (bee, image comparison, anti-aliasing at 4K).
+
+0.162.0 - 2026-12-21
+- Screen scaling and UI size thoroughly reworked (checked at 96 to 192 dpi and 75 to 150 %): tile bar with all tabs, handles, arrows,
+  dimension lines, view cube, bee, start menu and windows such as MCP, history and printer list grow too, as does the left column of all
+  tool and generator windows; the short help on the left can be scrolled and wraps; the start view fits the size of the workplane; the view
+  cube draws faster while rotating (sharp as soon as the view stands still).
+- Start menu: the font only grows moderately with the UI size, “Back to the model” is a subtle green.
+- Recording 0.3.0: screen capture through DirectX (desktop duplication) instead of GDI, about four times faster, even at 4K without dropped
+  frames; Windows scales down while writing; a note appears if a computer cannot keep up with the frame rate.
+
+0.161.0 - 2026-12-21
+- Start menu: button “About HoneyCAD” below “Back to the model”; the logo is much larger.
+- “About HoneyCAD” names the contact and the project page (https://github.com/HoneyCAD).
+
+0.160.1 - 2026-12-21
+- UI size: the start menu now grows completely as well – window, logo, spacing, buttons and tiles, not just the font.
+
+0.160.0 - 2026-12-21
+- Options > “UI size”: steps of 75, 90, 100, 110, 125 and 150 % for all fonts, menus, margins and the start menu (takes effect after a
+  restart, HoneyCAD asks for it). The previous setting is now called “Adjust icon size …”.
+
+0.159.0 - 2026-12-21
+- Options > “Size of the view cube …”: like the bee, the cube can be set from 50 to 250 %; edges, axes and labels grow with it, and the size
+  is remembered.
+
+0.158.0 - 2026-12-21
+- The EXE is now DPI-aware like the start with Python: sharp with screen scaling (e.g. 150 %) instead of being stretched by Windows.
+- Recording 0.2.1: the red dot sits at the top left of the 3D view and can therefore always be reached, even with many add-on buttons.
+
+0.157.0 - 2026-12-21
+- Add-on “Recording” 0.2.0: sound either from the microphone/input or as system sound (AAC), maximum size per video (larger recordings are
+  split into “… (Teil 2).mp4” etc.), true resolution with screen scaling in the EXE too, click circle and red dot grow with the scaling, a
+  minimised window keeps the last image, a moved window is followed.
+
+0.156.0 - 2026-12-21
+- New add-on “Recording” (menu bar “Recording ▾”): records the HoneyCAD window as an MP4 video with the encoder of Windows (H.264, with a
+  suitable graphics card also H.265). Window size at the start (without title bar), smaller output, 25/30/60/120 frames per second, mouse
+  pointer, mouse clicks as a yellow circle, selectable recording folder. A blinking red dot at the top ends the recording and is not visible
+  in the video.
+
+0.155.2 - 2026-12-21
+- Long settings columns (properties, tile pages, tool windows, generators, add-ons) scroll without smearing - with the mouse wheel, smoothly
+  and when dragging the scroll bar, even on slower computers.
+- Licence: GNU GPL 3.0 or later with an exception for add-ons. Options > “About HoneyCAD …” shows version and licence;
+  THIRD_PARTY_LICENSES.md and the folder licenses list all third-party components included.
+- The theme “Frutiger Aero” is now called “Honey Glass”.
+- The EXE no longer comes with settings: each installation creates its own at the first start (with its own MCP key).
+- Colourer: “Smooth colour borders” moves colour borders to the middle of their groove and trims frayed edges smoothly; the shape of the
+  model stays the same.

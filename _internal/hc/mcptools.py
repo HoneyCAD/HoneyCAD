@@ -1336,16 +1336,26 @@ class McpTools:
         return {'saved': p, 'object_count': len(app.objs)}
 
     @tool('export_model', 'Exportiert als STL oder OBJ (Endung der Datei) in den Modell-Ordner. Ohne object_ids werden alle sichtbaren Objekte '
-          'exportiert. apply_holes=true zieht Löcher von den Körpern ab (Standard).',
+          'exportiert. apply_holes=true zieht Löcher von den Körpern ab (Standard). separate=true speichert jedes Teil in eine eigene Datei: aus '
+          '"werwolf.stl" werden werwolf_001.stl, werwolf_002.stl ... (eine Gruppe und ineinander steckende Körper sind ein Teil).',
           S({'file': {'type': 'string'}, 'object_ids': {'type': 'array', 'items': {'type': 'integer'}, 'maxItems': 500},
-             'apply_holes': {'type': 'boolean'}}, ['file']), write=False, title='Exportieren')
-    def t_export_model(self, file, object_ids=None, apply_holes=True):
+             'apply_holes': {'type': 'boolean'}, 'separate': {'type': 'boolean'}}, ['file']), write=False, title='Exportieren')
+    def t_export_model(self, file, object_ids=None, apply_holes=True, separate=False):
         p = self._path(file, ('.stl', '.obj'))
         objs = self._objs(object_ids) if object_ids else list(self.app.objs)
         if not [o for o in objs if not o.hidden]:
             raise ToolError('Nichts zu exportieren')
         os.makedirs(os.path.dirname(p), exist_ok=True)
         fn = sc.export_stl if p.lower().endswith('.stl') else sc.export_obj
+        if separate:
+            from . import partexport
+            ps = partexport.parts(objs)
+            base, ext = os.path.splitext(p)
+            out = partexport.write(ps, [o for o in objs if o.hole and not o.hidden], fn, os.path.dirname(p), os.path.basename(base), ext.lower(),
+                                   bool(apply_holes))
+            if not out:
+                raise ToolError('Nichts zu exportieren')
+            return {'files': [{'file': q, 'triangles': n} for q, n in out], 'parts': len(out)}
         n = fn(p, objs, bool(apply_holes))
         return {'exported': p, 'triangles': n, 'bytes': os.path.getsize(p)}
 

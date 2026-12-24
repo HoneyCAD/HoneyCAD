@@ -1,6 +1,12 @@
 HoneyCAD - Änderungen
 =====================
-(Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben.)
+(Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben. Englische Fassung: ChangeLog_EN.txt)
+
+0.179.0 - 2026-12-24
+- Export als STL oder OBJ: Sind mehrere einzelne Teile dabei, fragt HoneyCAD, ob jedes eine eigene Datei bekommen soll. Name und Ordner
+  wählen, dann entstehen aus „werwolf“ die Dateien werwolf_001.stl, werwolf_002.stl und so weiter. Gruppen und Körper, die ineinander
+  stecken, bleiben zusammen in einer Datei.
+- Diese Änderungsliste gibt es jetzt auf Deutsch und Englisch: ChangeLog_DE.txt und ChangeLog_EN.txt.
 
 0.178.0 - 2026-12-24
 - „Objekt separieren“: Figuren auf einem Sockel. Die Beine (oder der Schwanz) bleiben am Sockel, der Körper kommt davon los. So erreichen die

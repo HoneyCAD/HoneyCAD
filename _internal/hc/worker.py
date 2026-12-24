@@ -5,7 +5,7 @@
 (eine laufende Rechnung der Geometrie-Bibliothek laesst sich im selben Prozess nicht abbrechen).
 
 Aufruf:  honeycad --hc-worker <Aufgabe> <Eingabedatei> <Ausgabedatei>     (als Skript: python honeycad.py --hc-worker ...)
-Aufgaben: ballround (Kantenabrundung zusammengefuegter Koerper, siehe hc.ballround), rollball (Rollkugel fuer einzelne Koerper, siehe
+Aufgaben: addon (Hilfsprozess eines Add-ons), ballround (Kantenabrundung zusammengefuegter Koerper, siehe hc.ballround), rollball (Rollkugel fuer einzelne Koerper, siehe
 hc.rollball), brep / brepd (exakte Rundung, siehe hc.brep).
 Wer einen Hilfsprozess startet, ruft gleich danach binde(proc): Er endet dann mit dem Programm, auch wenn das abstuerzt."""
 import os
@@ -75,10 +75,17 @@ def main(args):
             from . import rollball
             rollball._cli(fin, fout)
             return 0
+        if job == 'recon':                                  # parametrischer Import (seit 0.177.0)
+            from . import reconstruct
+            reconstruct._cli(fin, fout)
+            return 0
         if job == 'brep':
             from . import brep
             brep._cli(fin, fout)
             return 0
+        if job == 'addon':                                  # Dauer-Hilfsprozess eines Add-ons: farm.py im Ordner fin (seit 0.177.0)
+            from . import addons
+            return addons.serve(fin)
         if job == 'brepd':                                  # Dauer-Hilfsprozess: Auftraege von der Standardeingabe
             from . import brep
             return brep.serve()

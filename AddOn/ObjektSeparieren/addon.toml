@@ -1,0 +1,15 @@
+# HoneyCAD add-on description / Beschreibung eines HoneyCAD-Add-ons.
+# HoneyCAD reads this file WITHOUT running any code (like Blender's blender_manifest.toml).
+# HoneyCAD liest diese Datei, OHNE Code auszufuehren (wie Blenders blender_manifest.toml).
+
+schema_version = 1
+name = "Objekt separieren"
+version = "0.1.1"
+author = "HoneyCAD"
+honeycad_min = "0.177.1"
+mcp = "split_start, split_view, split_auto, split_cut …"
+
+description = "Zerlegt Figuren in Körperteile, die sich drucken und wieder zusammenstecken lassen. Findet Arme, Beine, Kopf und mehr samt dem natürlichen Übergang, legt die Naht genau in die Falte und setzt Zapfen und Loch mit einstellbarer Toleranz. Von Hand (Körperteil, Pinsel, Linie), automatisch oder durch eine KI (MCP). Ist es irgendwo zu eng, schlägt das Programm eine passende Größe für die ganze Figur vor."
+description_en = "Splits figures into body parts that can be printed and plugged back together. Finds arms, legs, head and more including the natural transition, puts the seam right into the crease and adds peg and hole with an adjustable tolerance. By hand (body part, brush, line), automatically or by an AI (MCP). If a spot is too narrow, it suggests a suitable size for the whole figure."
+location = "Menüleiste oben: Objekt separieren"
+location_en = "Top menu bar: Split object"

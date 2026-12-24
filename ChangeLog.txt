@@ -2,6 +2,30 @@ HoneyCAD - Änderungen
 =====================
 (Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben.)
 
+0.177.1 - 2026-12-24
+- „Objekt separieren“: Die Schnittflächen sind jetzt glatt und lassen sich gerade zusammenstecken. Auch bei Fell und tiefen Falten bleiben
+  keine Fetzen und keine hauchdünnen Kanten mehr stehen; dadurch passt an mehr Stellen ein Zapfen.
+- „Objekt separieren“: Zwischen den Schnittflächen sind ab Werk 0,15 mm Spiel, innen, wo man es nicht sieht. Der Regler heißt jetzt „Spiel der
+  Schnittflächen“. Außen an der Naht liegen die Teile an.
+- „Objekt separieren“: Auch bei liegend gespeicherten Figuren wird das Gesicht an der richtigen Seite gesucht. Ist es nicht eindeutig, fragt
+  das Fenster nach.
+
+0.177.0 - 2026-12-24
+- Neues Add-on „Objekt separieren“ (Knopf oben in der Leiste): zerlegt Figuren in Körperteile zum Drucken und Zusammenstecken. Ein Klick
+  findet Kopf, Arm oder Bein bis zum natürlichen Übergang; die Naht läuft genau in der Falte oder an der Stoffkante. Dazu Pinsel und
+  Schnittlinie. Der Zapfen sitzt am Körperteil, das Loch im Körper, Toleranz 0,2 mm (frei einstellbar). Getrennte Teile rücken in der
+  Vorschau ab und bekommen eigene Farben.
+- „Automatisch trennen“ schneidet nur dort, wo es sich lohnt: Weich angewachsene Beine, ein Stab in beiden Händen und der Stein unter den
+  Füßen bleiben dran. Beide Beine lassen sich auf Wunsch zusammen lassen (ein Verbinder statt zwei).
+- Ist es für einen Verbinder zu eng, schlägt das Programm eine Größe für die ganze Figur vor: mit 1 mm oder mit sicheren 2 mm Wand.
+- „Teile ausrichten“ dreht die getrennten Teile für den Druck: Die Verbindungsstellen zeigen zur Platte, dort sieht man die Stützen später
+  nicht mehr. Im Gesicht (rosa markiert, mit „Gesicht zeigen“ änderbar) entsteht nie eine Stütze; in der 3MF-Datei ist es dafür gesperrt.
+- 21 KI-Werkzeuge (MCP) dafür: split_start, split_view, split_auto, split_cut, split_orient, split_check und weitere.
+- Import von STL und OBJ: Diese Dateien enthalten keine Einheit. HoneyCAD zeigt die Größe jetzt eindeutig in mm und lässt sich auf cm, m oder
+  Zoll umstellen.
+- Parametrischer Import: Das Programm bleibt bedienbar, der Vorgang lässt sich abbrechen, und bei Figuren ohne regelmäßige Flächen kommt
+  vorher ein Hinweis.
+
 0.176.0 - 2026-12-23
 - Aufnahme, neuer Punkt „Passendes Fenster aufnehmen …“: Format (16:9, 9:16, 4:3, 3:4, 1:1, 4:5, 21:9) und Videogröße wählen, dann
   „Starten“. HoneyCAD bleibt so groß, wie es ist; aufgenommen wird ein Ausschnitt um den Mauszeiger, der bis an den Rand des Fensters

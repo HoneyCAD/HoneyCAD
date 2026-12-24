@@ -1,9 +1,9 @@
 {
-  "app": "0.176.0",
+  "app": "0.177.1",
   "format": "HoneyCAD-Profil",
   "generator": "Schnecke_mit_Schneckenrad",
   "name": "Standard",
-  "saved": "2026-12-23 21:09:49",
+  "saved": "2026-12-24 06:52:29",
   "settings": {
     "alpha": 20.0,
     "bore": 4.0,

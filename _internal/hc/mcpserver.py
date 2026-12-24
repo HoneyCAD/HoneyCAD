@@ -36,7 +36,9 @@ INSTRUCTIONS = (
     "hole=true are subtracted from solids when grouped (group_objects). Typical workflow: list_shapes -> add_shape / update_object "
     "-> group_objects / align_objects -> screenshot to check the result -> export_model (STL/OBJ) or save_scene. hollow_object hollows a body, make_lid makes a lid for it, add_text_sign adds a layered text sign. Gears, timing belts, threaded screws/nuts and springs come from parametric generators: list_generators -> add_generator / update_generator (the answer contains key figures such as centre distance or spring rate). export_drawing writes a dimensioned PDF drawing and returns a build plan (tool calls that rebuild the model exactly). Every change is "
     "undoable (undo). The user sees all changes live in the HoneyCAD window. Add-ons can bring more tools (get_scene_info lists them): "
-    "with the add-on Colorierer, paint_start / paint_view / paint / paint_finish colour a model for multi-colour printing."
+    "with the add-on Colorierer, paint_start / paint_view / paint / paint_finish colour a model for multi-colour printing; "
+    "with the add-on Objekt separieren, split_start / split_view / split_auto / split_cut / split_check / split_finish split a figure into printable body parts "
+    "with peg and hole."
 )
 
 

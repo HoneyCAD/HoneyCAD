@@ -161,7 +161,7 @@ def collect(objs, apply_holes=True):
                     M = M - X
             if M.is_empty() or M.volume() < 1e-6:
                 continue
-            parts.append(dict(name=p.name or '', color=_hex(c), M=M, box=_box(M), slot=_slot(p, c)))
+            parts.append(dict(name=p.name or '', color=_hex(c), M=M, box=_box(M), slot=_slot(p, c), free=no_support(p)))
         if parts:
             B = np.array([p['box'] for p in parts])
             singles.append(dict(name=o.name or '', parts=parts, box=np.r_[B[:, :3].min(0), B[:, 3:].max(0)]))
@@ -270,11 +270,57 @@ def _mesh(M):
     return V, T
 
 
-def _mesh_xml(M):
+def set_no_support(o, zones):
+    """Stellen eines Objekts merken, an denen der Slicer keine Stützen setzen darf (Gesicht einer Figur): zones = [(Mitte, Richtung
+    nach außen, Radius, Grenze)] in Welt-mm - alles im Umkreis, dessen Fläche in diese Richtung zeigt (Kosinus über der Grenze).
+    Gespeichert in Einheitskoordinaten: Verschieben, Drehen und Vergrößern nehmen die Stellen mit."""
+    s = np.array([o.size[i] * o.flip[i] for i in range(3)], dtype=np.float64)
+    R, pos = np.asarray(o.rot_mat(), dtype=np.float64), np.asarray(o.pos, dtype=np.float64)
+    unit = lambda p: ['%.6g' % v for v in (R.T @ (np.asarray(p, dtype=np.float64) - pos)) / s]
+    o.params['no_support'] = ';'.join(' '.join(unit(c) + unit(np.asarray(c, dtype=np.float64) + np.asarray(f, dtype=np.float64) * r) + ['%.4g' % lim])
+                                      for c, f, r, lim in zones)      # als Text: params müssen als Schlüssel für Zwischenspeicher taugen
+
+
+def no_support(o):
+    """Stützensperren eines Objekts (auch der Teile einer Gruppe) in Welt-mm: [(Mitte, Richtung, Radius, Grenze)]"""
+    out = []
+    for p in ([q[0] for q in _leaves(o)] if o.kind == 'group' else [o]):
+        zones = (p.params or {}).get('no_support')
+        if zones:
+            s = np.array([p.size[i] * p.flip[i] for i in range(3)], dtype=np.float64)
+            R, pos = np.asarray(p.rot_mat(), dtype=np.float64), np.asarray(p.pos, dtype=np.float64)
+            for z in ([float(v) for v in q.split()] for q in zones.split(';')):
+                c, e = R @ (np.array(z[:3]) * s) + pos, R @ (np.array(z[3:6]) * s) + pos
+                r = float(np.linalg.norm(e - c))
+                if r > 1e-6:
+                    out.append((c, (e - c) / r, r, float(z[6])))
+    return out
+
+
+def _shield(V, F, zones):
+    """Welche Dreiecke liegen in einer Stützensperre? -> bool je Dreieck"""
+    m = np.zeros(len(F), dtype=bool)
+    if zones and len(F):
+        A = V[F]
+        P, N = A.mean(1), np.cross(A[:, 1] - A[:, 0], A[:, 2] - A[:, 0])
+        N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-30)
+        for c, f, r, lim in zones:
+            m |= (((P - c) ** 2).sum(1) < r * r) & (N @ f > lim)
+    return m
+
+
+# Stützen-Bemalung wie paint_color: Bambu Studio liest paint_supports, 8 = hier keine Stütze (4 = hier immer)
+NO_SUP = ' paint_supports="8"'
+
+
+def _mesh_xml(M, zones=()):
     V, T = _mesh(M)
     S = _num(V)
     verts = '\n'.join('<vertex x="%s" y="%s" z="%s"/>' % tuple(r) for r in S.tolist())
-    tris = '\n'.join('<triangle v1="%d" v2="%d" v3="%d"/>' % tuple(r) for r in T.tolist())
+    if zones:
+        tris = '\n'.join('<triangle v1="%d" v2="%d" v3="%d"%s/>' % (*r, NO_SUP if q else '') for r, q in zip(T.tolist(), _shield(V, T, zones).tolist()))
+    else:
+        tris = '\n'.join('<triangle v1="%d" v2="%d" v3="%d"/>' % tuple(r) for r in T.tolist())
     return '<mesh>\n<vertices>\n%s\n</vertices>\n<triangles>\n%s\n</triangles>\n</mesh>' % (verts, tris), len(T)
 
 
@@ -367,6 +413,11 @@ def _colored_meshes(objs, apply_holes=True):
     return out
 
 
+def _free(o, objs):
+    """Stützensperren zu einem Eintrag aus _colored_meshes (o None: alles zusammen ein Körper)"""
+    return no_support(o) if o is not None else [z for q in objs if not q.hidden and not q.hole and q.kind != 'image' for z in no_support(q)]
+
+
 def _painted_parts(objs, apply_holes=True):
     """Bemalte Objekte (Colorierer) ohne Mischtabelle: je Farbe eine Rolle -> (Tabelle, Teile) wie _mixed_parts. Mehr als PAINT_MAX
     Farben: die aehnlichsten werden zusammengelegt."""
@@ -404,7 +455,7 @@ def _painted_parts(objs, apply_holes=True):
     parts = []
     for name, A, cols, o in meshes:
         m = {c: num[to[_hex(c or (o.color if o is not None else None))]] for c in set(cols)}
-        parts.append((name, A, np.fromiter((m[c] for c in cols), dtype=np.int64, count=len(cols))))
+        parts.append((name, A, np.fromiter((m[c] for c in cols), dtype=np.int64, count=len(cols)), _free(o, objs)))
     return dict(f=[(h, 'PLA', ', '.join(where[h]) or h) for h in keep], m=[], c=list(keep), h=None), parts
 
 
@@ -439,14 +490,14 @@ def _mixed_parts(objs, apply_holes=True):
             if c not in num:
                 h = _hex(c or (o.color if o is not None else None))
                 num[c] = num[h] if h in num else int(np.argmin(((labs - np.array(_lab(h))) ** 2).sum(1))) + 1
-        parts.append((name, A, np.fromiter((num[c] for c in cols), dtype=np.int64, count=len(cols))))
+        parts.append((name, A, np.fromiter((num[c] for c in cols), dtype=np.int64, count=len(cols)), _free(o, objs)))
     if not parts:
         raise ExportError('Nichts zu exportieren - kein sichtbarer Körper.')
     return tab, parts
 
 
-def _painted_xml(A, nums, base):
-    """Netz mit Bemalung als XML (Dreiecke mit Filament base bleiben unbemalt) -> (Text, Dreiecke)"""
+def _painted_xml(A, nums, base, zones=()):
+    """Netz mit Bemalung als XML (Dreiecke mit Filament base bleiben unbemalt; zones: Stützensperren) -> (Text, Dreiecke)"""
     from .texcolor import weld_ids
     ids, nv = weld_ids(A)
     V = np.zeros((nv, 3))
@@ -455,6 +506,9 @@ def _painted_xml(A, nums, base):
     F, N = ids[ok], nums[ok]
     tag = np.array([''] + [' paint_color="%s"' % paint_code(n) for n in range(1, int(N.max()) + 1)] if len(N) else [''], dtype=object)
     tag[min(base, len(tag) - 1)] = ''
+    if zones:                                                     # zweite Hälfte der Liste: dasselbe mit Stützensperre
+        N = N + len(tag) * _shield(V, F, zones)
+        tag = np.concatenate([tag, np.array([t + NO_SUP for t in tag], dtype=object)])
     out = ['<mesh>\n<vertices>\n']
     step = 100000
     for a in range(0, nv, step):
@@ -485,7 +539,7 @@ def mix_rows(tab):
 
 def export_mixed(path, tab, parts):
     """3MF mit Bemalung und Mischtabelle -> (Dreiecke, Übersicht wie export, dazu mixed=True). parts = [(Name, Dreiecke (Welt-mm),
-    Filament-Nummer je Dreieck)], tab = dict(f=[(hex, Material, Name)], m=[Anteile in %], c=Anzeigefarben)"""
+    Filament-Nummer je Dreieck[, Stützensperren])], tab = dict(f=[(hex, Material, Name)], m=[Anteile in %], c=Anzeigefarben)"""
     import json
     from .version import VERSION
     from .i18n import T
@@ -496,7 +550,7 @@ def export_mixed(path, tab, parts):
     for k, w in enumerate(tab['m']):
         over.append(dict(n=n0 + k + 1, color=tab['c'][n0 + k], mix=True, parts=[' + '.join(
             '%d %% %s' % (v, T(tab['f'][i][2]) if len(tab['f'][i]) > 2 else i + 1) for i, v in enumerate(w) if v)]))
-    zmin = min(float(A[:, :, 2].min()) for _n, A, _k in parts)
+    zmin = min(float(A[:, :, 2].min()) for _n, A, *_k in parts)
     try:
         with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED, compresslevel=4) as z:
             z.writestr(_zinfo('[Content_Types].xml'), CONTENT_TYPES.encode('utf-8'))
@@ -505,11 +559,13 @@ def export_mixed(path, tab, parts):
                 f.write((HEAD + '<model unit="millimeter" xml:lang="en-US" xmlns="%s">\n'
                          ' <metadata name="Application">HoneyCAD-%s</metadata>\n <resources>\n'
                          % (NS_CORE, escape(VERSION))).encode('utf-8'))
-                for name, A, nums in parts:
+                for name, A, nums, *free in parts:
+                    low = np.array([0.0, 0.0, zmin])
+                    zones = [(c - low, d, r, lim) for c, d, r, lim in (free[0] if free else ())]
                     nid += 2
                     nm = _attr(_clean(name, T('Objekt')))
                     base = int(np.bincount(nums).argmax())
-                    xml, nt = _painted_xml(A - np.array([0.0, 0.0, zmin]), nums, base)
+                    xml, nt = _painted_xml(A - low, nums, base, zones)
                     ntri += nt
                     f.write(('<object id="%d" type="model" name=%s>\n' % (nid - 1, nm)).encode('utf-8'))
                     f.write(xml.encode('utf-8'))
@@ -563,7 +619,7 @@ def export(path, objs, apply_holes=True):
                     for i, p in enumerate(ob['parts']):
                         nid += 1
                         pname = _clean(p['name'], T('Teil %d') % (i + 1))
-                        mx, nt = _mesh_xml(p['M'])
+                        mx, nt = _mesh_xml(p['M'], p.get('free') or ())
                         ntri += nt
                         f.write(('<object id="%d" type="model" name=%s>\n%s\n</object>\n'
                                  % (nid, _attr(pname), mx)).encode('utf-8'))

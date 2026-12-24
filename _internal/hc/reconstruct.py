@@ -351,7 +351,11 @@ def reconstruct(T, progress=None, tol=None, retess=True, sag=None, max_tris=4000
     cosp = math.cos(math.radians(PLANE_DEG))
     coss_ = math.cos(math.radians(SMOOTH_DEG))
     order = np.argsort(-area)
-    for s in order:
+    tick = time.time()
+    for k_, s in enumerate(order):
+        if progress and not k_ & 255 and time.time() - tick > 0.25:         # grosse Netze: der Balken stand hier minutenlang (0.177.0)
+            tick = time.time()
+            progress(0.03 + 0.07 * k_ / len(order), 'Ebenen erkennen (%d gefunden)' % len(prims))
         if not free[s]:
             continue
         n0 = Nf[s]
@@ -628,6 +632,129 @@ def reconstruct(T, progress=None, tol=None, retess=True, sag=None, max_tris=4000
     except Exception:   # noqa
         Nc = None
     return dict(T=T2, gid=gid, prims=prims, info=info, N=Nc)
+
+
+def regular_share(T, seeds=240, seed=1):
+    """Lohnt sich der parametrische Import? Stichprobe ohne die ganze Rechnung (seit 0.177.0, Nutzer: Figur mit 1,95 Mio. Dreiecken,
+    der Balken stand bei 3 %): an seeds Stellen (nach Flaeche verteilt) ein glattes Umfeld von rund 4 % der Modellgroesse nehmen und
+    pruefen, ob es auf einer Ebene, einem Zylinder, einer Kugel, einem Kegel oder einem Torus liegt.
+    -> Anteil 0..1 (technische Teile nahe 1, frei geformte Figuren nahe 0)"""
+    from scipy.spatial import cKDTree
+    T = np.asarray(T, dtype=np.float64).reshape(-1, 3, 3)
+    cr = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+    ln = np.linalg.norm(cr, axis=1)
+    T, cr, ln = T[ln > 0], cr[ln > 0], ln[ln > 0]
+    if not len(T):
+        return 0.0
+    size = float(np.linalg.norm(T.reshape(-1, 3).max(0) - T.reshape(-1, 3).min(0)))
+    tol = TOL_ABS + TOL_REL * size
+    N, C = cr / ln[:, None], T.mean(1)
+    rng = np.random.default_rng(seed)
+    pick = rng.choice(len(T), size=min(seeds, len(T)), replace=len(T) < seeds, p=ln / ln.sum())
+    tree = cKDTree(C)
+    cosn, coss, rad, ok, n = math.cos(math.radians(NORMAL_DEG)), math.cos(math.radians(SMOOTH_DEG)), 0.04 * size, 0, 0
+    for s in pick:
+        idx = np.asarray(tree.query_ball_point(C[s], rad), dtype=np.int64)
+        if len(idx) > 1500:                                 # feines Netz: 1500 Dreiecke zeigen die Form genauso
+            idx = rng.choice(idx, 1500, replace=False)
+        if s not in idx:
+            idx = np.append(idx, s)
+        P_, n_ = T[idx], N[idx]
+        # vom Keim aus glatt erreichbar (gemeinsame Ecken, Knick < SMOOTH_DEG); bei Stichproben genuegt die Normale nahe am Keim
+        near = (n_ @ N[s]) > math.cos(math.radians(60.0))
+        if len(idx) < 1500:
+            key = {}
+            for i, tri in enumerate(np.round(P_ / max(1e-6 * size, 1e-9)).astype(np.int64).tolist()):
+                for v in tri:
+                    key.setdefault(tuple(v), []).append(i)
+            seen, todo = {int(np.flatnonzero(idx == s)[0])}, [int(np.flatnonzero(idx == s)[0])]
+            keys = [[tuple(v) for v in tri] for tri in np.round(P_ / max(1e-6 * size, 1e-9)).astype(np.int64).tolist()]
+            while todo:
+                i = todo.pop()
+                for v in keys[i]:
+                    for j in key[v]:
+                        if j not in seen and float(n_[i] @ n_[j]) > coss:
+                            seen.add(j)
+                            todo.append(j)
+            sel = np.fromiter(seen, dtype=np.int64)
+        else:
+            sel = np.flatnonzero(near)
+        n += 1
+        P, Nv, w = P_[sel].reshape(-1, 3), np.repeat(n_[sel], 3, axis=0), np.repeat(ln[idx[sel]], 3)
+        for kind in ('plane', 'cylinder', 'sphere', 'cone', 'torus'):
+            try:
+                pr = {'plane': lambda: fit_plane(P, w), 'cylinder': lambda: fit_cylinder(P, Nv, w), 'sphere': lambda: fit_sphere(P),
+                      'cone': lambda: fit_cone(P, Nv, w), 'torus': lambda: fit_torus(P, Nv, w)}[kind]()
+                if pr is None:
+                    continue
+                _y, d = project(pr, P)
+                if float(d.max()) < tol and float(np.min(np.abs((normal_at(pr, P_[sel].mean(1)) * n_[sel]).sum(1)))) >= cosn:
+                    ok += 1
+                    break
+            except Exception:  # noqa
+                continue
+    return ok / max(1, n)
+
+
+def _cli(fin, fout):
+    """Hilfsprozess (hc.worker, Aufgabe 'recon'): fin .npy mit Dreiecken -> fout .pickle; Fortschritt laufend in fout + '.p'."""
+    import json
+    import os
+    import pickle
+
+    def show(f, m):
+        try:
+            with open(fout + '.t', 'w', encoding='utf-8') as fh:
+                json.dump([float(f), str(m)], fh)
+            os.replace(fout + '.t', fout + '.p')
+        except OSError:                                     # wird gerade gelesen: dann eben beim naechsten Mal
+            pass
+    res = reconstruct(np.load(fin), progress=show)
+    with open(fout, 'wb') as fh:
+        pickle.dump(res, fh, protocol=4)
+
+
+def job(T):
+    """reconstruct in einem eigenen Prozess: das Fenster bleibt bedienbar, „Abbrechen“ (hc.busy) wirkt sofort.
+    Wirft busy.Cancelled beim Abbrechen."""
+    import json
+    import os
+    import pickle
+    import shutil
+    import subprocess
+    import sys
+    import tempfile
+    from . import busy, worker
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    tmp = tempfile.mkdtemp(prefix='hc_recon_')
+    fin, fout = os.path.join(tmp, 'in.npy'), os.path.join(tmp, 'out.pickle')
+    proc = None
+    try:
+        np.save(fin, np.asarray(T, dtype=np.float64).reshape(-1, 3, 3))
+        cmd = [sys.executable] + ([] if getattr(sys, 'frozen', False) else [os.path.join(root, 'honeycad.py')])
+        kw = {'creationflags': 0x08000000} if os.name == 'nt' else {}
+        proc = subprocess.Popen(cmd + ['--hc-worker', 'recon', fin, fout], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, **kw)
+        worker.binde(proc)
+        frac, text = 0.01, 'Netz wird vorbereitet ...'
+        while proc.poll() is None:
+            try:
+                with open(fout + '.p', encoding='utf-8') as fh:
+                    frac, text = json.load(fh)
+            except (OSError, ValueError):
+                pass
+            if busy.tick(frac, 'Parametrischer Import: %s' % text):
+                raise busy.Cancelled()
+            time.sleep(0.03)
+        if proc.returncode != 0 or not os.path.exists(fout):
+            raise RuntimeError('Hilfsprozess: Rückgabe %s' % proc.returncode)
+        with open(fout, 'rb') as fh:                        # vom eigenen Hilfsprozess geschrieben
+            return pickle.load(fh)
+    finally:
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def _merge_groups(gid, prims, nb, A_, Nf, area, fit_all, tol, rounds=6):

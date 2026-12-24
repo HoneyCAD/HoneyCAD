@@ -256,14 +256,13 @@ EN = {
         'There are ungrouped holes.\n\nYes = subtract holes from all solids\nNo = ignore holes',
     'Exportiert: %s (%d Dreiecke)': 'Exported: %s (%d triangles)', 'Datei konnte nicht gelesen werden:\n%s': 'File could not be read:\n%s',
     'STL/OBJ importieren': 'Import STL/OBJ', '3D-Modelle': '3D models', 'Alle': 'All',
-    '%s importiert (%d Dreiecke) - %.1f x %.1f x %.1f mm': '%s imported (%d triangles) - %.1f x %.1f x %.1f mm',
-    'Das Modell hat %d Dreiecke und wird die Darstellung stark verlangsamen.\nTrotzdem importieren?':
-        'The model has %d triangles and will slow the display down a lot.\nImport anyway?',
+    '%s importiert (%s Dreiecke) - %s x %s x %s mm': '%s imported (%s triangles) - %s x %s x %s mm',
+    'Das Modell hat %s Dreiecke und wird die Darstellung stark verlangsamen.\nTrotzdem importieren?':
+        'The model has %s triangles and will slow the display down a lot.\nImport anyway?',
     'Keine Dreiecke gefunden': 'No triangles found', '-Import': '-import',
     'Import - Größe': 'Import - size', 'Breite X (mm)': 'Width X (mm)', 'Länge Y (mm)': 'Length Y (mm)', 'Höhe Z (mm)': 'Height Z (mm)',
     'Skalierung (%)': 'Scale (%)', 'Proportional': 'Proportional', 'Original (100 %)': 'Original (100 %)',
-    'Zurück auf Originalgröße': 'Back to original size', 'Abbrechen': 'Cancel',
-    'Originalgröße wurde aus der Datei gelesen (1 Einheit = 1 mm).': 'Original size was read from the file (1 unit = 1 mm).',
+    'Zurück auf die Größe der gewählten Einheit': 'Back to the size of the selected unit', 'Abbrechen': 'Cancel',
     'Bitte gültige Werte größer 0 eingeben.': 'Please enter valid values greater than 0.',
     # --- GPU / Update
     'Bitte Grafiktreiber aktualisieren (OpenGL 3.3 nötig) und HoneyCAD nicht über Remote-Desktop oder eine virtuelle Maschine starten.':

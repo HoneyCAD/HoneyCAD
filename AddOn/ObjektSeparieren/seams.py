@@ -1,0 +1,676 @@
+# HoneyCAD - Copyright (C) 2026 The HoneyCAD Authors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Licensed under the GNU GPL v3 or later with the HoneyCAD add-on exception (see LICENSE and ADDON-EXCEPTION.md).
+"""Objekt separieren - Naehte finden: Ein Koerperteil endet dort, wo eine Falte oder Stoffkante es ganz umlaeuft (Minima-Regel, Hoffman und
+Richards). Verfahren nach Au, Zheng, Chen, Xu, Tai "Mesh Segmentation with Concavity-Aware Fields" (2012), hier mit eigener Auswahl:
+1. Hohlheit je Punkt in zwei Massstaeben (wie tief liegt der Punkt unter seiner geglaetteten Umgebung).
+2. Von jeder Spitze (und verteilten Punkten) fliesst ein Strom ueber die Oberflaeche zum Rumpf; Falten leiten schlecht. Die Linien gleicher
+   Spannung sammeln sich in den Falten. Wo ihre gewichtete Laenge im Verhaeltnis zum Teil am kleinsten ist, liegt eine Naht.
+3. Jede Naht wird mit einem kleinsten Schnitt (Min-Cut) genau in die Falte gezogen.
+4. Bevorzugt wird das GANZE Glied: der aeusserste gute Schnitt, bevor ein zweites Glied dazukommt.
+5. Rinde, Fell, Schuppen: dort liegt ueberall eine Rille, eine Rille allein beweist nichts. Dann zaehlt zusaetzlich der Knick im Grossen -
+   laeuft das Glied weich in den Koerper, wird die Naht schlechter bewertet."""
+import numpy as np
+from scipy import sparse as sp
+from scipy.sparse import csgraph as cg
+from scipy.sparse import linalg as sla
+from scipy.spatial import cKDTree
+
+NODES = 45000
+SEEDS = 26                    # verteilte Punkte zusaetzlich zu den Spitzen
+FLOOR = 0.04                  # so billig ist ein Schnitt mitten in einer tiefen Falte
+SMIN, SMAX = 0.0015, 0.5      # Anteil an der Oberflaeche
+ROUGH = 0.75, 0.65            # mittlere Kosten der ganzen Oberflaeche: ab hier beginnt "rau", ab hier zaehlt der Knick voll
+SOFT = 1.5                    # so viel schlechter wird die Naht einer rauen Figur ganz ohne Knick
+
+
+def cost(h):
+    return np.maximum(FLOOR, 1.0 - h) ** 1.5
+
+
+class Coarse:
+    """Grobe Oberflaeche (hoechstens rund 100 000 Knoten) mit gewichteten Kanten - damit wird gesucht, auch in Hilfsprozessen"""
+    KEEP = ('nn', 'a', 'b', 'w', 'l', 'na', 'P', 'tot', 'sink', 'pe', 'pa', 'pb', 'nq', 'rough')
+
+    def state(self):
+        return {k: getattr(self, k) for k in self.KEEP}
+
+    @classmethod
+    def load(cls, d):
+        s = cls()
+        for k in cls.KEEP:
+            setattr(s, k, d[k])
+        s._wire()
+        s._factor()
+        return s
+
+    def _wire(self):
+        self.nl = np.linalg.norm(self.P[self.a] - self.P[self.b], axis=1)
+        self.gr = sp.csr_matrix((np.r_[self.nl, self.nl], (np.r_[self.a, self.b], np.r_[self.b, self.a])), shape=(self.nn, self.nn))
+        self.tree = cKDTree(self.P)
+
+    # ------------------------------------------------------------------ Feld
+    def prepare(self, grid):
+        """Strom fliesst zum Rumpf: alle Punkte nahe am dicksten Punkt der Figur"""
+        self.grid = grid
+        k = grid.ijk[np.argmax(grid.E[grid.G])]
+        center, radius = k * grid.h + grid.o, float(grid.E.max())
+        self.cn = self.tree.query(grid.pos(np.arange(grid.n)), workers=-1)[1]     # naechster Oberflaechenknoten je Wuerfel
+        self.ce = grid.E[grid.G]
+        self.pe = np.minimum(self.ce[grid.p6], self.ce[grid.q6])
+        self.pa, self.pb = self.cn[grid.p6], self.cn[grid.q6]
+        sink = np.flatnonzero(np.linalg.norm(self.P - center, axis=1) < 1.25 * radius)
+        if len(sink) < 5:
+            sink = self.tree.query(center, k=min(60, self.nn))[1]
+        self.sink = np.zeros(self.nn, bool)
+        self.sink[sink] = True
+        self._factor()
+
+    def _factor(self):
+        L = sp.coo_matrix((np.r_[self.w, self.w], (np.r_[self.a, self.b], np.r_[self.b, self.a])), shape=(self.nn, self.nn)).tocsr()
+        d = np.asarray(L.sum(1)).ravel()
+        self.fr = np.flatnonzero(~self.sink)
+        self.ix = np.full(self.nn, -1, np.int64)
+        self.ix[self.fr] = np.arange(len(self.fr))
+        M = (sp.diags(d + 1e-9 * d.mean()) - L).tocsr()[self.fr][:, self.fr].tocsc()
+        self.lu = sla.splu(M, permc_spec='MMD_AT_PLUS_A', diag_pivot_thresh=0.0, options=dict(SymmetricMode=True))
+
+    def seeds(self, tips, n=SEEDS):
+        """Startpunkte: Spitzen, dazu gleichmaessig verteilte Punkte"""
+        s = [int(q) for q in np.atleast_1d(self.tree.query(tips)[1])] if len(tips) else []
+        s = list(dict.fromkeys(q for q in s if not self.sink[q]))
+        k = len(s)
+        d = cg.dijkstra(self.gr, directed=False, indices=np.r_[s, np.flatnonzero(self.sink)[:1]].astype(int), min_only=True)
+        d[~np.isfinite(d)] = -1
+        for _ in range(n):
+            q = int(np.argmax(np.where(self.sink, -1, d)))
+            if d[q] <= 0:
+                break
+            s.append(q)
+            d = np.minimum(d, cg.dijkstra(self.gr, directed=False, indices=q, limit=float(d[q])))
+        return s, k
+
+    def field(self, seed):
+        r = np.zeros(len(self.fr))
+        r[self.ix[seed]] = 1.0
+        x = np.zeros(self.nn)
+        x[self.fr] = self.lu.solve(r)
+        return x
+
+    def profile(self, x):
+        """Naht hinter jedem Punkt der Reihenfolge: -> (Reihenfolge, gewichtete Laenge, Laenge, Flaeche)"""
+        od = np.argsort(-x, kind='stable')
+        rk = np.empty(self.nn, np.int64)
+        rk[od] = np.arange(self.nn)
+        lo, hi = np.minimum(rk[self.a], rk[self.b]), np.maximum(rk[self.a], rk[self.b])
+        f = lambda w: np.cumsum(np.bincount(lo, weights=w, minlength=self.nn) - np.bincount(hi, weights=w, minlength=self.nn))  # noqa: E731
+        return od, f(self.w), f(self.l), np.cumsum(self.na[od])
+
+    def rate(self, m):
+        """Bereich (bool je Knoten) -> (Guete, Anteil Naht ausserhalb von Falten, Laenge mm, Flaechenanteil); kleine Guete = gute Naht"""
+        c = m[self.a] != m[self.b]
+        cw, cl, ar = float(self.w[c].sum()), float(self.l[c].sum()), float(self.na[m].sum())
+        return cw / np.sqrt(max(min(ar, self.tot - ar), 1e-9)), cw / max(cl, 1e-9), cl / 1.27, ar / self.tot
+
+    def fold(self, m, n=160):
+        """Knick im Grossen, 0 = laeuft weich weiter, 1 = ringsum deutliche Kehle: Winkel zwischen den gemittelten Flaechen beiderseits der Naht"""
+        c = np.flatnonzero(m[self.a] != m[self.b])
+        s = 0.35 * float(self.l[c].sum()) / 1.27 / (2 * np.pi)
+        rim = np.unique(np.r_[self.a[c], self.b[c]])
+        rim = rim[np.linspace(0, len(rim) - 1, min(n, len(rim))).astype(int)]
+        d = cg.dijkstra(self.gr, directed=False, indices=rim, limit=2.0 * s)
+        out = []
+        for e in d:
+            k = np.isfinite(e) & (e > 0.4 * s)
+            A, B = np.flatnonzero(k & m), np.flatnonzero(k & ~m)
+            if len(A) < 3 or len(B) < 3:
+                continue
+            u, v = self.na[A] @ self.nq[A], self.na[B] @ self.nq[B]
+            u, v = u / max(np.linalg.norm(u), 1e-20), v / max(np.linalg.norm(v), 1e-20)
+            w = np.degrees(np.arccos(np.clip(u @ v, -1, 1)))
+            way = np.average(self.P[B], axis=0, weights=self.na[B] + 1e-12) - np.average(self.P[A], axis=0, weights=self.na[A] + 1e-12)
+            out.append(min(w / 40.0, 1.0) if way @ (u - v) > 0 else 0.0)
+        return float(np.mean(out)) if out else 1.0
+
+    def snap(self, m, reach=0.45, must=None):
+        """Naht in die Falte ziehen: kleinster Schnitt in einem Streifen um die Naht. m = bool je Knoten -> bool je Knoten"""
+        c = np.flatnonzero(m[self.a] != m[self.b])
+        if not len(c):
+            return m
+        ln = float(self.l[c].sum()) / 1.27
+        rim = np.unique(np.r_[self.a[c], self.b[c]])
+        r = reach * max(ln / (2 * np.pi), 2 * self.nl.mean())
+        d = cg.dijkstra(self.gr, directed=False, indices=rim, min_only=True, limit=r)
+        return self._mincut(m, np.isfinite(d), self.a, self.b, self.w, self.sink if must is None else None)
+
+    @staticmethod
+    def _mincut(m, band, a, b, w, sink=None):
+        n = len(m)
+        if not (m & ~band).any():                                 # Streifen verschluckt das Teil: Kern behalten
+            return m
+        e = np.flatnonzero((band[a] | band[b]))
+        ix = np.full(n, -1, np.int64)
+        nod = np.flatnonzero(band)
+        ix[nod] = np.arange(len(nod)) + 2                         # 0 = Quelle (Teil), 1 = Senke (Rest)
+        ix[~band] = np.where(m[~band], 0, 1)
+        if sink is not None:
+            ix[sink] = 1
+        p, q = ix[a[e]], ix[b[e]]
+        k = p != q
+        cap = np.maximum(1, np.rint(w[e][k] / max(w[e].mean(), 1e-12) * 1000)).astype(np.int64)
+        g = sp.coo_matrix((np.r_[cap, cap], (np.r_[p[k], q[k]], np.r_[q[k], p[k]])), shape=(len(nod) + 2,) * 2).tocsr()
+        g.data = np.minimum(g.data, 2 ** 30).astype(np.int32)
+        f = cg.maximum_flow(g, 0, 1, method='dinic').flow
+        res = g - f
+        res.data[res.data <= 0] = 0
+        res.eliminate_zeros()
+        reach = cg.breadth_first_order(res, 0, directed=True, return_predecessors=False)
+        on = np.zeros(len(nod) + 2, bool)
+        on[reach] = True
+        return on[ix]
+
+    def thick(self, m):
+        """Groesster Innenkreis der Schnittstelle in mm (Radius): duenner Stoff hat fast keinen"""
+        c = m[self.pa] != m[self.pb]
+        return float(self.pe[c].max()) if c.any() else 0.0
+
+    def stands(self, m):
+        """Grundplatte, Stein, Wolke: ein niedriges Stueck, auf dem die ganze Figur steht - es bleibt an den Fuessen und gibt beim Drucken Halt"""
+        z, up = self.P[:, 2], self.nq[:, 2]
+        lo, h = float(z.min()), float(np.ptp(z))
+        flat = (z < lo + 0.01 * h) & (up < -0.8)
+        return float(self.na[m & flat].sum()) > 0.05 * float(self.na[m].sum()) and self.floor(m) > 0.9 and float(np.quantile(z[m], 0.98)) < lo + BASE * h
+
+    def floor(self, m):
+        """Anteil der Standflaeche (eben, ganz unten), der zu diesem Bereich gehoert"""
+        z = self.P[:, 2]
+        flat = (z < z.min() + 0.01 * np.ptp(z)) & (self.nq[:, 2] < -0.8)
+        return float(self.na[m & flat].sum()) / max(float(self.na[flat].sum()), 1e-12)
+
+    def held(self, m, q=0.0):
+        """0 = haengt an einer Stelle. 1 = wie ein Henkel an zwei weit entfernten Stellen (Stab in beiden Haenden); zwei Beine nebeneinander oder
+        ein Arm, dessen Hand am Koerper anliegt, zaehlen nicht. 2 = kurzes Stueck zwischen mehreren Naehten (Manschette mitten im Bein)"""
+        c = np.flatnonzero(m[self.a] != m[self.b])
+        if len(c) < 6:
+            return 0
+        X = (self.P[self.a[c]] + self.P[self.b[c]]) / 2
+        p = cKDTree(X).query_pairs(4 * float(np.median(self.nl)), output_type='ndarray')
+        n, lb = cg.connected_components(sp.coo_matrix((np.ones(len(p), np.int8), (p[:, 0], p[:, 1])), shape=(len(c),) * 2), directed=False)
+        w = np.bincount(lb, weights=self.l[c]) / 1.27
+        L = [(X[lb == k].mean(0), w[k] / (2 * np.pi)) for k in np.flatnonzero(w > 0.3 * w.max())]
+        if any(np.linalg.norm(x - y) > HELD * max(a, b) for j, (x, a) in enumerate(L) for y, b in L[:j]):
+            return 1
+        far = float(self.na[m].sum()) * 4 * np.pi / float(w.sum()) ** 2
+        return 2 if q > 0.35 and (len(L) > 2 or len(L) == 2 and far < CUFF) else 0
+
+    def onward(self, m, near, far, inward=False):
+        """Naechste gute Naht ausserhalb (oder innerhalb) der Naht von m; near, far = Abstand in Nahtradien. -> bool je Knoten oder None"""
+        c = np.flatnonzero(m[self.a] != m[self.b])
+        r = float(self.l[c].sum()) / 1.27 / (2 * np.pi)
+        rim = np.unique(np.r_[self.a[c], self.b[c]])
+        d = cg.dijkstra(self.gr, directed=False, indices=rim, min_only=True, limit=far * r)
+        x = ~m if inward else m
+        src, snk = x | (d < near * r), ~x & ~np.isfinite(d)
+        if float(self.na[snk].sum()) < 0.5 * SMIN * self.tot:
+            return None
+        y = self.solid(self._mincut(src, ~src & ~snk, self.a, self.b, self.w))
+        return ~y if inward else y
+
+    def _comps(self, x):
+        k = x[self.a] & x[self.b]
+        nc, cc = cg.connected_components(sp.coo_matrix((np.ones(int(k.sum()), np.int8), (self.a[k], self.b[k])), shape=(self.nn, self.nn)), directed=False)
+        return cc, np.bincount(cc, weights=self.na * x, minlength=nc)
+
+    def solid(self, m):
+        """Beide Seiten der Naht je ein Stueck: Inseln weg, Loecher zu"""
+        for flip in (False, True):
+            x = ~m if flip else m
+            cc, ar = self._comps(x)
+            x = x & (cc == int(np.argmax(ar)))
+            m = ~x if flip else x
+        return m
+
+    def single(self, m):
+        """Bereich mit mehreren Nahtschleifen in einzelne Naehte zerlegen. -> [bool je Knoten], jeweils die kleinere Seite"""
+        cc, ar = self._comps(~m)
+        out = []
+        for i in np.argsort(-ar)[:8]:
+            if ar[i] < SMIN * self.tot:
+                break
+            c = cc == i
+            out.append(c if ar[i] <= 0.5 * self.tot else ~c)
+        return out
+
+
+class Skin(Coarse):
+    """Oberflaeche eines geschlossenen Koerpers mit Falten"""
+
+    def __init__(self, V, F, stop=None):
+        self.V, self.F = V, F
+        nv, nf = len(V), len(F)
+        A = V[F]
+        fn = np.cross(A[:, 1] - A[:, 0], A[:, 2] - A[:, 0])
+        self.ar = np.linalg.norm(fn, axis=1) * 0.5
+        C = A.mean(1)
+        self.va = np.bincount(F.ravel(), weights=np.repeat(self.ar / 3, 3), minlength=nv)
+        self.size = float(np.ptp(V, axis=0).max())
+        e = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
+        e.sort(axis=1)
+        k = e[:, 0].astype(np.int64) * nv + e[:, 1]
+        o = np.argsort(k, kind='stable')
+        k = k[o]
+        i = np.flatnonzero(k[1:] == k[:-1])
+        self.E = e[o[i]]                                          # Kanten mit zwei Nachbarn
+        self.fa, self.fb = o[i] % nf, o[i + 1] % nf
+        self.dl = np.linalg.norm(C[self.fa] - C[self.fb], axis=1)
+        E = self.E
+        self.W = sp.csr_matrix((np.ones(2 * len(E), np.float32), (np.r_[E[:, 0], E[:, 1]], np.r_[E[:, 1], E[:, 0]])), shape=(nv, nv))
+        self.deg = np.maximum(np.asarray(self.W.sum(1)).ravel(), 1).astype(np.float32)
+        self.el = float(np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1).mean())
+        vn = np.stack([np.bincount(F.ravel(), weights=np.repeat(fn[:, j], 3), minlength=nv) for j in range(3)], 1)
+        self.vn = vn / np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-30)
+        self.H = self._hollow(stop)
+        self._nodes()
+
+    def smooth(self, X, s, most=60):
+        n = min(most, max(1, int(round(2 * (s / self.el) ** 2))))
+        X = X.astype(np.float32)
+        d = 0.5 / self.deg
+        d = d if X.ndim == 1 else d[:, None]
+        for _ in range(n):
+            X = 0.5 * X + d * (self.W @ X)
+        return X
+
+    def _hollow(self, stop):
+        """0 = eben oder erhaben, 1 = tief in einer Falte"""
+        V = (self.V - self.V.mean(0)).astype(np.float32)
+        out = np.zeros(len(V), np.float32)
+        for f in (0.004, 0.012):
+            if stop is not None and stop():
+                raise InterruptedError()
+            s = max(f * self.size, self.el)
+            N = self.smooth(self.vn, 0.35 * s)
+            N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-20)
+            h = np.einsum('ij,ij->i', self.smooth(V, s) - V, N) / s
+            np.maximum(out, np.clip(h * 6.0, 0.0, 1.0), out)
+        return out
+
+    def _nodes(self):
+        """Grobe Knoten (hoechstens rund 100 000) mit Kantenlaenge und gewichteter Laenge zwischen ihnen"""
+        V, E, nv = self.V, self.E, len(self.V)
+        if nv > 1.6 * NODES:
+            s = np.sqrt(self.ar.sum() / NODES)
+            c = np.floor((V - V.min(0)) / s).astype(np.int64)
+            key = ((c[:, 0] * 2000003 + c[:, 1]) * 2000003 + c[:, 2]) * 2 + (self.H > 0.3)     # Falten bekommen eigene Knoten
+            m = key[E[:, 0]] == key[E[:, 1]]
+            self.nn, self.lb = cg.connected_components(sp.coo_matrix((np.ones(int(m.sum()), np.int8), (E[m, 0], E[m, 1])), shape=(nv, nv)), directed=False)
+        else:
+            self.nn, self.lb = nv, np.arange(nv)
+        lb, n = self.lb, self.nn
+        w = self.dl * cost(np.maximum(self.H[E[:, 0]], self.H[E[:, 1]]))
+        a, b = lb[E[:, 0]], lb[E[:, 1]]
+        m = a != b
+        a, b = np.minimum(a, b)[m].astype(np.int64), np.maximum(a, b)[m].astype(np.int64)
+        u, inv = np.unique(a * n + b, return_inverse=True)
+        self.a, self.b = u // n, u % n
+        self.w = np.bincount(inv, weights=w[m])
+        self.l = np.bincount(inv, weights=self.dl[m])
+        self.na = np.bincount(lb, weights=self.va, minlength=n)
+        self.P = np.stack([np.bincount(lb, weights=V[:, j] * (self.va + 1e-12), minlength=n) for j in range(3)], 1) / (self.na + 1e-12 * np.bincount(lb, minlength=n))[:, None]
+        self.tot = float(self.na.sum())
+        q = np.stack([np.bincount(lb, weights=self.vn[:, j] * self.va, minlength=n) for j in range(3)], 1)
+        self.nq = q / np.maximum(np.linalg.norm(q, axis=1, keepdims=True), 1e-20)
+        self.rough = float(np.clip((ROUGH[0] - self.w.sum() / max(self.l.sum(), 1e-9)) / (ROUGH[0] - ROUGH[1]), 0, 1))
+        self._wire()
+
+
+class Part:
+    """Vorschlag: Bereich der Oberflaeche mit einer guten Naht"""
+    __slots__ = ('m', 'q', 'open', 'length', 'share', 'held', 'nr', 'level', 'seed', 'tip', 'center', 'r', 'core', 'was')
+
+    def __init__(self, sk, m, seed=None, tip=False):
+        self.m = m
+        self.q, self.open, self.length, self.share = sk.rate(m)
+        self.nr, self.level, self.seed, self.tip, self.was = 0, 0, seed, tip, None
+        self.r = min(sk.thick(m), self.length / (2 * np.pi))      # an einer Kugel reicht die Schnittstelle bis zur Mitte: dicker als der Umfang erlaubt ist sie nie
+        self.held = sk.held(m, self.q)
+        self.core = float(sk.na[m & sk.sink].sum()) > 0.5 * float(sk.na[sk.sink].sum())
+        self.center = np.average(sk.P[m], axis=0, weights=sk.na[m] + 1e-12)
+
+    def turn(self, sk):
+        """Andere Seite der Naht; noch einmal: wieder wie gefunden"""
+        self.m = ~self.m
+        self.share = 1.0 - self.share
+        self.core, self.was = (False, self.core) if self.was is None else (self.was, None)
+        self.center = np.average(sk.P[self.m], axis=0, weights=sk.na[self.m] + 1e-12)
+
+
+def _valleys(e, k):
+    from .voxel import valleys
+    return valleys(e, k)
+
+
+# ---------------------------------------------------------------------- Aufgaben (einzeln, auch in Hilfsprozessen: farm.py)
+def job_raw(sk, it):
+    """Startpunkt -> [(Guete, Bereich, Startpunkt, Spitze?)]"""
+    s, tip = it
+    out = []
+    od, cw, _cl, ar = sk.profile(sk.field(s))
+    ok = np.flatnonzero((ar > SMIN * sk.tot) & (ar < (1 - SMIN) * sk.tot))
+    if len(ok) < 50:
+        return out
+    j = ok[::max(1, len(ok) // 4000)]
+    q = cw[j] / np.sqrt(np.minimum(ar[j], sk.tot - ar[j]))
+    for v in _valleys(np.r_[q, 9e9], 1.10):
+        if v < len(j) and q[v] < (3.6 if tip else 2.6):
+            m = np.zeros(sk.nn, bool)
+            m[od[:j[v] + 1]] = True
+            for c in sk.single(m):                                # jede Naht fuer sich: das Stueck dazwischen ist spaeter ein eigenes Teil
+                qc = sk.rate(c)[0]
+                if qc < (3.8 if tip else 2.8):
+                    out.append((qc, c, s, tip))
+    return out
+
+
+def job_snap(sk, it):
+    """Grober Bereich -> Part mit der Naht in der Falte oder None"""
+    m, s, tip = it
+    m = sk.solid(sk.snap(m, must=False))
+    if not m.any() or m.all():
+        return None
+    p = Part(sk, m, s, tip)
+    return p if SMIN <= p.share <= SMAX and p.length > 0 else None
+
+
+ONWARD = ((0.6, 2.4, False), (0.25, 1.2, False), (0.5, 2.0, True))
+
+
+def job_on(sk, it):
+    """Naechste Naht weiter aussen oder innen -> Part oder None"""
+    m, s, tip, k = it
+    m = sk.onward(m, *ONWARD[k])
+    if m is None or not m.any() or m.all():
+        return None
+    if float(sk.na[m].sum()) > 0.5 * sk.tot:
+        m = ~m
+    n = Part(sk, m, s, tip)
+    return n if n.share >= SMIN and n.length > 0 and n.q < 2.6 else None
+
+
+def job_fold(sk, m):
+    return sk.fold(m)
+
+
+JOBS = dict(raw=job_raw, snap=job_snap, on=job_on, fold=job_fold)
+
+
+def find(sk, tips, progress=None, stop=None, run=None):
+    """Alle guten Naehte. -> [Part], noch ohne Stufen. run(Aufgabe, Liste, tick) verteilt die Arbeit (sonst der Reihe nach)"""
+    tick = progress or (lambda f: None)
+
+    def serial(job, items, tk):
+        out = []
+        for i, it in enumerate(items):
+            if stop is not None and stop():
+                raise InterruptedError()
+            out.append(JOBS[job](sk, it))
+            tk((i + 1) / len(items))
+        return out
+    run = run or serial
+    seeds, nt = sk.seeds(tips)
+    raw = [r for q in run('raw', [(s, i < nt) for i, s in enumerate(seeds)], lambda f: tick(0.45 * f)) for r in q]
+    raw.sort(key=lambda r: r[0])
+    first = []
+    for q, m, s, t in raw:                                        # fast Gleiches nur einmal genau rechnen
+        a = float(sk.na[m].sum())
+        if any(min(a, b) > 0.85 * max(a, b) and float(sk.na[m & x].sum()) > 0.92 * min(a, b) for b, x, _s, _t in first):
+            continue
+        first.append((a, m, s, t))
+    out = unique(sk, [p for p in run('snap', [(m, s, t) for _a, m, s, t in first], lambda f: tick(0.45 + 0.3 * f)) if p is not None])
+    todo, done = [p for p in out if p.q < 2.0 and p.share > 0.01][:14], 0
+    while todo and done < 3:                                      # von guten Naehten aus weiter nach aussen und innen (Hals -> Halskrause)
+        got = run('on', [(p.m, p.seed, p.tip, k) for p in todo for k in range(len(ONWARD))], lambda f: tick(0.75 + 0.25 * (done + f) / 3))
+        todo = []
+        for n in sorted((g for g in got if g is not None), key=lambda p: p.q):
+            if any(_same(sk, n, o) for o in out if o.q <= n.q + 0.02):
+                continue
+            out = [o for o in out if not _same(sk, n, o)] + [n]
+            if n.q < 1.0 and len(todo) < 8:
+                todo.append(n)
+        done += 1
+    if sk.rough > 0:
+        few = [p for p in out if p.q < 1.8 and p.share > 0.002]
+        for p, f in zip(few, run('fold', [p.m for p in few], lambda f: None)):
+            p.q += SOFT * sk.rough * (1.0 - f)
+    tick(1.0)
+    return better(sk, unique(sk, out))
+
+
+def better(sk, parts):
+    """Zwei gute Naehte ineinander (beide Fluegel, unterer Fluegel) ergeben die Naht des Rests: ersetzt die schlechtere des oberen Fluegels.
+    Neue Vorschlaege entstehen dabei nicht"""
+    good = [p for p in parts if p.q < CLEAR and 0.01 < p.share < 0.5]
+    for k, o in enumerate(parts):
+        if not (CLEAR < o.q < 1.5 and o.share > 0.01):
+            continue
+        for j in good:
+            for i in good:
+                if j.share > o.share and abs(j.share - i.share - o.share) < 0.12 * o.share and _inside(sk, i, j) and _apart(sk, i, o) and _inside(sk, o, j):
+                    n = Part(sk, j.m & ~i.m, o.seed, o.tip)
+                    if n.q < parts[k].q - 0.2 and n.length <= 1.1 * o.length and _same(sk, n, o, 0.85):
+                        parts[k] = n
+    return parts
+
+
+def _same(sk, a, b, same=0.90):
+    s, t = min(a.share, b.share), max(a.share, b.share)
+    return s > same * t and float(sk.na[a.m & b.m].sum()) / sk.tot > same * t
+
+
+def _inside(sk, a, b, tol=0.92):
+    """Liegt a in b?"""
+    return a.share < b.share and float(sk.na[a.m & b.m].sum()) >= tol * a.share * sk.tot
+
+
+def _apart(sk, a, b, tol=0.08):
+    return float(sk.na[a.m & b.m].sum()) <= tol * min(a.share, b.share) * sk.tot
+
+
+SLACK = 0.25                  # so viel schlechter darf die aeussere Naht sein, damit das ganze Glied gewinnt
+HELD = 8.0                    # so viele Nahtradien liegen zwei Steckstellen auseinander: das Teil spannt sich wie ein Henkel
+LIMB = 5.0                    # dasselbe Verhaeltnis fuer ein deutlich abstehendes Glied
+CUFF = 3.1                    # dasselbe Verhaeltnis fuer ein Stueck zwischen zwei Naehten: darunter ist es kuerzer als etwa drei Durchmesser
+BULGE = 1.8                   # Oberflaeche im Verhaeltnis zur Kreisscheibe mit derselben Naht: darunter ist es ein flacher Ring oder Buckel, kein Glied
+SMALL = 0.03                  # Kleineres (Ohr, Tasche am Guertel) wird nicht von selbst getrennt
+TWIN = 0.15                   # so viel schlechter darf die Naht am gleichen Glied auf der anderen Seite sein
+WEAK = 0.015                  # Halbe Dicke der Schnittstelle im Verhaeltnis zur Figur: darunter (duenner Zopf) haelt kein Verbinder
+BASE = 0.3                    # hoechstens so hoch (Anteil der Figur) ist eine Grundplatte
+NEXT = 0.11                   # zwei Teile hintereinander nur, wenn das aeussere so viel eigene Oberflaeche mitbringt
+LONG = 3.0                    # hoechstens so viel laenger ist die aeussere Naht (Handgelenk -> Schulter); mehr ist ein anderes Stueck (Kopf -> Umhang)
+FAIR = 1.5                    # bis zu diesem Vielfachen gilt eine aeussere Naht nicht als laenger
+THIN = 0.12                   # Dicke der Schnittstelle im Verhaeltnis zur Naht: darunter ist es duenner Stoff, nichts fuer die Automatik
+TRUNK = 0.25                  # bis zu dieser Guete ist eine Naht deutlich genug, um daran Rumpf und Glied zu vertauschen
+CLEAR = 0.4                   # bis zu dieser Guete gilt eine Naht als gut
+AUTO = 0.85                    # bis zu dieser Guete trennt "Automatisch" von sich aus
+
+
+def choose(sk, parts, qmax=2.9):
+    """Naehte auswaehlen, die sich nicht kreuzen. Stufe 1 = ganze Koerperteile (Kopf, Arm, Bein), Stufe 2 und 3 = Naehte darin (Hand, Ohr).
+    Setzt level und nr. -> [Part], Stufe 1 zuerst, darin die deutlichsten zuerst"""
+    for p in parts:                                               # jeder Aufruf beginnt mit den Naehten, wie sie gefunden wurden
+        if getattr(p, 'was', None) is not None:
+            p.turn(sk)
+        p.was = None
+    plate = [p for p in parts if sk.stands(p.m)]
+    for p in parts:                                               # Taille ueber einer Grundplatte: das Teil sind die Beine mit der Platte, nicht der Rumpf
+        if p.core and p.share > 0.35 and p.length < 1.5 * 2 * np.pi * p.r and any(_apart(sk, p, b) for b in plate):
+            p.turn(sk)
+    ok = sorted([p for p in parts if p.q <= qmax], key=lambda p: p.q)
+    n = len(ok)
+    I = np.zeros((n, n), bool)                                    # I[i, j]: i liegt in j
+    X = np.zeros((n, n), bool)                                    # X[i, j]: i und j ohne Ueberschneidung
+    for i in range(n):
+        for j in range(n):
+            if i != j:
+                I[i, j] = _inside(sk, ok[i], ok[j])
+                if i < j:
+                    X[i, j] = X[j, i] = _apart(sk, ok[i], ok[j])
+    sh = np.array([p.share for p in ok])
+    q = np.array([p.q for p in ok])
+    ln = np.array([p.length for p in ok])
+    for p in parts:
+        p.level = p.nr = 0
+    base = np.array([sk.stands(p.m) for p in ok], bool)
+    flat = np.array([p.share * sk.tot * 4 * np.pi < BULGE * max(p.length, 1e-9) ** 2 for p in ok], bool)      # Ring, Buckel, Stueck Maehne: kein Glied
+    neck = np.array([p.length < 1.5 * 2 * np.pi * p.r for p in ok], bool)                                     # eine einfache Stelle, z. B. die Taille
+    comp = np.zeros(n, bool)                                      # mehrere Glieder auf einmal (beide Beine, Beine und Schweif)
+    for j in np.argsort(sh):
+        many = own = False
+        for od, more in ((-sh, 1.3), (-sh, 0.5), (q, 1.3)):        # grosse zuerst: das ganze Bein, nicht nur der Fuss
+            got, area = [], 0.0
+            for i in np.argsort(od):
+                if I[i, j] and not comp[i] and not (neck[j] and (flat[i] or base[i])) and q[i] <= max(AUTO, q[j] + more) and sh[i] >= 0.12 * sh[j] and all(X[i, k] for k in got):
+                    got.append(i)
+                    area += sh[i]
+            # Kein Sammelstueck: enger Hals davor (Kopf mit zwei Zoepfen, Stab in zwei Haenden) oder viel bessere Naht (Beine mit Sockel unterm Rock)
+            own |= len(got) >= 2 and (ln[j] < 0.5 * ln[got].sum() and (ln[j] < 1.3 * 2 * np.pi * ok[j].r or ok[j].held == 1) or q[j] <= min(0.1, q[got].min()) and q[j] < 0.35 * q[got].max())
+            many |= len(got) >= 2 and area >= 0.55 * sh[j]
+        comp[j] = many and not own
+    pick = []
+
+    def like(i, j):
+        return min(sh[i], sh[j]) > 0.85 * max(sh[i], sh[j]) and min(ln[i], ln[j]) > 0.8 * max(ln[i], ln[j])
+
+    def worth(j, i):
+        """Lohnt die aeussere Naht j statt i? Ein wenig schlechter darf sie sein, aber je laenger sie ist, desto weniger"""
+        return q[j] <= q[i] + (SLACK + 0.25 * q[i]) / max(1.0, ln[j] / (FAIR * ln[i]))
+
+    def fits(i):
+        return all(X[i, k] or I[i, k] or I[k, i] for k in pick)
+    bad = np.array([p.r < THIN * p.length / (2 * np.pi) or (p.core and p.q > 0.9) for p in ok], bool)      # Stoff; Rumpf als "Teil"
+    for i in range(n):                                            # von der deutlichsten Naht aus nach aussen gehen
+        if comp[i] or bad[i] or not fits(i) or any(k == i for k in pick):
+            continue
+        best = i
+        for j in np.argsort(sh):
+            if I[i, j] and not comp[j] and not bad[j] and worth(j, i) and fits(j) and j not in pick:
+                if ln[j] <= LONG * ln[i] and not any(I[i, k] and I[k, j] for k in pick):      # nicht ueber eine bessere Naht hinweg
+                    best = int(j)
+        if any(abs(sh[best] - sh[k]) < 0.12 * sh[best] and (I[best, k] or I[k, best]) for k in pick):
+            best = i
+        # Weiter aussen, aber deutlich schlechter: das Glied endet schon an der inneren Naht (Fuss am Hosensaum, Arm an der Stoffkante)
+        if any(I[best, k] is np.False_ and I[k, best] and sh[k] >= 0.35 * sh[best] and not worth(best, k) for k in pick):
+            continue
+        if best not in pick:
+            pick.append(best)
+        if best != i and fits(i):
+            pick.append(i)
+    # Was auf dem Boden sitzt und selbst ein Glied traegt (Schweif), ist der Rumpf: dann gehoert die andere Seite der Naht ab (Kopf mit Halskrause)
+    tall = float(np.ptp(sk.P, axis=0).max())
+    past = np.zeros(n, bool)                                      # Rumpf mit schlechter Naht: verdeckt seine Glieder nicht
+    for i in list(pick):
+        if sh[i] > 0.15 and not ok[i].core and sh[i] * sk.tot * 4 * np.pi < LIMB * ln[i] ** 2 and sk.floor(ok[i].m) > (0.2 if q[i] > TRUNK else 0.9) and any(
+                I[k, i] and sh[k] >= 0.05 and q[k] <= AUTO and ok[k].r >= WEAK * tall and sh[k] * sk.tot * 4 * np.pi > LIMB * ln[k] ** 2
+                and sk.floor(ok[k].m) < 0.02 for k in pick):
+            past[i] = q[i] > TRUNK
+            if past[i] or sh[i] <= 0.3:
+                continue
+            ok[i].turn(sk)
+            sh[i] = ok[i].share
+            for k in range(n):
+                if k != i:
+                    I[i, k], I[k, i], X[i, k] = _inside(sk, ok[i], ok[k]), _inside(sk, ok[k], ok[i]), _apart(sk, ok[i], ok[k])
+                    X[k, i] = X[i, k]
+            flat[i] = sh[i] * sk.tot * 4 * np.pi < BULGE * ln[i] ** 2
+    # Gleiche Glieder gleich behandeln: geht das eine Bein bis zum Rock, dann auch das andere und nicht nur der Stiefel
+    for i in list(pick):
+        for j in [j for j in pick if I[i, j]]:
+            for k in [k for k in pick if X[i, k] and X[j, k] and like(i, k)]:
+                if any(I[k, m] and like(j, m) for m in pick):
+                    continue
+                two = [m for m in range(n) if I[k, m] and X[j, m] and like(j, m) and not comp[m] and not bad[m] and q[m] <= min(AUTO, q[j] + TWIN) and fits(m)]
+                if two:
+                    pick.append(min(two, key=lambda m: q[m]))
+    # Ein Glied passt nicht zu seinem Gegenstueck, dieselbe Stelle hat aber eine bessere Naht, die passt: nur der Fluegel, nicht Fluegel mit Kopf
+    for p in list(pick):
+        free = [t for t in pick if X[p, t] and not ok[t].core and not base[t]]      # Rumpf und Sockel sind kein Gegenstueck
+        if ok[p].core or any(like(p, t) for t in free):
+            continue
+        two = [m for t in free if q[t] <= CLEAR and 0.6 < sh[t] / sh[p] < 1.66 for m in range(n)
+               if m not in pick and (I[m, p] or I[p, m]) and like(m, t) and X[m, t] and q[m] < q[p] - 0.05 and q[m] <= q[t] + TWIN and not bad[m] and
+               all(X[m, k] or I[m, k] or I[k, m] for k in pick if k != p)]
+        if two:
+            pick[pick.index(p)] = min(two, key=lambda m: q[m])
+    lev = {}
+    low = [past[i] or base[i] or sh[i] < SMALL or ok[i].r < WEAK * tall or ok[i].held or flat[i] for i in range(n)]      # steht zur Wahl, aber nicht von sich aus
+    for i in sorted(pick, key=lambda i: -sh[i]):
+        up = [k for k in pick if I[i, k] and (past[i] or not past[k])]
+        if not up:
+            lev[i] = 2 if low[i] else 1
+            continue
+        k = min(up, key=lambda k: sh[k])                          # naechste Naht darueber
+        main = min((k for k in up if lev[k] == 1), key=lambda k: sh[k], default=None)
+        big = main is not None and sh[i] >= 0.12 and sh[main] - sh[i] >= NEXT and worth(i, main) and not low[i]      # zwei grosse Stuecke hintereinander: Kopf und Halskrause
+        lev[i] = 1 if big else min(3, lev[k] + 1)
+    # Nur eine zu schlechte Naht (ganzes Bein, weich angewachsen) liegt darueber, das gleiche Glied gegenueber wird aber getrennt: beide oder keins
+    for i in pick:
+        if lev[i] > 1 and not low[i] and q[i] <= AUTO and all(q[k] > AUTO or low[k] for k in pick if I[i, k]) and any(
+                lev[k] == 1 and q[k] <= AUTO and X[i, k] and like(i, k) for k in pick):
+            lev[i] = 1
+    out = [ok[i] for i in sorted(pick, key=lambda i: (lev[i], q[i]))]
+    for i in pick:
+        ok[i].level = lev[i]
+    for i, p in enumerate(out):
+        p.nr = i + 1
+    return out
+
+
+SPREAD = 60.0                 # so weit (Grad) duerfen die beiden Glieder eines Paars auseinander zeigen: Beine 14 bis 35, Fluegel weit darueber
+
+
+def pairs(sk, parts, shown):
+    """Nachbarglieder mit einer gemeinsamen Naht (beide Beine unter dem Rock): ein Teil mit einem Verbinder statt zwei. Nur wenn diese Naht
+    mindestens so sauber ist wie die einzelnen und kaum etwas vom Rumpf mitkommt. -> [(Part, [einzelne Parts])]"""
+    one = [p for p in shown if p.level == 1 and p.q <= AUTO]
+
+    def far(a, b):                                                # Unterschied in Groesse und Nahtlaenge
+        return abs(np.log(a.share / b.share)) + abs(np.log(a.length / b.length))
+
+    def twins(a, b):
+        """Zwei gleiche Glieder: keins von beiden hat woanders ein aehnlicheres Gegenstueck (Fluegel und Fluegel, nicht Hals und Fluegel)"""
+        d = far(a, b)
+        return min(a.share, b.share) > 0.7 * max(a.share, b.share) and all(min(far(c, a), far(c, b)) >= d for c in one if c is not a and c is not b)
+
+    def way(p):
+        """Richtung, in die ein Glied von seiner Naht weg zeigt"""
+        c = np.flatnonzero(p.m[sk.a] != p.m[sk.b])
+        d = p.center - (sk.P[sk.a[c]] + sk.P[sk.b[c]]).mean(0) / 2
+        return d / max(np.linalg.norm(d), 1e-12)
+    out, used = [], set()
+    for c in sorted((p for p in parts if p.level != 1 and p.q <= AUTO and p.share < 0.6), key=lambda p: p.q):
+        mine = [p for p in one if _inside(sk, p, c)]
+        # keins davon liegt in einem anderen (Kopf in der Halskrause ist kein Paar), alle uebrigen ganz ausserhalb
+        if len(mine) != 2 or not twins(*mine):
+            continue
+        if any(id(p) in used for p in mine) or not all(_apart(sk, a, b) for a in mine for b in mine if a is not b):
+            continue
+        if not all(_apart(sk, p, c) for p in one if not any(p is k for k in mine)):
+            continue
+        if way(mine[0]) @ way(mine[1]) < np.cos(np.radians(SPREAD)):      # Fluegel stehen auseinander: einzeln lassen sie sich viel besser drucken
+            continue
+        rest = c.share - sum(p.share for p in mine)               # Huefte zwischen den Beinen: mehr davon nur bei klar besserer Naht
+        most = 0.35 if c.q < min(p.q for p in mine) and not c.core else 0.12
+        if rest <= most * c.share and c.q <= max(p.q for p in mine) + 0.05 and c.r >= 0.8 * max(p.r for p in mine):
+            out.append((c, mine))
+            used |= {id(p) for p in mine}
+    return out
+
+
+def unique(sk, parts, same=0.80):
+    keep = []
+    for p in sorted(parts, key=lambda p: p.q):
+        a = p.share
+        if any(min(a, k.share) > same * max(a, k.share) and float(sk.na[p.m & k.m].sum()) / sk.tot > same * max(a, k.share) for k in keep):
+            continue
+        keep.append(p)
+    return keep

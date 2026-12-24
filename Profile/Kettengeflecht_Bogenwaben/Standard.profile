@@ -1,9 +1,9 @@
 {
-  "app": "0.176.0",
+  "app": "0.177.1",
   "format": "HoneyCAD-Profil",
   "generator": "Kettengeflecht_Bogenwaben",
   "name": "Standard",
-  "saved": "2026-12-23 21:09:50",
+  "saved": "2026-12-24 06:52:30",
   "settings": {
     "bar": 1.8,
     "chamfer": true,

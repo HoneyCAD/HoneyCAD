@@ -2767,8 +2767,8 @@ for _k, _v in {
         '(eyes, bark, lettering) the points stay, smooth areas\nget larger triangles. 0.1 mm is not visible in FDM printing.',
     'Auflösung (die Datei hat %s Dreiecke)': 'Resolution (the file has %s triangles)',
     'Original - alle Dreiecke': 'Original - all triangles', 'Fein': 'Fine', 'Mittel': 'Medium', 'Grob': 'Coarse',
-    '%s importiert: %d statt %d Dreiecke, Abweichung höchstens %s mm - %.1f x %.1f x %.1f mm':
-        '%s imported: %d instead of %d triangles, deviation at most %s mm - %.1f x %.1f x %.1f mm',
+    '%s importiert: %s statt %s Dreiecke, Abweichung höchstens %s mm - %s x %s x %s mm':
+        '%s imported: %s instead of %s triangles, deviation at most %s mm - %s x %s x %s mm',
     # 0.112.5 Verlauf schnell, Option "Verlauf speichern"
     'Verlauf speichern': 'Save history', 'Verlauf wird mit dem Projekt gespeichert': 'History is saved with the project',
     'Verlauf wird nicht mehr gespeichert (gilt nur bis zum Schließen; schon gespeicherte Schritte bleiben, bis „Verlauf löschen“)':
@@ -4838,4 +4838,18 @@ EN2.update({
     'Nach einem Neustart benutzt HoneyCAD sie. Ungespeichertes geht dabei nicht verloren.': 'HoneyCAD uses them after a restart. Unsaved work is not lost.',
     '✓  Jetzt neu starten': '✓  Restart now',
     'HoneyCAD schließen und gleich wieder öffnen': 'Close HoneyCAD and open it again right away',
+    # 0.177.0 Import: Einheit der Datei, parametrischer Import im Hilfsprozess
+    'Datei wird gelesen ...': 'Reading the file ...', 'Einheit der Datei': 'Unit of the file', 'Millimeter': 'Millimetres',
+    'Zentimeter': 'Centimetres', 'Meter': 'Metres', 'Zoll': 'Inches', 'Ohne Einheit': 'No unit', '%s: %s mm': '%s: %s mm',
+    'Als Millimeter gelesen wäre das Modell nur %s mm groß.\nDie Datei hat wohl keine Einheit (oft bei KI-Seiten und Blender). HoneyCAD schlägt\ndeshalb %s mm für die längste Seite vor. Unten kannst du das ändern.':
+        'Read as millimetres the model would only be %s mm in size.\nThe file probably has no unit (common with AI sites and Blender). HoneyCAD\n'
+        'therefore suggests %s mm for the longest side. You can change this below.',
+    'Das Modell ist %s mm groß, das passt auf keinen üblichen Drucker.\nStimmt die Einheit? Unten kannst du sie ändern.':
+        'The model is %s mm in size, which does not fit on any common printer.\nIs the unit right? You can change it below.',
+    'Dieses Modell ist frei geformt, zum Beispiel eine Figur: nur rund %d %% der Oberfläche sind Ebenen, Zylinder, Kegel oder Kugeln. Der parametrische Import bringt hier nichts und kann bei %s Dreiecken sehr lange rechnen.\n\nNormal importieren? (Nein = trotzdem parametrisch)':
+        'This model is free-form, for example a figure: only about %d %% of the surface are planes, cylinders, cones or spheres. The parametric '
+        'import does not help here and can take very long with %s triangles.\n\nImport normally? (No = parametric anyway)',
+    'Import abgebrochen': 'Import cancelled',
+    'Parametrischer Import abgebrochen.\n\nDas Modell normal importieren?': 'Parametric import cancelled.\n\nImport the model normally?',
+    'Ebenen erkennen (%d gefunden)': 'Detecting planes (%d found)',
 })

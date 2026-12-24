@@ -1419,7 +1419,11 @@ class McpTools:
         self.app.push_undo()
         self.app.objs.append(o)
         self._after([o])
-        return dict(self._info(o, True), warning='sehr viele Dreiecke - Darstellung kann langsam werden' if len(o.base) > 30000 else None,
+        warn = ['sehr viele Dreiecke - Darstellung kann langsam werden'] if len(o.base) > 30000 else []
+        if not size and max(o.size) < 3.0:                          # Datei ohne Einheit (KI-Seiten): 1,9 mm meint niemand (0.177.0)
+            warn.insert(0, 'Das Modell ist nur %.2f mm gross - die Datei hat wohl keine Einheit. Mit size=[x,y,z] neu importieren oder die '
+                           'Groesse mit update_object setzen (Seitenverhaeltnis behalten)' % max(o.size))
+        return dict(self._info(o, True), warning='; '.join(warn) or None,
                     note=(note if not size else '') or None)
 
     # ------------------------------------------------------------------ intern

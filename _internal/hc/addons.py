@@ -30,7 +30,7 @@ MANIFEST = 'addon.toml'
 API_VERSION = 1
 KEY_ON = 'addons_on'            # einstellungen.json: Liste der aktiven Add-ons (Ordnernamen)
 KEY_OWN = 'addons_known'        # einstellungen.json: eigene Add-ons, die schon einmal von selbst eingeschaltet wurden
-OWN = ('PictureImport', 'CYMKMischer', 'Wandloecher', 'Colorierer', 'Aufnahme')   # gehoeren zu HoneyCAD: ab Werk an (0.164.0)
+OWN = ('PictureImport', 'CYMKMischer', 'Wandloecher', 'Colorierer', 'Aufnahme', 'ObjektSeparieren')   # gehoeren zu HoneyCAD: ab Werk an (0.164.0)
 KEY_SET = 'addon_settings'      # einstellungen.json: eigene Einstellungen je Add-on {Ordnername: {...}}
 MENUS = {'file': '_file_menu', 'edit': '_edit_menu', 'view': '_view_menu', 'functions': '_func_menu',
          'options': '_opt_menu'}
@@ -140,6 +140,14 @@ def _import(info):
     finally:
         sys.dont_write_bytecode = keep
     return mod
+
+
+def serve(folder):
+    """Hilfsprozess ohne Fenster (hc.worker, Aufgabe "addon", seit 0.177.0): farm.py des Add-ons arbeitet Auftraege von der Standardeingabe ab"""
+    if not os.path.isfile(os.path.join(folder, 'farm.py')):
+        return 2
+    m = _import(Info(folder, os.path.basename(os.path.normpath(folder))))
+    return importlib.import_module(m.__name__ + '.farm').serve()
 
 
 def _short_tb():

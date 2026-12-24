@@ -649,7 +649,7 @@ class GPURenderer:
         base = o.base_polys()
         self._seen[id(base)] = self._frame
         nb = len(base)
-        if nb > EDGE_MAX_TRIS:
+        if nb > EDGE_MAX_TRIS or (o.params or {}).get('no_edges'):
             return None                    # Kantenlinien bei Millionen Dreiecken nutzlos und sehr langsam
         sz = tuple(o.size[i] * o.flip[i] for i in range(3))
         key = (id(base), sz, o.color, R.EDGE)

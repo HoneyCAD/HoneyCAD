@@ -174,6 +174,12 @@ if getattr(sys, 'frozen', False):          # als EXE: Einstellungen/Modelle nebe
 MODEL_DIR = os.path.join(APP_DIR, 'Modelle')
 ADDON_DIR = os.environ.get('HC_ADDONS') or os.path.join(APP_DIR, 'AddOn')      # Add-ons (seit 0.128.0); HC_ADDONS: nur Tests
 IMPORT_REDUCE_MIN = 100000      # ab so vielen Dreiecken bietet der Import an, das Netz auszuduennen (seit 0.112.7)
+IMPORT_TINY = 3.0               # laengste Seite darunter (mm): die Datei hat wohl keine Einheit (KI-Seiten, Blender) - Groesse vorschlagen
+IMPORT_HUGE = 1000.0            # darueber: groesser als jeder Drucker, darauf hinweisen
+IMPORT_FIT = 100.0              # Vorschlag fuer Modelle ohne Einheit: laengste Seite (mm)
+IMPORT_UNITS = (('mm', 'Millimeter', 1.0), ('cm', 'Zentimeter', 10.0), ('m', 'Meter', 1000.0), ('in', 'Zoll', 25.4),
+                ('fit', 'Ohne Einheit', None))
+IMPORT_REGULAR_MIN = 0.15       # Anteil technischer Flaechen, unter dem der parametrische Import nichts bringt (reconstruct.regular_share)
 IMPORT_REDUCE = (('none', 'Original - alle Dreiecke', 0.0), ('fine', 'Fein', 0.05), ('mid', 'Mittel', 0.1), ('coarse', 'Grob', 0.2))
 SETTINGS_FILE = os.environ.get('HC_SETTINGS') or os.path.join(APP_DIR, 'einstellungen.json')      # HC_SETTINGS: nur fuer Tests
 
@@ -444,14 +450,20 @@ def axis_tint(axis, base=None, t=None):
 
 
 def fmt(v):
+    """Zahl fuer die Anzeige: hoechstens drei Stellen, auf Deutsch mit Komma. Bis 0.176.0 stand hier immer ein Punkt - ein Modell von
+    1,405 mm hiess dann „1.405“ und las sich wie 1405 mm (Nutzer, Import von anubis_sekhmet.stl). Eingaben gehen mit beidem."""
     s = ('%.3f' % v).rstrip('0').rstrip('.')
-    return '0' if s in ('-0', '') else s
-
-
-def fmt_de(v):
-    """wie fmt, auf Deutsch mit Komma (0,05)"""
-    s = fmt(v)
+    s = '0' if s in ('-0', '') else s
     return s.replace('.', ',') if i18n.LANG == 'de' else s
+
+
+fmt_de = fmt
+
+
+def fmt_n(n):
+    """Ganze Zahl mit Tausendertrennung: 1.954.004 (Deutsch) bzw. 1,954,004"""
+    s = '{:,}'.format(int(n))
+    return s.replace(',', '.') if i18n.LANG == 'de' else s
 
 
 # Abschnitte des Eigenschaften-Felds: (Titel, Farbe, Zeichen) - dezente Toenung von Kopf und Rand
@@ -4111,7 +4123,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             return
         try:
             self.configure(cursor='watch')
-            self.update_idletasks()
+            self.progress(0.1, T('Datei wird gelesen ...'), eta=False)
             o = sc.import_mesh(p)
             from . import glbio
             glb = p.lower().endswith(('.glb', '.gltf'))
@@ -4121,6 +4133,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             messagebox.showerror('Import', 'Datei konnte nicht gelesen werden:\n%s' % ex)
             return
         finally:
+            self.progress(None)
+            self.hint('')
             self.configure(cursor='')
         if note:
             messagebox.showinfo('Import', note)
@@ -4156,8 +4170,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
                 return
             o = o2
         if len(o.base) > 30000 and not messagebox.askyesno(
-                'Import', 'Das Modell hat %d Dreiecke und wird die Darstellung stark verlangsamen.\n'
-                          'Trotzdem importieren?' % len(o.base)):
+                'Import', T('Das Modell hat %s Dreiecke und wird die Darstellung stark verlangsamen.\n'
+                            'Trotzdem importieren?') % fmt_n(len(o.base))):
             return
         self.push_undo()
         self.objs.append(o)
@@ -4165,11 +4179,11 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         self._selection_changed()
         self.view_fit()
         if red is not None:
-            self.hint('%s importiert: %d statt %d Dreiecke, Abweichung höchstens %s mm - %.1f x %.1f x %.1f mm' % (
-                os.path.basename(p), len(o.base), n0, fmt_de(round(red[1]['dev'], 3)), o.size[0], o.size[1], o.size[2]))
+            self.hint(T('%s importiert: %s statt %s Dreiecke, Abweichung höchstens %s mm - %s x %s x %s mm') % (
+                os.path.basename(p), fmt_n(len(o.base)), fmt_n(n0), fmt(round(red[1]['dev'], 3)), *[fmt(round(v, 2)) for v in o.size]))
         else:
-            self.hint('%s importiert (%d Dreiecke) - %.1f x %.1f x %.1f mm' % (
-                os.path.basename(p), len(o.base), o.size[0], o.size[1], o.size[2]))
+            self.hint(T('%s importiert (%s Dreiecke) - %s x %s x %s mm') % (
+                os.path.basename(p), fmt_n(len(o.base)), *[fmt(round(v, 2)) for v in o.size]))
         if getattr(o, 'recon', None) is not None and getattr(self, '_recon_msg', None):
             self.hint(self._recon_msg)
 
@@ -4221,21 +4235,46 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         return o2, info
 
     def _import_parametric(self, o, name):
-        """Parametrischer Import: Flaechen erkennen und Punkte exakt einrasten (hc.reconstruct), mit Ladebalken."""
+        """Parametrischer Import: Flaechen erkennen und Punkte exakt einrasten (hc.reconstruct), mit Ladebalken und „Abbrechen“.
+        Seit 0.177.0 im Hilfsprozess (vorher stand das ganze Fenster) und mit Vorpruefung: eine frei geformte Figur hat keine Ebenen und
+        Zylinder, das wird vor der langen Rechnung gesagt. -> neues Objekt, o (normal importieren) oder None (abgebrochen)"""
         import numpy as np
-        from . import reconstruct
-        T = np.asarray([(v[0], v[j], v[j + 1]) for v, _c in o.world_polys() for j in range(1, len(v) - 1)],
-                       dtype=np.float64).reshape(-1, 3, 3)
+        from . import busy, reconstruct
+        T = np.asarray(sc.world_tri_array(o)[0], dtype=np.float64).reshape(-1, 3, 3)
         self.configure(cursor='watch')
         self.progress(0.0, 'Parametrischer Import: %s ...' % name)
         try:
-            res = reconstruct.reconstruct(T, progress=lambda f, m: self.progress(f, 'Parametrischer Import: %s' % m))
-        except Exception as ex:  # noqa
+            share = reconstruct.regular_share(T) if len(T) > 5000 else 1.0
+        except Exception:  # noqa - dann ohne Vorpruefung
+            share = 1.0
+        if share < IMPORT_REGULAR_MIN:
             self.progress(None)
+            self.configure(cursor='')
+            a = messagebox.askyesnocancel('Import', i18n.T(
+                'Dieses Modell ist frei geformt, zum Beispiel eine Figur: nur rund %d %% der Oberfläche sind Ebenen, Zylinder, Kegel oder '
+                'Kugeln. Der parametrische Import bringt hier nichts und kann bei %s Dreiecken sehr lange rechnen.\n\n'
+                'Normal importieren? (Nein = trotzdem parametrisch)') % (round(100 * share), fmt_n(len(T))))
+            if a is None:
+                self.hint('Import abgebrochen')
+                return None
+            if a:
+                return o
+        self._busy_begin()
+        try:
+            res = reconstruct.job(T)
+        except busy.Cancelled:
+            self._busy_end()
+            self.configure(cursor='')
+            if messagebox.askyesno('Import', 'Parametrischer Import abgebrochen.\n\nDas Modell normal importieren?'):
+                return o
+            self.hint('Import abgebrochen')
+            return None
+        except Exception as ex:  # noqa
+            self._busy_end()
             self.configure(cursor='')
             messagebox.showerror('Import', 'Parametrischer Import fehlgeschlagen:\n%s\n\nDas Modell wird normal importiert.' % ex)
             return o
-        self.progress(None)
+        self._busy_end()
         self.configure(cursor='')
         o2 = sc.mesh_from_array(res['T'], o.color, o.name)
         o2.recon = dict(gid=[int(g) for g in res['gid']], info=dict(res['info']))
@@ -4444,7 +4483,16 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         Aufloesung (self._import_level). tex = glbio.color_info(Datei): Haken "Mit Textur importieren" (self._import_texture, seit
         0.151.0 - Nutzer: "noch eine option, dass wir mit textur importieren möchten"). None = abgebrochen."""
         self._import_texture = False
-        orig = [float(v) for v in size]
+        glb = name.lower().endswith(('.glb', '.gltf'))
+        raw = [float(v) / (1000.0 if glb else 1.0) for v in size]             # Zahlen, wie sie in der Datei stehen (GLB: Meter)
+        rmax = max(max(raw), 1e-9)
+        ufak = {k: (f if f else IMPORT_FIT / rmax) for k, _l, f in IMPORT_UNITS}
+        unit0 = 'm' if glb else 'mm'
+        smax = rmax * ufak[unit0]
+        tiny = smax < IMPORT_TINY
+        if tiny:                                    # 1,9 mm gross: niemand meint das so - vorschlagen, aber sichtbar und umstellbar
+            unit0 = 'fit'
+        orig = [v * ufak[unit0] for v in raw]
         win = tk.Toplevel(self)
         win.title('Import - Größe')
         win.configure(bg=PANEL)
@@ -4452,9 +4500,23 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         win.resizable(False, False)
         tk.Label(win, text=name, bg=PANEL, fg=FG, font=FONT_H).grid(row=0, column=0, columnspan=3,
                                                                      padx=14, pady=(12, 2), sticky='w')
-        tk.Label(win, text='Originalgröße wurde aus der Datei gelesen (1 Einheit = 1 mm).', bg=PANEL,
-                 fg=MUTED, font=FONT).grid(row=1, column=0, columnspan=3, padx=14, sticky='w')
-        fmtv = lambda v: ('%.3f' % v).rstrip('0').rstrip('.')
+        fmtv = fmt
+        uf = tk.Frame(win, bg=PANEL)
+        uf.grid(row=1, column=0, columnspan=3, padx=14, sticky='ew')
+        if tiny or smax > IMPORT_HUGE:
+            dims = ' × '.join(fmt(round(v, 2)) for v in size)
+            tk.Label(uf, justify='left', bg=blend(PANEL, HONEY, 0.35), fg=FG, font=FONT, padx=8, pady=6, anchor='w', text=(
+                T('Als Millimeter gelesen wäre das Modell nur %s mm groß.\nDie Datei hat wohl keine Einheit (oft bei KI-Seiten und Blender). '
+                  'HoneyCAD schlägt\ndeshalb %s mm für die längste Seite vor. Unten kannst du das ändern.') % (dims, fmt(IMPORT_FIT)) if tiny else
+                T('Das Modell ist %s mm groß, das passt auf keinen üblichen Drucker.\nStimmt die Einheit? Unten kannst du sie ändern.') % dims)
+                     ).pack(fill='x', pady=(2, 6))
+        ur = tk.Frame(uf, bg=PANEL)
+        ur.pack(fill='x', pady=(0, 4))
+        tk.Label(ur, text=T('Einheit der Datei'), bg=PANEL, fg=FG, font=FONT).pack(side='left', padx=(0, 8))
+        ulab = [T('%s: %s mm') % (T(l_), ' × '.join(fmt(round(v * ufak[k_], 2)) for v in raw)) for k_, l_, _f in IMPORT_UNITS]
+        ucb = ttk.Combobox(ur, values=ulab, state='readonly', width=max(len(x) for x in ulab) + 1, font=FONT)
+        ucb.current([k for k, _l, _f in IMPORT_UNITS].index(unit0))
+        ucb.pack(side='left')
         vars_ = [tk.StringVar(value=fmtv(v)) for v in orig]
         pct = tk.StringVar(value='100')
         lock = tk.BooleanVar(value=True)
@@ -4547,6 +4609,14 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             if v is not None:
                 set_all(v / 100.0)
 
+        def on_unit(_=None):
+            k = IMPORT_UNITS[max(0, ucb.current())][0]
+            orig[:] = [v * ufak[k] for v in raw]
+            pct.set('100')
+            set_all(1.0)
+            ucb.selection_clear()
+        ucb.bind('<<ComboboxSelected>>', on_unit)
+
         for i, e in enumerate(ents):
             e.bind('<KeyRelease>', lambda ev, i=i: on_axis(i))
         pe.bind('<KeyRelease>', on_pct)
@@ -4579,7 +4649,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
 
         bf = tk.Frame(win, bg=PANEL)
         bf.grid(row=rb0, column=0, columnspan=3, pady=(12, 4), padx=14, sticky='e')
-        Btn(bf, 'Original (100 %)', lambda: (set_all(1.0), pct.set('100')), 'Zurück auf Originalgröße', self,
+        Btn(bf, 'Original (100 %)', lambda: (set_all(1.0), pct.set('100')), 'Zurück auf die Größe der gewählten Einheit', self,
             padx=8).pack(side='left', padx=4)
         Btn(bf, 'Abbrechen', win.destroy, '', self, padx=8).pack(side='left', padx=4)
         bf2 = tk.Frame(win, bg=PANEL)
@@ -7401,7 +7471,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             o = sel[0]
             i = 'wdh'.index(key)
             d2 = 2.0 * _of.offs(o)                        # Toleranz: das Feld zeigt die wirkliche Groesse (size + 2 d)
-            if txt.replace(',', '.') == fmt(_of.actual_size(o)[i]):
+            if txt.replace(',', '.') == fmt(_of.actual_size(o)[i]).replace(',', '.'):
                 return                                    # nur der angezeigte (gerundete) Wert - nichts geaendert
             val = max(0.1, max(0.1, val) - d2)
             if abs(val - o.size[i]) < 1e-7:

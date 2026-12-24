@@ -156,9 +156,10 @@ Vorschau und Schnitt zeigen die Form, bevor du sie baust. Danach liegen alle Tei
   einer Gruppe einzeln wählbar.
 
 ### Add-ons: von Anfang an dabei und leicht erweiterbar
-Fünf eigene Add-ons sind schon eingeschaltet:
+Sechs eigene Add-ons sind schon eingeschaltet:
 
 - **Colorierer:** bemalt 3D-Modelle für den Mehrfarbdruck, mit Pinsel, Lasso und einem Füllwerkzeug, das Kanten erkennt
+- **Objekt separieren:** zerlegt Figuren in Kopf, Arme, Beine und mehr. Die Naht läuft genau in der Falte, Zapfen und Loch kommen von selbst dazu
 - **CYMK Mischer** (experimentell): mischt viele Farben aus nur vier oder fünf Filamenten
 - **Wandlöcher:** Lochmuster durch die Wände, zum Beispiel Waben, Tropfen oder Voronoi
 - **Aufnahme:** nimmt das HoneyCAD-Fenster als Video auf, auf Wunsch als Ausschnitt in 16:9, 9:16, 4:3 und weiteren Formaten, der mit der Maus mitfährt
@@ -167,6 +168,10 @@ Fünf eigene Add-ons sind schon eingeschaltet:
 So malst du im **Colorierer** eine Figur an: Farbe wählen und Flächen mit einem Klick füllen. Das Werkzeug „Höhe“ zieht einen Streifen mit einem Klick ganz um die Figur herum. Mit gedrückter rechter Maustaste drehst du sie und malst auf jeder Seite weiter, das Gesicht kommt mit dem Pinsel dazu.
 
 <p align="center"><img src="docs/bilder/biene_malen.webp" alt="Die graue HoneyCAD-Biene wird im Colorierer angemalt: Streifen ringsum, dabei von allen Seiten gedreht" width="800"></p>
+
+Mit **Objekt separieren** zerlegst du eine Figur in Teile, die sich einzeln drucken und wieder zusammenstecken lassen: Kopf oder Arm anklicken, „Trennen“, fertig. „Automatisch trennen“ nimmt alle sinnvollen Stellen auf einmal. Ist es irgendwo zu eng für einen Verbinder, schlägt HoneyCAD eine passende Größe vor. „Teile ausrichten“ dreht danach alles für den Druck: Die Verbindungsstellen zeigen zur Platte, und ins Gesicht kommt nie eine Stütze.
+
+<p align="center"><img src="docs/bilder/biene_trennen.webp" alt="Die HoneyCAD-Biene wird in Kopf, Körper, Arme und Flügel getrennt, für den Druck ausgerichtet und auf die Platte gelegt" width="800"></p>
 
 **Eigene Add-ons** schreibst du in Python: ein Ordner mit zwei Dateien genügt. Sie lassen sich im Add-On Manager ohne Neustart ein- und
 ausschalten und neu laden, und wenn eines einen Fehler hat, läuft HoneyCAD weiter. Add-ons, die nur die dokumentierte Schnittstelle
@@ -415,9 +420,10 @@ The preview and the cut view show the mould before you build it. Afterwards all 
   group stay individually selectable.
 
 ### Add-ons: included from the start and easy to extend
-Five add-ons of our own are already switched on:
+Six add-ons of our own are already switched on:
 
 - **Colorierer:** paints 3D models for multi-colour printing, with a brush, a lasso and a fill tool that detects edges
+- **Split object:** takes figures apart into head, arms, legs and more. The seam runs exactly in the fold, peg and hole are added automatically
 - **CYMK Mixer** (experimental): mixes many colours from only four or five filaments
 - **Wall holes:** hole patterns through the walls, for example honeycomb, teardrops or Voronoi
 - **Recording:** records the HoneyCAD window as a video, if you like as a section in 16:9, 9:16, 4:3 and other formats that moves with the mouse
@@ -426,6 +432,10 @@ Five add-ons of our own are already switched on:
 This is how you paint a figure in the **Colorierer**: choose a colour and fill areas with one click. The “Height” tool puts a stripe all the way around the figure with one click. Hold the right mouse button to turn the figure and keep painting on every side, then add the face with the brush.
 
 <p align="center"><img src="docs/bilder/biene_malen.webp" alt="The grey HoneyCAD bee is painted in the Colorierer: stripes all the way around, turned to every side" width="800"></p>
+
+**Split object** takes a figure apart into pieces that you print one by one and plug back together: click the head or an arm, press “Split”, done. “Split automatically” takes all sensible places at once. If there is not enough room for a connector somewhere, HoneyCAD suggests a suitable size. “Orient parts” then turns everything for printing: the joints face the plate, and no support ever touches the face.
+
+<p align="center"><img src="docs/bilder/biene_trennen.webp" alt="The HoneyCAD bee is split into head, body, arms and wings, oriented for printing and placed on the plate" width="800"></p>
 
 **Write your own add-ons** in Python: one folder with two files is enough. You can switch them on and off and reload them in the Add-On
 Manager without a restart, and if one has an error, HoneyCAD keeps running. Add-ons that use only the documented interface may have any

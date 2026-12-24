@@ -1692,7 +1692,7 @@ def mesh_from_array(A, color, name, cols=None):
     return o
 
 
-BAKE_KEEP = ('offs', 'ams', 'ams_hex')   # bleiben beim festen Einrechnen: Toleranz, fester AMS-Steckplatz (3MF) - keine Form
+BAKE_KEEP = ('offs', 'ams', 'ams_hex', 'no_support')   # bleiben beim festen Einrechnen: Toleranz, fester AMS-Steckplatz, Stützensperre (3MF) - keine Form
 
 
 def bake_mesh(o, U, color=None, cols=None):

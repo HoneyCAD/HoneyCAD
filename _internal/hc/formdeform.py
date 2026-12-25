@@ -425,7 +425,7 @@ def _straight(o):
     """Die gerade, unverformte Form als eigenes Objekt (Masse der geraden Form, Rundung bleibt)."""
     from . import scene as sc
     # (bend_r gehoert nur zur Biegung: in der geraden Form wuerde er die Rundung bei jeder Aenderung neu rechnen lassen)
-    p = {k: v for k, v in o.params.items() if k not in KEYS and k not in BEND_KEYS and k not in ('twist_end', 'surf', 'bend_r', 'offs')}
+    p = {k: v for k, v in o.params.items() if k not in KEYS and k not in BEND_KEYS and k not in ('twist_end', 'surf', 'bend_r', 'offs', 'tolg')}
     size = o.size
     if _bent(o):
         # Masse wie das Profil von tubebend (z. B. Roehre mit 6 Seiten: regelmaessiges Sechseck, nicht auf die Box gestreckt)
@@ -440,7 +440,7 @@ def base_polys(o, strict=False):
     """Einheits-Polygone [(verts, None)] des verformten/gebogenen Objekts (gecacht) oder None (nicht moeglich).
     strict: auch None, wenn eine verlangte Kantenabrundung nicht berechnet werden konnte (sonst: unverrundet verformt)."""
     from . import geom, roundfeat, tubebend
-    key = (o.kind, tuple(sorted((k, v) for k, v in o.params.items() if k not in ('surf', 'offs'))), tuple(round(float(s), 9) for s in o.size))
+    key = (o.kind, tuple(sorted((k, v) for k, v in o.params.items() if k not in ('surf', 'offs', 'tolg'))), tuple(round(float(s), 9) for s in o.size))
     c = _CACHE.get(key)
     if c is not None:
         return None if (strict and not c[1]) else c[0]

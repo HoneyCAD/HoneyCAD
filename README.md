@@ -10,7 +10,7 @@ Simple 3D CAD for 3D printing – offline and free.</p>
 ## Deutsch
 
 HoneyCAD ist ein 3D-Programm für Windows, mit dem du Teile für den 3D-Drucker baust: Formen auf die Arbeitsplatte ziehen,
-Löcher setzen, gruppieren, exportieren. Es läuft komplett auf deinem Rechner, ohne Konto und ohne Internet.
+Löcher setzen, gruppieren, exportieren. Es läuft komplett auf deinem Rechner, ohne Konto, und funktioniert auch ohne Internet.
 
 **Auf Wunsch baut eine KI mit.** HoneyCAD hat eine eingebaute MCP-Schnittstelle, über die KI-Programme wie Claude oder Cursor direkt
 in deinem offenen Projekt arbeiten können: Du beschreibst, was du brauchst, die KI setzt Formen ein, nutzt die Generatoren, misst
@@ -62,7 +62,8 @@ Farbplatte zum Ausprobieren:
 Gedruckte Teile brauchen etwas Spiel, sonst klemmen sie. In HoneyCAD musst du dafür nichts umrechnen:
 
 - **An jedem Objekt:** Wert in 0,01-mm-Schritten eintragen, dann mit **+** oder **−** größer oder kleiner machen. Das wirkt rundum
-  auf jede Fläche, auch bei Text, Figuren und Gruppen, und lässt sich genau wieder zurücknehmen.
+  auf jede Fläche, auch bei Text, Figuren und Gruppen. Einzelne Richtungen kannst du sperren, etwa damit die Höhe gleich bleibt, und
+  **Zurücksetzen** nimmt alles wieder genau zurück.
 - **Im SVG-Generator:** ein Haken genügt, und alle Teile bekommen ringsum dieselbe Fuge. Aussparungen für Magnete haben ihr eigenes Spiel.
 - **Bei Schrauben:** HoneyCAD merkt sich den Wert, der zu deinem Drucker passt.
 
@@ -215,7 +216,9 @@ es auf Deutsch und Englisch.
 2. Entpacken, zum Beispiel nach `D:\HoneyCAD`. Eine Installation ist nicht nötig.
 3. `HoneyCAD.exe` starten. Die EXE ist nicht signiert, deshalb kann Windows SmartScreen beim ersten Start warnen.
 4. Neue Versionen holst du direkt im Programm: im Startmenü auf **Update …** klicken. Projekte, Einstellungen, eigene Profile und Add-ons
-   bleiben erhalten. HoneyCAD fragt nur nach diesem Klick bei GitHub nach, nie von selbst.
+   bleiben erhalten. Beim Start sieht HoneyCAD bei GitHub nach, ob es eine neuere Version gibt, und die Biene sagt dir Bescheid. Dabei
+   schickt HoneyCAD keine Angaben über dich oder deine Projekte mit; GitHub sieht nur die Anfrage und deine IP-Adresse, wie bei jedem Seitenaufruf.
+   Geladen wird erst, wenn du es willst. Abschalten kannst du das auf der Karte der Biene und unter **Optionen**.
 5. Fehlt einmal eine Programmdatei, findet und ersetzt sie der Knopf **Dateien prüfen** im selben Fenster. Startet HoneyCAD deswegen gar
    nicht mehr, bietet es die Reparatur von selbst an.
 
@@ -276,7 +279,7 @@ gewerblich herstellen oder verkaufen will, sollte das vorher selbst prüfen.
 ## English
 
 HoneyCAD is a 3D program for Windows for building parts for your 3D printer: drag shapes onto the work plane, add holes, group,
-export. It runs entirely on your computer, with no account and no internet connection.
+export. It runs entirely on your computer, needs no account and also works offline.
 
 **An AI can build along with you if you like.** HoneyCAD has a built-in MCP interface that lets AI programs such as Claude or Cursor
 work directly in your open project: you describe what you need, and the AI adds shapes, uses the generators, takes measurements and
@@ -326,7 +329,8 @@ you like:
 Printed parts need a little play, otherwise they jam. In HoneyCAD you don't have to calculate anything for that:
 
 - **On every object:** enter a value in steps of 0.01 mm, then make the object larger or smaller with **+** or **−**. This works all
-  around on every face, including text, figures and groups, and can be undone exactly.
+  around on every face, including text, figures and groups. You can block single directions, for example to keep the height, and
+  **Reset** takes everything back exactly.
 - **In the SVG Generator:** tick one box and all parts get the same gap all around. Recesses for magnets have their own play.
 - **For screws:** HoneyCAD remembers the value that suits your printer.
 
@@ -476,7 +480,9 @@ comes in English and German.
 2. Unpack it, for example to `D:\HoneyCAD`. No installation needed.
 3. Start `HoneyCAD.exe`. The EXE is not signed, so Windows SmartScreen may show a warning the first time.
 4. Get new versions inside the program: click **Update …** in the start menu. Projects, settings, your own profiles and add-ons are
-   kept. HoneyCAD only contacts GitHub after this click, never by itself.
+   kept. At startup HoneyCAD checks GitHub for a newer version, and the bee lets you know. HoneyCAD sends nothing about you or your
+   projects; GitHub only sees the request and your IP address, as with any page you open. Nothing is downloaded until you say so. You can turn the
+   check off on the bee's card and under **Options**.
 5. If a program file ever goes missing, **Check files** in the same window finds and replaces it. If HoneyCAD no longer starts because of
    that, it offers the repair by itself.
 

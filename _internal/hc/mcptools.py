@@ -209,9 +209,12 @@ class McpTools:
         if (o.params or {}).get('painted'):                # Bemalung aus dem Add-on Colorierer (seit 0.152.0)
             d['painted'] = True
         if o.kind not in ('group', 'mesh'):
-            d['params'] = {k: (list(v) if isinstance(v, tuple) else v) for k, v in o.params.items() if not k.startswith('_')}
+            d['params'] = {k: (list(v) if isinstance(v, tuple) else v) for k, v in o.params.items() if not k.startswith('_') and k != 'tolg'}
+        if any(_of.total(o)):                           # ganze Toleranz: um so viel sind die Masse X, Y, Z groesser (kleiner) als ohne
+            d['tolerance_total'] = [round(q, 6) for q in _of.total(o)]
         if abs(_of.offs(o)) > 1e-12:                   # Toleranz (Knoepfe + / - in den Eigenschaften): Versatz je Seite in mm
-            d['tolerance_offset_per_side'] = round(_of.offs(o), 6)
+            v_ = _of.vec(o)                           # (je Achse verschieden: [x, y, z] entlang der eigenen Achsen)
+            d['tolerance_offset_per_side'] = round(v_[0], 6) if len(set(v_)) == 1 else [round(q, 6) for q in v_]
         if o.kind == 'text':
             d['fitted_to_surface'] = o.wrap is not None
             d['straight_text_size'] = self._r(sc.text_dims(o))
@@ -508,8 +511,7 @@ class McpTools:
                 o.params.update(new_par)
         if new_size:
             from . import offset as _of
-            d2 = 2.0 * _of.offs(o)                        # mit Toleranz: 'size' meint die wirkliche Groesse (wie die Felder B/T/H)
-            o.size = [max(0.1, v - d2) for v in new_size]
+            o.size = [max(0.1, v - 2.0 * d) for v, d in zip(new_size, _of.vec(o))]    # mit Toleranz: 'size' meint die wirkliche Groesse (wie B/T/H)
         if new_rot:
             o.rot = new_rot
         if new_pos:

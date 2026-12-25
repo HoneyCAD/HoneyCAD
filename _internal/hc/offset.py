@@ -23,6 +23,12 @@ Feature-Preserving Offset Meshing" (arXiv 2412.15564): Versatz je Element, Selbs
        (enge Rillen, duenne Waende, feine Spitzen - z. B. viele Stellen an Evoli), bleibt das Netz am Original stehen und
        genau diese Flaechen werden mit einer kleinen Kugel (Minkowski-Huelle je Dreieck) vereinigt (+) bzw. abgezogen (-):
        exakt, robust, nur oertlich. Ergebnis immer ohne Selbstueberschneidung (geprueft).
+
+Achsen ausnehmen (0.181.0, Nutzer: "Block: X, Y, Z ... Ist eines angekreuzt, wird bei X, Y oder Z keine toleranz angewendet"): offs ist
+dann ein Tupel (dx, dy, dz) entlang der eigenen Achsen des Objekts (gleiche Werte: weiter die eine Zahl - alte Projekte unveraendert).
+Statt der Kugel wandert eine flache Scheibe (eine Achse aus), eine Strecke (zwei aus) bzw. ein Ellipsoid (verschiedene Werte) ueber die
+Oberflaeche: mit gesperrtem Z wird also JEDER waagerechte Schnitt um d versetzt und jede Hoehe bleibt, wie sie ist - auch Schraegen und
+Rundungen. Verschiedene Vorzeichen: erst alles Groessere, dann alles Kleinere.
 """
 import hashlib
 import math
@@ -44,6 +50,7 @@ except Exception:   # noqa - ohne numba: nur gerade Koerper und kleine Netze (ga
     HAVE_NUMBA = False
 
 DEFAULT_STEP = 0.15          # mm: Vorgabe im Feld bei jedem Programmstart (Nutzer 2026-12-23, vorher 0,12)
+STEP_MIN = 0.01              # mm: kleinster Wert im Feld (Nutzer 2026-12-25: "0.005mm wären unsinn"), darunter ein freundlicher Hinweis
 STEP_MAX = 10.0              # mm: groesster Wert im Feld
 MITER_LIMIT = 2.0            # Gehrung hoechstens 2 |d| lang (wie Clipper2), sonst gekappt
 KERNEL_FINE = 0.1            # mm je Seite: bis hier reicht die grobe Kugel (18 Ecken, +-7,4 % von d), darueber die feine (66 Ecken, +-1,8 %)
@@ -350,12 +357,21 @@ def _corner_angles(V, T):
     return out
 
 
-def miter(V, T, d, limit=MITER_LIMIT, tau=0.02, with_clamp=False):
+def miter(V, T, d, limit=MITER_LIMIT, tau=0.02, with_clamp=False, D=None):
     """Verschiebung je Punkt (Gehrung): kleinste Fehlerquadrate n_f . x = d ueber die anliegenden Flaechen (Gewicht =
     Eckwinkel); Richtungen mit kleinem Eigenwert (< tau * groesster, fast gleiche Normalen) zaehlen nicht, die Laenge ist auf
-    limit * |d| begrenzt (feine Spitzen). Ebene Flaechen wandern genau um d, scharfe Kanten bleiben scharf."""
+    limit * |d| begrenzt (feine Spitzen). Ebene Flaechen wandern genau um d, scharfe Kanten bleiben scharf.
+    D = (dx, dy, dz) >= 0 mit max = |d|: je Achse eigene Werte - gerechnet in den Koordinaten, in denen die Scheibe/das Ellipsoid eine
+    Kugel ist (Normale n -> D n / |D n|); Flaechen quer zu einer gesperrten Achse haben kein Gewicht, dort bleibt jeder Punkt liegen."""
     N, _ar = _face_normals(V, T)
     W = _corner_angles(V, T)
+    if D is not None:
+        nn = N
+        N = N * (np.asarray(D, dtype=np.float64) / abs(d))
+        g = np.linalg.norm(N, axis=1)
+        g = np.where(g > FLAT, g, 0.0)
+        N = N / np.where(g > 0.0, g, 1.0)[:, None]
+        W = W * (g * g)[:, None]
     nV = len(V)
     comp = ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))
     S = np.zeros((nV, 6))
@@ -379,6 +395,16 @@ def miter(V, T, d, limit=MITER_LIMIT, tau=0.02, with_clamp=False):
     L = np.linalg.norm(X, axis=1)
     cap = limit * abs(d)
     s = np.where(L > cap, cap / np.maximum(L, 1e-300), 1.0)
+    if D is not None:
+        # zurueck in mm; Problemstelle = eine anliegende Flaeche verfehlt ihren Abstand (First, Umriss quer zur Achse: dort muesste
+        # sich der Punkt teilen) - fast ebene Kuppen (Fehler unter 1/10 der Toleranz) nicht
+        lim = 0.1 * abs(d)
+        X = X * s[:, None] * (np.asarray(D, dtype=np.float64) / abs(d))
+        bad = L > cap * (1.0 + 1e-9)
+        for k in range(3):
+            r = np.abs(np.einsum('ij,ij->i', nn, X[T[:, k]]) - d * g)
+            bad[T[(r > lim) & (g > 0.0), k]] = True
+        return (X, bad) if with_clamp else X
     if with_clamp:
         return X * s[:, None], L > cap * (1.0 + 1e-9)
     return X * s[:, None]
@@ -444,6 +470,9 @@ def kernel_points(r, level=None, balanced=True):
     return P * (float(r) * (2.0 / (1.0 + h) if balanced else 1.0))
 
 
+FLAT = 1e-3                  # Flaechen fast quer zu einer gesperrten Achse (Versatz unter 1/1000 der Toleranz): bleiben liegen
+
+
 def _man(V, T):
     return mf.Manifold(mf.Mesh(vert_properties=np.ascontiguousarray(V, dtype=np.float32),
                                tri_verts=np.ascontiguousarray(T, dtype=np.uint32)))
@@ -494,7 +523,19 @@ def _is_prism(R):
     return bool(np.all(cap | side | flat))
 
 
-def _prism(M, d):
+def _off2(cs, d, du, dv):
+    """Umriss um d (Vorzeichen; |d| = groesster Wert) versetzen, entlang u und v aber nur um du bzw. dv: dafuer so gestreckt, dass beide
+    gleich sind. Gesperrte Achse: sehr weit gestreckt (Fehler unter 1e-6 mm)."""
+    m = max(du, dv)
+    if m <= 0.0:
+        return cs
+    fu, fv = (min(m / max(q, 1e-300), 1e5) for q in (du, dv))
+    c = cs.scale((fu, fv)) if (fu, fv) != (1.0, 1.0) else cs
+    c = c.offset(math.copysign(m, d), mf.JoinType.Miter, MITER_LIMIT, 0)
+    return c.scale((1.0 / fu, 1.0 / fv)) if (fu, fv) != (1.0, 1.0) else c
+
+
+def _prism(M, d, D=None):
     """Gerader Koerper (gleicher Querschnitt entlang z, x oder y): Umriss mit Gehrung versetzt, Hoehe +-d. -> Manifold/None"""
     from . import hollow
     for ax in (2, 0, 1):
@@ -505,10 +546,12 @@ def _prism(M, d):
         cs = R.slice(0.5 * (b[2] + b[5]))
         if cs.is_empty():
             continue
-        z0, z1 = b[2] - d, b[5] + d
+        du, dv, dz = (abs(d),) * 3 if D is None else (np.abs(np.array(hollow._PERM[ax], dtype=np.float64)) @ np.asarray(D, dtype=np.float64)).tolist()
+        dz = math.copysign(dz, d)
+        z0, z1 = b[2] - dz, b[5] + dz
         if z1 - z0 <= 1e-4:
             raise OffsetError('Der Körper ist zu dünn für diese Toleranz.')
-        c2 = cs.offset(d, mf.JoinType.Miter, MITER_LIMIT, 0)
+        c2 = cs.offset(d, mf.JoinType.Miter, MITER_LIMIT, 0) if D is None else _off2(cs, d, du, dv)
         if c2.is_empty() or c2.area() <= 1e-9:
             raise OffsetError('Bei dieser Toleranz bleibt vom Körper nichts übrig.')
         return back(mf.Manifold.extrude(c2, z1 - z0).translate((0.0, 0.0, z0)))
@@ -516,20 +559,64 @@ def _prism(M, d):
 
 
 # ------------------------------------------------------------------ Kern
-def offset_vt(V, T, d, info=None):
+def _slim(L, tol, v0):
+    """Splitter der Vereinigung entfernen (manifold.simplify) - mit Gegenprobe (0.181.0): an fast flachen Splittern zog es in seltenen
+    Faellen eine ganze Flaeche um ein Vielfaches von tol mit (gedrehter Quader: 5 % der Toleranz fehlten), ebenso das Wiedereinlesen der
+    Dreiecke beim Export. Genommen wird die erste Fassung, deren Inhalt auch eingelesen auf 1/200 des Versatzes stimmt, sonst die beste.
+    L = gleichwertige Koerper, v0 = Inhalt des Originals."""
+    v = L[0].volume()
+    best = None
+    for R in L:
+        for t in (tol, 0.1 * tol, 0.01 * tol, 0.0):
+            S = R.simplify(t) if t else R
+            if S.status() != mf.Error.NoError or S.is_empty():
+                continue
+            f = max(abs(S.volume() - v), abs(_man(*_weld_vt(*_arrays(S))).volume() - v))
+            if f <= 0.005 * abs(v - v0):
+                return S
+            if best is None or f < best[0]:
+                best = (f, S)
+    return best[1] if best is not None else L[0]
+
+
+def _weld_vt(V, T):
+    """Punkte wie beim Einlesen zusammenlegen (csg: 1e-5 mm), zusammengefallene Dreiecke weg"""
+    W, U = _weld(V[T])
+    return W, U[(U[:, 0] != U[:, 1]) & (U[:, 1] != U[:, 2]) & (U[:, 0] != U[:, 2])]
+
+
+def _kernel(d, D):
+    """Ecken des Koerpers, der ueber die Problemstellen wandert: Kugel, Scheibe (32 Ecken), Strecke oder Ellipsoid"""
+    if D is None:
+        return kernel_points(abs(d), balanced=False)
+    D = np.asarray(D, dtype=np.float64)
+    ax = np.nonzero(D > 0.0)[0]
+    if len(ax) == 3:
+        return kernel_points(1.0, level=2, balanced=False) * D
+    n = 2 if len(ax) == 1 else 32
+    w = np.arange(n) * (2.0 * math.pi / n)
+    K = np.zeros((n, 3))
+    K[:, ax[0]] = np.round(np.cos(w), 12) * D[ax[0]]
+    if len(ax) == 2:
+        K[:, ax[1]] = np.round(np.sin(w), 12) * D[ax[1]]
+    return K
+
+
+def offset_vt(V, T, d, info=None, E=None):
     """Versatz eines geschlossenen Netzes (V, T) um d mm. -> (V', T', gleiche_dreiecke) - gleiche_dreiecke=True heisst:
-    T' ist T (jedes Dreieck behaelt seine Nummer, Farben bleiben). Wirft OffsetError."""
+    T' ist T (jedes Dreieck behaelt seine Nummer, Farben bleiben). E = (dx, dy, dz): je Achse eigene Werte (D bei miter). Wirft OffsetError."""
     info = info if info is not None else {}
     t0 = time.time()
     _tick(0.05, 'Toleranz: Oberfläche wird versetzt ...')
-    X, clamped = miter(V, T, d, with_clamp=True)
+    X, clamped = miter(V, T, d, with_clamp=True, D=E)
     D = V + X
     N0, a0 = _face_normals(V, T)
     if not HAVE_NUMBA:
         M = _man(V, T)
         if len(T) > MINK_MAX_TRIS:
             raise OffsetError('Für diese Form fehlt numba (Prüfung auf Überschneidungen).')
-        K = mf.Manifold.hull_points(kernel_points(abs(d)))
+        K = mf.Manifold.hull_points(kernel_points(abs(d)) if E is None else
+                                    np.concatenate([_kernel(d, E) + q for q in np.vstack([np.eye(3), -np.eye(3)]) * (1e-4 * abs(d))]))
         R = M.minkowski_sum(K) if d > 0 else M.minkowski_difference(K)
         info.update(method='minkowski')
         Vr, Tr = _check_result(R, info)
@@ -538,7 +625,7 @@ def offset_vt(V, T, d, info=None):
     fl = _flipped(V, D, T, N0, a0)
     pairs, n = self_hits(D, T)
     # Punkte, deren Flaechen sich gegenseitig aufheben (Messerkanten, Wand an Wand): sie wuerden stehen bleiben -> Problemstelle
-    weak = np.linalg.norm(X, axis=1) < 0.5 * abs(d)
+    weak = np.linalg.norm(X, axis=1) < 0.5 * abs(d) if E is None else np.zeros(len(V), bool)       # (mit E steckt das schon in clamped)
     # gekappte Spitzen (Gehrung laenger als 2 |d|, z. B. Pyramiden-/Kegelspitze): sonst kippten alle anliegenden Flaechen
     # (Pyramide: Flaechen nur 0,050 statt 0,060 weiter) - wie Problemstellen oertlich exakt mit der Kugel
     weak_f = np.nonzero(np.any((weak | clamped)[T], axis=1) & (a0 > 0))[0]
@@ -596,43 +683,73 @@ def offset_vt(V, T, d, info=None):
                               % int(P.sum()))
         raise OffsetError('Die Toleranz ließ sich an dieser Form nicht sauber berechnen.')
     Pf = np.nonzero(np.any(pin[T], axis=1))[0]
+    if E is not None:                                      # Flaechen quer zur gesperrten Achse: die Scheibe liegt darin, nichts dazu
+        Pf = Pf[np.linalg.norm(N0[Pf] * (np.asarray(E) / abs(d)), axis=1) > FLAT]
     # je Dreieck die Huelle aus Dreieck + Kugel (Ecken genau auf der Kugel, fuer alle gleich ausgerichtet - so passen die Huellen
     # benachbarter Dreiecke aufeinander und die Vereinigung bleibt schlank) und dazu das Dreieck +- d entlang seiner Normale: die
     # Flaeche selbst wandert damit exakt um d (auch grosse, z. B. Pyramide), nur die Rundung an Kanten und Spitzen ist
     # angenaehert - deren Punkte schiebt _snap danach genau auf den Abstand d. (Eine je Flaeche gedrehte Kugel machte Evoli
     # 597 000 statt 356 000 Dreiecke und doppelt so langsam.)
-    K = kernel_points(abs(d), balanced=False)
+    K = _kernel(d, E)
     tri = V[T[Pf]]                                         # (k, 3, 3)
     nf = N0[Pf]
     nf = np.where(np.linalg.norm(nf, axis=1)[:, None] > 0.5, nf, 0.0) * abs(d)
+    if E is not None:                                      # Punkt der Scheibe/des Ellipsoids, der am weitesten in Richtung der Normale liegt
+        q = N0[Pf] * np.asarray(E)
+        nf = q * np.asarray(E) / np.maximum(np.linalg.norm(q, axis=1), 1e-300)[:, None]
     prism = np.concatenate([tri + nf[:, None, :], tri - nf[:, None, :]], axis=1)       # (k, 6, 3)
     # nur grosse Dreiecke (Kante > 10 |d|) bekommen die exakten Flaechenpunkte: bei kleinen (Evoli) erzeugten sie in der
     # Vereinigung viele Splitter (580 000 statt 352 000 Dreiecke, 22 statt 12 s) - dort setzt _snap die Punkte ohnehin genau
     big = np.max(np.linalg.norm(tri - np.roll(tri, 1, axis=1), axis=2), axis=1) > 10.0 * abs(d)
     order = _morton(tri.mean(1))                           # raeumlich geordnet: Nachbarn werden zuerst vereinigt
-    groups = []
-    for s in range(0, len(order), GROUP):
-        _tick(0.45 + 0.4 * s / max(len(order), 1), 'Toleranz: Problemstellen werden ausgeglichen ...')
-        hs = [mf.Manifold.hull_points(np.concatenate([(tri[i][:, None, :] + K[None, :, :]).reshape(-1, 3), prism[i]])
-                                      if big[i] else (tri[i][:, None, :] + K[None, :, :]).reshape(-1, 3))
-              for i in order[s:s + GROUP]]
-        gm = mf.Manifold.batch_boolean(hs, mf.OpType.Add)
-        gm.num_tri()                                       # gleich auswerten (sonst rechnet manifold alles auf einmal - langsamer)
-        groups.append(gm)
-    _tick(0.86, 'Toleranz: wird zusammengefügt ...')
-    while len(groups) > 1:
-        groups = [mf.Manifold.batch_boolean(groups[s:s + 8], mf.OpType.Add) for s in range(0, len(groups), 8)]
-        for gm in groups:
-            gm.num_tri()
-    S2 = groups[0]
+
+    def hulls(shake):
+        rng = np.random.default_rng(1)
+
+        def one(i):
+            P = (tri[i][:, None, :] + K[None, :, :]).reshape(-1, 3)
+            if big[i]:
+                P = np.concatenate([P, prism[i]])
+            return mf.Manifold.hull_points(P + rng.uniform(-shake, shake, P.shape) if shake else P)
+        groups = []
+        for s in range(0, len(order), GROUP):
+            _tick(0.45 + 0.4 * s / max(len(order), 1), 'Toleranz: Problemstellen werden ausgeglichen ...')
+            gm = mf.Manifold.batch_boolean([one(i) for i in order[s:s + GROUP]], mf.OpType.Add)
+            gm.num_tri()                                   # gleich auswerten (sonst rechnet manifold alles auf einmal - langsamer)
+            groups.append(gm)
+        _tick(0.86, 'Toleranz: wird zusammengefügt ...')
+        while len(groups) > 1:
+            groups = [mf.Manifold.batch_boolean(groups[s:s + 8], mf.OpType.Add) for s in range(0, len(groups), 8)]
+            for gm in groups:
+                gm.num_tri()
+        return groups[0] if groups else mf.Manifold()
     S1 = _man(Dp, T)
-    R = S1 + S2 if d > 0 else S1 - S2
+    done = []
+    for shake in ((0.0,) if E is None else (0.0, 1e-6, 2e-6, 1e-5, 1e-4)):
+        S2 = hulls(shake)
+        R = S1 + S2 if d > 0 else S1 - S2
+        if E is None:
+            break
+        # Scheibe und Strecke beruehren die alten Flaechen genau (anders als die Kugel); lag eine Flaeche nur um Haaresbreite schraeg zur
+        # Achse, ging das Zusammenrechnen in etwa 1 % der Faelle daneben (gedrehter Quader: 15 % zu wenig). Darum zweimal: genau und
+        # mit um 1e-6 mm verwackelten Punkten - es gilt das erste Ergebnis, das ein zweites bestaetigt.
+        ok_ = R.status() == mf.Error.NoError
+        same = [q for q in done if ok_ and abs(q[0] - R.volume()) <= 1e-4 * abs(d) * S1.surface_area()]     # (1/10000 des ganzen Versatzes)
+        if same:
+            R = same[0][1]
+            break
+        if ok_:
+            done.append((R.volume(), R))
+        info['shake'] = shake
+    else:
+        raise OffsetError('Die Toleranz ließ sich an dieser Form nicht sauber berechnen.')
     info.update(method='repariert', hulls=int(len(Pf)))
     if R.status() == mf.Error.NoError:
-        R = R.simplify(min(0.002, 0.03 * abs(d)))         # Splitter der Vereinigung weg (alles bleibt auf 0,002 mm genau)
+        R = _slim([R] + ([q for _v, q in done if q is not R] if E is not None else []), min(0.002, 0.03 * abs(d)), _man(V, T).volume())   # Splitter der Vereinigung weg (auf 0,002 mm genau)
     Vr, Tr = _check_result(R, info)
     _tick(0.92, 'Toleranz: Oberfläche wird geglättet ...')
-    Vr = _snap(Vr, Tr, V, T, d, Dp[~pin], info)
+    if E is None:                                          # (Scheibe: 32 Ecken genau auf dem Kreis - genau genug ohne Nachschieben)
+        Vr = _snap(Vr, Tr, V, T, d, Dp[~pin], info)
     info['t'] = time.time() - t0
     return Vr, Tr, False
 
@@ -833,9 +950,14 @@ def _fill_cracks(M, info=None):
     return R
 
 
+STRETCH = 20.0              # so verschieden duerfen drei Werte hoechstens sein, um in gestreckten Koordinaten zu rechnen
+
+
 def offset_manifold(M, d):
     """Geschlossener Koerper (manifold3d) um d mm versetzt -> Manifold (fuer den 3MF-Export der Teile einer Gruppe)."""
     V, T = _arrays(M)
+    if not len(T):
+        return M
     Ar, _rc, _info = offset_tris(V[T], d)
     R = csg.manifold_from_arrays(Ar, np.zeros(len(Ar), dtype=np.int64))
     if R is None:
@@ -877,9 +999,24 @@ def _check_result(R, info):
 def offset_tris(A, d, cols=None):
     """Dreiecksfeld A (n,3,3) in mm (geschlossen) um d mm versetzen. -> (A', Farben je Dreieck oder None, info).
     Farben: bleibt jedes Dreieck erhalten, wandert seine Farbe mit; sonst bekommt jedes neue Dreieck die Farbe des naechsten
-    alten (Mehrfarbige Gruppen)."""
+    alten (Mehrfarbige Gruppen). d = Zahl oder (dx, dy, dz) (siehe oben: Achsen ausnehmen)."""
     if mf is None:
         raise OffsetError('manifold3d fehlt')
+    d = clean(d) or 0.0
+    D = None
+    if isinstance(d, tuple):
+        up, dn = tuple(max(v, 0.0) for v in d), tuple(min(v, 0.0) for v in d)
+        if any(up) and any(dn):                            # erst groesser, dann kleiner
+            B, rc, info = offset_tris(A, up, cols)
+            B, rc, i2 = offset_tris(B, dn, rc)
+            i2['t_total'] += info['t_total']
+            return B, rc, i2
+        D = np.abs(np.asarray(d, dtype=np.float64))
+        if D.min() * STRETCH >= D.max():                   # alle drei Achsen, verschiedene Werte: gestreckt ist es wieder eine Kugel
+            f = D.max() / D
+            Ar, rc, info = offset_tris(np.asarray(A, dtype=np.float64).reshape(-1, 3, 3) * f, math.copysign(D.max(), sum(d)), cols)
+            return Ar / f, rc, dict(info, d=d)
+        d = math.copysign(D.max(), sum(d))
     info = dict(d=float(d), n_in=int(len(A)))
     t0 = time.time()
     A = np.asarray(A, dtype=np.float64).reshape(-1, 3, 3)
@@ -907,13 +1044,13 @@ def offset_tris(A, d, cols=None):
         M = Mf
         V, T = _arrays(M)
         same_order = False
-    R = _prism(M, d)
+    R = _prism(M, d, D)
     if R is not None:
         info.update(method='prisma')
         Vr, Tr = _check_result(R, info)
         same = False
     else:
-        Vr, Tr, same = offset_vt(V, T, d, info)
+        Vr, Tr, same = offset_vt(V, T, d, info, D)
     Ar = Vr[Tr]
     rc = None
     if cols is not None:
@@ -934,26 +1071,121 @@ def offset_tris(A, d, cols=None):
 
 
 # ------------------------------------------------------------------ am Objekt
-def offs(o):
+def clean(v):
+    """Gueltiger, hashbarer Wert des Merkmals offs: None (keine Toleranz), eine Zahl (alle Achsen gleich) oder (dx, dy, dz)"""
     try:
-        return float(o.params.get('offs') or 0.0)
+        q = tuple(float(x) for x in v) if isinstance(v, (tuple, list, np.ndarray)) else (float(v or 0.0),) * 3
     except (TypeError, ValueError):
-        return 0.0
+        return None
+    if len(q) != 3 or any(x != x or abs(x) > 1e3 for x in q):
+        return None
+    q = tuple(0.0 if abs(x) < 1e-9 else x for x in q)
+    if not any(q):
+        return None
+    return q[0] if max(q) - min(q) < 1e-9 else q
+
+
+def vec(o):
+    """Toleranz je Seite entlang der eigenen Achsen (dx, dy, dz) in mm"""
+    v = clean(o.params.get('offs'))
+    return v if isinstance(v, tuple) else (v or 0.0,) * 3
+
+
+def offs(o):
+    """Toleranz je Seite: die Zahl bzw. (je Achse verschieden) der Wert mit dem groessten Betrag - 0.0 heisst: keine Toleranz"""
+    return max(vec(o), key=abs)
 
 
 def actual_size(o):
     """Groesse, wie die Felder B/T/H sie zeigen: mit Toleranz (size + 2 d)."""
-    d = offs(o)
-    return [float(v) + 2.0 * d for v in o.size]
+    return [float(v) + 2.0 * d for v, d in zip(o.size, vec(o))]
+
+
+def own_axes(o):
+    """Zu jeder Raumachse X, Y, Z die eigene Achse des Objekts: gedreht um 90 Grad genau die passende, schraeg gedreht die naechstliegende"""
+    import itertools
+    R = np.abs(np.asarray(o.rot_mat(), dtype=np.float64))        # Spalte j = eigene Achse j im Raum
+    return max(itertools.permutations(range(3)), key=lambda q: round(sum(R[i, q[i]] for i in range(3)), 9))
+
+
+def own_block(o, block):
+    """Gesperrte Achsen: im Raum gemeint (X, Y, Z wie auf der Arbeitsflaeche), gerechnet wird in den eigenen Achsen des Objekts -> je
+    eigene Achse True/False."""
+    out = [False] * 3
+    for i, j in enumerate(own_axes(o)):
+        out[j] = bool(block[i])
+    return tuple(out)
+
+
+# Quader, Zylinder und Kugel tragen die Toleranz in ihren Massen. Damit "Zuruecksetzen" sie wieder herausrechnen kann (0.181.0), merken sie
+# sich ihren Anteil: params['tolg'] = (dx, dy, dz) je Seite, mit Kantenabrundung dazu (Radius vorher, jetzt, Schritte).
+IN_SIZE = ('box', 'cylinder', 'sphere')
+
+
+def clean_g(v):
+    """Gueltiger, hashbarer Wert von tolg oder None"""
+    try:
+        q = tuple(float(x) for x in v)
+    except (TypeError, ValueError):
+        return None
+    if len(q) not in (3, 6) or any(x != x or abs(x) > 1e3 for x in q):
+        return None
+    q = tuple(0.0 if abs(x) < 1e-9 else x for x in q[:3]) + q[3:]
+    if len(q) == 6:
+        q = q[:5] + (int(q[5]),)
+        if abs(q[3] - q[4]) < 1e-9:
+            q = q[:3]
+    return q if len(q) == 6 or any(q) else None
+
+
+def in_size(o):
+    """Anteil der Toleranz, der in den Massen steckt (je Seite, eigene Achsen), und der Eintrag zur Kantenabrundung oder None"""
+    q = clean_g(o.params.get('tolg')) if o.kind in IN_SIZE and o.params.get('tolg') else None
+    return (q[:3], q[3:] or None) if q else ((0.0, 0.0, 0.0), None)
+
+
+def _round_ok(o, rec):
+    """Gehoert der gemerkte Radius noch zur Abrundung des Objekts (niemand hat sie inzwischen geaendert)?"""
+    ra = o.params.get('rnda')
+    if not ra:
+        return rec[1] < 0.05
+    return abs(float(ra[0]) - rec[1]) < 1e-6 and int(ra[1]) == rec[2]
+
+
+def total(o):
+    """Ganze Toleranz des Objekts: Aenderung der Masse in mm entlang X, Y, Z (Raum)"""
+    t = [2.0 * (a + b) for a, b in zip(vec(o), in_size(o)[0])]
+    return [0.0 if abs(t[j]) < 1e-9 else t[j] for j in own_axes(o)]
+
+
+def reset(o):
+    """Toleranz ganz entfernen: das Objekt ist wieder so gross wie ohne (Knopf "Zuruecksetzen"). Die Unterseite bleibt liegen. -> False,
+    wenn es keine hat"""
+    if not any(total(o)):
+        return False
+    g, rec = in_size(o)
+    dz = g[2] + vec(o)[2]
+    o.size = [max(0.1, round(float(v) - 2.0 * d, 9)) for v, d in zip(o.size, g)]
+    if rec is not None and _round_ok(o, rec):
+        o.params['rnda'] = (rec[0], rec[2])
+    o.params.pop('tolg', None)
+    o.params.pop('offs', None)
+    if not _tilted(o):
+        o.pos[2] -= dz
+    o.touch()
+    return True
 
 
 def _tilted(o):
     return abs(o.rot[0]) > 1e-9 or abs(o.rot[1]) > 1e-9
 
 
-def exact_size_kind(o):
-    """Ist "Masse um die Toleranz aendern" schon der exakte Versatz? (Quader, runder Zylinder, Kugel ohne Merkmale)"""
+def exact_size_kind(o, block=None):
+    """Ist "Masse um die Toleranz aendern" schon der exakte Versatz? (Quader, runder Zylinder, Kugel ohne Merkmale) block = gesperrte
+    eigene Achsen: dann nur der scharfkantige Quader und der Zylinder, dessen Kreis rund bleibt."""
     p = o.params
+    if block is not None and any(block) and (p.get('rnda') or not (o.kind == 'box' or (o.kind == 'cylinder' and block[0] == block[1]))):
+        return False
     if (o.wrap is not None or o.sel_base is not None or o.fillet_src is not None or o.merge_members
             or any(p.get(k) for k in FEATURE_KEYS)):
         return False
@@ -968,14 +1200,62 @@ def exact_size_kind(o):
 
 from collections import OrderedDict
 _CACHE = OrderedDict()      # (id(Netz), Groesse, d) -> (Netz, Ergebnis, Meldung); mehrere Objekte mit demselben Netz stoeren sich nicht
-CACHE_MAX = 48
+CACHE_MAX = 48              # so viele bleiben immer ...
+CACHE_BYTES = 200 * 1024 * 1024      # ... mehr nur, solange sie zusammen nicht groesser sind
 HEAVY = 3000                # ab so vielen Dreiecken rechnet das Programm die Toleranz mit Fortschritt (ui._tol_prepare)
 _DISK = dict(on=True)
 _RUN = [0]                  # laeuft gerade eine Toleranz-Rechnung? (die Fortschrittsanzeige zeichnet zwischendurch neu)
 
 
 def _ckey(base, o):
-    return (id(base), tuple(round(abs(float(v)), 6) for v in o.size), round(offs(o), 9))
+    return (id(base), tuple(round(abs(float(v)), 6) for v in o.size), tuple(round(v, 9) for v in vec(o)))
+
+
+def _mem(o, base):
+    """Zuletzt gerechnetes Netz dieses Objekts (Netz, Ergebnis, Meldung), wenn es noch gilt. Seit 0.181.0 merkt es sich jedes Objekt selbst:
+    der gemeinsame Zwischenspeicher fasste 48 Netze - ab 49 Objekten mit Toleranz rechnete jedes Bild alle neu (Nutzer: "verlangsamt
+    objekte massiv ... bei größeren projekten")."""
+    q = getattr(o, '_tolm', None)
+    return q if q is not None and q[0] is base and q[3] == _ckey(base, o) else None
+
+
+def _put(o, key, base, m, msg):
+    from . import npmesh
+    o._tolm = (base, m, msg, key)
+    n = 0 if m is None else len(m)
+    _CACHE[key] = (base, m, msg, n * (100 if n > npmesh.NP_LIMIT else 700))         # grob geschaetzte Bytes
+    _CACHE.move_to_end(key)
+    tot = sum(c[3] for c in _CACHE.values())
+    while len(_CACHE) > CACHE_MAX and (tot > CACHE_BYTES or len(_CACHE) > 4000):
+        tot -= _CACHE.popitem(last=False)[1][3]
+
+
+def _preview(o, base):
+    """Waehrend des Ziehens an Griffen: nichts neu rechnen - das zuletzt gerechnete Netz (sonst die Form ohne Toleranz) so gestreckt, dass
+    die Aussenmasse stimmen. Der Rand ist dabei um hoechstens ein paar Hundertstel falsch; genau gerechnet wird beim Loslassen
+    (drop_previews, ui._tol_prepare)."""
+    from . import npmesh
+    d2 = 2.0 * np.asarray(vec(o))
+    s = np.asarray([abs(float(v)) for v in o.size], dtype=np.float64)
+    q = getattr(o, '_tolm', None)
+    ok = q is not None and q[0] is base and q[1] is not None and q[3][2] == _ckey(base, o)[2]
+    o._cache['of_prev'] = True
+    if len(base) > PREVIEW_MAX:
+        return q[1] if ok else None                      # grosse Netze: das vorige unveraendert (es liegt schon in der Grafikkarte)
+    src, f = base, (s + d2) / s
+    if ok:
+        s0 = np.asarray(q[3][1])
+        src, f = q[1], (s + d2) / s * s0 / (s0 + d2)
+    U = npmesh.tri_array(src)
+    return npmesh.LazyBase((np.asarray(U, dtype=np.float64).reshape(-1, 3, 3) * f).astype(np.float32), npmesh.tri_colors(src))
+
+
+def drop_previews(objs):
+    """Nach dem Ziehen: Vorschau-Netze verwerfen, das naechste Bild nimmt die genauen"""
+    for o in objs:
+        if o._cache.get('of_prev'):
+            o._cache.clear()                             # (Rueckgaengig-Schritte teilen sich diesen Speicher)
+            o.touch()
 
 
 def cached(o):
@@ -983,7 +1263,7 @@ def cached(o):
     if abs(offs(o)) < 1e-12 or mf is None:
         return True
     m = o._base_unoffset()
-    c = _CACHE.get(_ckey(m, o))
+    c = _mem(o, m) or _CACHE.get(_ckey(m, o))
     return c is not None and c[0] is m
 
 
@@ -995,7 +1275,8 @@ def _disk_key(base, size, d):
     cols = npmesh.tri_colors(base)
     if cols is not None:
         h.update(repr(cols).encode('utf-8'))
-    h.update(repr((tuple(round(float(v), 6) for v in size), round(float(d), 9))).encode('ascii'))
+    h.update(repr((tuple(round(float(v), 6) for v in size),
+                   tuple(round(float(v), 9) for v in d) if isinstance(d, tuple) else round(float(d), 9))).encode('ascii'))
     return 'v_' + h.hexdigest()
 
 
@@ -1004,14 +1285,20 @@ def base_polys(o, base, strict=False):
     Gruppen-Zwischenspeicher, damit das Oeffnen nicht neu rechnet). Geht es nicht: None (Koerper ohne Toleranz) bzw. mit
     strict die Meldung als OffsetError."""
     from . import npmesh, roundfeat
-    d = offs(o)
-    if abs(d) < 1e-12 or mf is None or not base:
+    d = clean(o.params.get('offs'))
+    if d is None or mf is None or not base:
         return None
     size = np.asarray([abs(float(v)) for v in o.size], dtype=np.float64)
-    key = _ckey(base, o)
-    c = _CACHE.get(key)
-    if c is not None and c[0] is base:
-        _CACHE.move_to_end(key)
+    c = _mem(o, base)
+    if c is None:
+        key = _ckey(base, o)
+        c = _CACHE.get(key)
+        if c is not None and c[0] is base:
+            _CACHE.move_to_end(key)
+            o._tolm = c[:3] + (key,)
+        else:
+            c = None
+    if c is not None:
         if strict and c[2]:
             raise OffsetError(c[2])
         return c[1]
@@ -1019,9 +1306,9 @@ def base_polys(o, base, strict=False):
         # waehrend einer laufenden Rechnung zeichnet die Fortschrittsanzeige neu: dann nicht noch einmal ineinander rechnen
         # (Evoli nach Groessenaenderung: sonst 47 s statt 11 s und "Abbrechen" wirkungslos) - vorerst ohne Toleranz zeigen
         return None
+    if roundfeat.PREVIEW and not strict:
+        return _preview(o, base)
     U0 = npmesh.tri_array(base)
-    if roundfeat.PREVIEW and len(U0) > PREVIEW_MAX and not strict:
-        return None                                      # beim Ziehen an Griffen: grosse Netze erst beim Loslassen
     m, msg = None, ''
     cols = npmesh.tri_colors(base)
     dk = None
@@ -1062,9 +1349,7 @@ def base_polys(o, base, strict=False):
     except Exception as ex:   # noqa - lieber ohne Toleranz zeigen als abstuerzen
         msg = 'Die Toleranz konnte nicht berechnet werden (%s).' % repr(ex)[:120]
     LAST['error'] = msg
-    _CACHE[key] = (base, m, msg)
-    while len(_CACHE) > CACHE_MAX:
-        _CACHE.popitem(last=False)
+    _put(o, key, base, m, msg)
     if strict and msg:
         raise OffsetError(msg)
     return m
@@ -1077,43 +1362,56 @@ def pending(o, limit=None):
     m = o._base_unoffset()
     if not m or len(m) <= (HEAVY if limit is None else limit):
         return False
-    c = _CACHE.get(_ckey(m, o))
+    c = _mem(o, m) or _CACHE.get(_ckey(m, o))
     return not (c is not None and c[0] is m)
 
 
-def apply(o, delta):
+def apply(o, delta, block=(False, False, False)):
     """Toleranz-Knopf: jedes Mass von o um delta mm aendern (+ groesser, - kleiner), d. h. jede Flaeche um delta / 2.
-    Die Unterseite bleibt liegen (wie beim Feld H), ausser das Objekt ist um X/Y gekippt. -> dict(way, d_total, old, new)
-    Wirft OffsetError - dann ist o unveraendert."""
+    Die Unterseite bleibt liegen (wie beim Feld H), ausser das Objekt ist um X/Y gekippt. block = Raumachsen X, Y, Z ohne Toleranz.
+    -> dict(way, d_total, old, new, dd, block). Wirft OffsetError - dann ist o unveraendert."""
     d = 0.5 * float(delta)
+    if all(block):
+        raise OffsetError('X, Y und Z sind alle ausgenommen - so gibt es nichts zu ändern.')
+    own = own_block(o, block)
+    dv = [0.0 if b else d for b in own]
     if o.kind == 'image':
         raise OffsetError('Bild-Ebenen haben keine Toleranz.')
     old = actual_size(o)
-    new = [v + 2.0 * d for v in old]
-    if min(new) < 0.1:
+    new = [v + 2.0 * q for v, q in zip(old, dv)]
+    if min(v for v, b in zip(new, own) if not b) < 0.1:
         raise OffsetError('Das Objekt ist zu klein für diese Toleranz (kleinstes Maß %s mm).' % _de(min(old)))
     keep = (list(o.size), list(o.pos), dict(o.params))
     try:
-        if exact_size_kind(o):
+        if exact_size_kind(o, own) and not (any(own) and offs(o)):
             way = 'size'
-            o.size = [float(v) + 2.0 * d for v in o.size]
+            o.size = [float(v) + 2.0 * q for v, q in zip(o.size, dv)]
+            g, rec = in_size(o)
             ra = o.params.get('rnda')
-            if ra:                                         # Kantenabrundung waechst mit (bzw. schrumpft; unter 0,05 mm: scharf)
+            if rec is None or not _round_ok(o, rec):
+                rec = (float(ra[0]), float(ra[0]), int(ra[1])) if ra else None
+            if rec:                                        # Kantenabrundung waechst mit (bzw. schrumpft; unter 0,05 mm: scharf)
                 # Rundung: Radius + d; Fase (0 Schritte, 45 Grad): die Fasenflaeche wandert um d, ihr Schenkel um (2 - Wurzel 2) d
-                r = float(ra[0]) + (d if int(ra[1]) > 0 else (2.0 - math.sqrt(2.0)) * d)
+                r = rec[1] + (d if rec[2] > 0 else (2.0 - math.sqrt(2.0)) * d)
+                rec = (rec[0], r if abs(r - rec[0]) > 1e-9 else rec[0], rec[2])
                 if r < 0.05:
                     o.params.pop('rnda', None)
                 else:
-                    o.params['rnda'] = (r, int(ra[1]))
+                    o.params['rnda'] = (rec[1], rec[2])
+            g = clean_g(tuple(a + b for a, b in zip(g, dv)) + (rec or ()))
+            if g is None:
+                o.params.pop('tolg', None)
+            else:
+                o.params['tolg'] = g
         else:
             way = 'offs'
-            t = offs(o) + d
-            if abs(t) < 1e-9:
+            t = clean([v + q for v, q in zip(vec(o), dv)])
+            if t is None:
                 o.params.pop('offs', None)
             else:
                 o.params['offs'] = t
         if not _tilted(o):
-            o.pos[2] += d                                  # Unterseite bleibt liegen
+            o.pos[2] += dv[2]                              # Unterseite bleibt liegen
         o.touch()
         if way == 'offs' and offs(o):
             _strict(o)
@@ -1121,7 +1419,7 @@ def apply(o, delta):
         o.size, o.pos, o.params = keep
         o.touch()
         raise
-    return dict(way=way, d_total=offs(o), old=old, new=actual_size(o))
+    return dict(way=way, d_total=offs(o), old=old, new=actual_size(o), dd=float(delta), block=tuple(bool(b) for b in block))
 
 
 def _strict(o):
@@ -1136,11 +1434,14 @@ def note(res):
     """Statuszeile nach dem Knopf: 'Toleranz +0,12 mm: 20 x 20 x 20 -> 20,12 x 20,12 x 20,12 mm (Rand je Seite +0,06 mm)'"""
     from .i18n import T
     a, b = res['old'], res['new']
-    dd = b[0] - a[0]
+    dd = res['dd']
     txt = T('Toleranz %s mm: %s → %s mm (Rand je Seite %s mm)') % (
         ('+' if dd > 0 else '−') + _de(abs(dd)),
         ' × '.join(_de(round(v, 3)) for v in a), ' × '.join(_de(round(v, 3)) for v in b),
         ('+' if dd > 0 else '−') + _de(abs(dd) / 2.0))
+    aus = ', '.join('XYZ'[i] for i in range(3) if res['block'][i])
+    if aus:
+        txt += '  ' + T('ohne %s') % aus
     if res['way'] == 'offs':
         t = res['d_total']
         txt += '  ' + (T('insgesamt %s mm') % (('+' if t > 0 else '−') + _de(abs(2.0 * t))) if abs(t) > 1e-9

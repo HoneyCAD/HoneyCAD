@@ -336,10 +336,14 @@ class DockMixin:
             self.sel = []
             self._selection_changed()                      # Klick ins Leere: Auswahl weg, Andocken aus
             return True
-        if o not in self.sel:
+        neu = o not in self.sel
+        if neu:
             self.sel = [o]
             self._selection_changed()
-        return self._dock_start(e, False, o)
+        r = self._dock_start(e, False, o)
+        if self.drag:
+            self.drag['neu'] = neu                        # erst mit diesem Klick gewaehlt (hc.mauswache)
+        return r
 
     def _dock_start(self, e, magnet, lead):
         ms = self._dock_movers()

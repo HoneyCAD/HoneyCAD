@@ -38,7 +38,7 @@ PREVIEW_SHARP = False      # dazu (Verlauf-Regler, 0.112.5): gibt es noch kein E
 
 # ---------------------------------------------------------------- welches Modell?
 def _plain(params):
-    return {k: v for k, v in params.items() if k not in ('rnd', 'rnda', 'rndx', 'surf', 'offs')}
+    return {k: v for k, v in params.items() if k not in ('rnd', 'rnda', 'rndx', 'surf', 'offs', 'tolg')}
 
 
 def _same_key(a, b, tol=1e-4):
@@ -1029,7 +1029,7 @@ def base_polys(o):
     if mt is None:
         LAST['missing'] = len(o.params.get('rnd') or ()) or 1
         return None
-    pkey = (o.kind, tuple(sorted((k, v) for k, v in o.params.items() if k not in ('surf', 'offs'))), mt)   # (die Oberflaeche kommt spaeter drauf)
+    pkey = (o.kind, tuple(sorted((k, v) for k, v in o.params.items() if k not in ('surf', 'offs', 'tolg'))), mt)   # (die Oberflaeche kommt spaeter drauf)
     key = pkey + (tuple(round(s, 9) for s in o.size),)
     c = _CACHE.get(key)
     LAST['eff'] = _EFF.get(key, {}) if c is not None else {}

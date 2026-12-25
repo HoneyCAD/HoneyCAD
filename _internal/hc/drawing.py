@@ -1387,7 +1387,7 @@ def plan_steps(objs, refs=None):
                        % (o.name, o.kind, [_num(v) for v in mn], [_num(v) for v in mx]))
         par, extra, rnda = {}, [], None
         for k, v in o.params.items():
-            if k.startswith('_') or k == 'shell':
+            if k.startswith('_') or k in ('shell', 'tolg'):         # (tolg: Anteil der Toleranz in den Massen, nur fuer "Zuruecksetzen")
                 continue
             if k == 'rnda' and v:
                 rnda = v

@@ -103,9 +103,13 @@ def describe(prev, cur):
             from . import surface
             s = surface.get(pb)
             what = ('Oberfläche %s' % surface.PATTERNS[s['pattern']][0]) if s else 'Oberfläche entfernt'
-        elif pa.get('offs') != pb.get('offs'):
-            t_ = 2.0 * float(pb.get('offs') or 0.0)           # Toleranz (hc.offset): gesamte Aenderung jedes Masses
+        elif pa.get('offs') != pb.get('offs') or pa.get('tolg') != pb.get('tolg'):
+            from . import offset
+            v_ = offset.total(o)                              # Toleranz (hc.offset): gesamte Aenderung jedes Masses (X, Y, Z)
+            t_ = max(v_, key=abs)
             what = ('Toleranz %s mm' % (('+' if t_ > 0 else '−') + _fmt(abs(t_)))) if t_ else 'Toleranz entfernt'
+            if t_ and max(v_) - min(v_) > 1e-9:               # je Achse verschieden (Block X/Y/Z)
+                what = 'Toleranz %s mm' % ' / '.join(('+' if q > 0 else '−' if q < 0 else '') + _fmt(abs(q)) for q in v_)
         elif sc.round_state(p) != sc.round_state(o):
             rs = sc.round_state(o)
             what = ((('Kanten gefast (%s mm)' if int(rs[1]) <= 0 else 'Kanten abgerundet (%s mm)') % _fmt(rs[0])) if rs
@@ -613,7 +617,7 @@ class HistoryMixin:
             return
         e = self.hist[i]
         for o in e['objs']:
-            if o._cache.get('rf_prev'):                          # nur skalierte Rundung aus der Vorschau: exakt neu rechnen
+            if o._cache.get('rf_prev') or o._cache.get('of_prev'):                          # nur skalierte Rundung aus der Vorschau: exakt neu rechnen
                 o._cache.clear()
         self.objs = [o.clone() for o in e['objs']]
         self.sel = []

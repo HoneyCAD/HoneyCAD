@@ -2,6 +2,19 @@ HoneyCAD - Änderungen
 =====================
 (Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben. Englische Fassung: ChangeLog_EN.txt)
 
+0.181.0 - 2026-12-25
+- Toleranz: Neue Zeile „Block“ mit X, Y und Z. Angekreuzte Richtungen bekommen keine Toleranz; mit Z angekreuzt bleibt zum Beispiel die
+  Höhe genau gleich.
+- Toleranz: „Zurücksetzen“ nimmt die ganze Toleranz eines Objekts auf einmal weg, links daneben steht die Summe. Der kleinste Wert ist 0,01 mm.
+- Toleranz: Objekte mit Toleranz lassen sich auch in großen Projekten wieder flüssig ziehen und in der Größe ändern.
+- Neue Version: Beim Start sieht HoneyCAD auf GitHub nach, und die Biene sagt Bescheid, wenn es etwas Neues gibt. Abschalten geht auf der
+  Karte und unter Optionen.
+- Anklicken verschiebt nichts mehr ungewollt, auch nicht, wenn das Programm kurz hängt oder die Ansicht noch gleitet.
+- Ausrichten: Die Punkte für X und Y liegen direkt am Objekt. Unter der Maus bekommen sie einen gelben Rand; was schon ausgerichtet ist, ist
+  grau.
+- Maße direkt am Objekt: Tab springt ins nächste Feld, und das Feld ist jetzt immer im Bild.
+- Generatoren: Kacheln sind nach „Zurück“ nicht mehr gestaucht.
+
 0.180.0 - 2026-12-24
 - Andocken: Strg gedrückt halten = das Objekt bleibt genau so, wie es steht, und dreht sich nicht zur Fläche. Strg + Shift = es geht
   ungedreht in das andere Objekt hinein. Shift allein bleibt wie bisher.

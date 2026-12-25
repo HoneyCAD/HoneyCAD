@@ -671,11 +671,16 @@ class GPURenderer:
                 arr[1::2, :3] = r[1]
                 arr[0::2, 3:] = arr[1::2, 3:] = fastedges.edge_colors(r[2], r[3], ecol)
         else:
-            tmp = o.clone()
-            tmp.pos = [0.0, 0.0, 0.0]
-            tmp.rot = [0.0, 0.0, 0.0]
-            tmp.touch()
-            fe = tmp.feature_edges()
+            teil = getattr(o, 'kanten', None)               # vereinigte Teile (App._union_display): Kanten haengen nicht von der Auswahl ab
+            fe = teil.get('fe') if teil is not None else None
+            if fe is None:
+                tmp = o.clone()
+                tmp.pos = [0.0, 0.0, 0.0]
+                tmp.rot = [0.0, 0.0, 0.0]
+                tmp.touch()
+                fe = tmp.feature_edges()
+                if teil is not None:
+                    teil['fe'] = fe
             if fe:
                 try:
                     lum = [float(fastedges.luminance(_rgb(c or o.color))) for c in {c for _v, c in base}] or [float(fastedges.luminance(_rgb(o.color)))]

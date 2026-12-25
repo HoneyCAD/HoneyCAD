@@ -4873,3 +4873,46 @@ EN2.update({
     'Teil %d von %d wird gespeichert ...': 'Saving part %d of %d ...',
     '%d Teile einzeln gespeichert: %s in %s': '%d parts saved separately: %s in %s',
 })
+
+# ---------------------------------------------------------------- Fehlerrunde 0.181.0: Toleranz (Block, Zurücksetzen, kleinster Wert), Klick-Schutz,
+# Ausrichten, Maßfelder, Hinweis auf neue Versionen
+EN2.update({
+    'Nur angeklickt - die ungewollte Bewegung wurde zurückgenommen': 'Just a click - the unintended movement was undone',
+    'X, Y und Z sind alle ausgenommen - so gibt es nichts zu ändern.': 'X, Y and Z are all excluded - there is nothing to change.',
+    'ohne %s': 'without %s',
+    'Beim Start nach neuen Versionen sehen': 'Check for new versions at startup',
+    'Block:': 'Block:',
+    'Block: angekreuzte Achsen bekommen beim Druck auf + oder − keine Toleranz (z. B. Z ankreuzen: nur Breite und Tiefe ändern sich, die Höhe bleibt genau gleich)':
+        'Block: ticked axes get no tolerance when you press + or − (e.g. tick Z: only width and depth change, the height stays exactly the same)',
+    'Breite (X) in mm eingeben - Enter bestätigt, Tab wechselt zur Tiefe (Y)': 'Enter the width (X) in mm - Enter confirms, Tab goes to the depth (Y)',
+    'Tiefe (Y) in mm eingeben - Enter bestätigt, Tab wechselt zur Breite (X)': 'Enter the depth (Y) in mm - Enter confirms, Tab goes to the width (X)',
+    'Höhe (Z) in mm eingeben - Enter bestätigt': 'Enter the height (Z) in mm - Enter confirms',
+    'Diese Toleranz ist zu klein': 'This tolerance is too small',
+    'So feine Unterschiede kann kein 3D-Drucker drucken. Möglich ist alles ab %s mm.': 'No 3D printer can print differences this fine. Anything from %s mm works.',
+    'Möglich ist alles ab %s mm. Kleiner machen geht mit dem Knopf −.': 'Anything from %s mm works. To make the object smaller, use the − button.',
+    'Im Feld steht jetzt wieder %s mm, am Objekt hat sich nichts geändert.': 'The field is back to %s mm, the object has not changed.',
+    'Damit Teile gut ineinander passen, haben sich 0,15 mm bewährt.': '0.15 mm has proven itself for parts that should fit into each other.',
+    'Erst ein Objekt wählen': 'Select an object first',
+    'Gesamt: %s': 'Total: %s',
+    'Gesamt: %s mm': 'Total: %s mm',
+    'Gesamt: verschieden': 'Total: different',
+    'Gesperrte Objekte werden nicht geändert': 'Locked objects are not changed',
+    'Hier gibt es keine Toleranz zum Zurücksetzen': 'There is no tolerance to reset here',
+    'Hier liegen schon alle bündig: %s (%s)': 'Everything is already aligned here: %s (%s)',
+    'Klick richtet die anderen Objekte hier aus: %s (%s)': 'Click aligns the other objects here: %s (%s)',
+    'Selektives Glätten: Dieses Objekt hat eine Toleranz. Klicke erst auf „Zurücksetzen“ (unter der Toleranz), glätte die Kanten und drücke danach wieder +.':
+        'Selective smoothing: This object has a tolerance. Click “Reset” (below the tolerance) first, smooth the edges, then press + again.',
+    'Toleranz des gewählten Objekts ganz entfernen: es bekommt genau die Maße zurück, die es ohne Toleranz hatte':
+        'Remove the tolerance of the selected object completely: it gets back exactly the dimensions it had without tolerance',
+    'Toleranz von %d Objekten zurückgesetzt': 'Tolerance of %d objects reset',
+    'Toleranz zurückgesetzt: wieder %s mm': 'Tolerance reset: back to %s mm',
+    'X, Y und Z sind alle angekreuzt - so ändert die Toleranz nichts': 'X, Y and Z are all ticked - the tolerance changes nothing this way',
+    'Ansehen …': 'Take a look …',
+    'Beim Start sieht HoneyCAD nach, ob es eine neuere Version gibt': 'HoneyCAD checks at startup whether there is a newer version',
+    'HoneyCAD fragt nicht mehr von selbst nach neuen Versionen - „Update …“ geht weiterhin': 'HoneyCAD no longer checks for new versions by itself - “Update …” still works',
+    'Es gibt eine neue Version!': 'There is a new version!',
+    'HoneyCAD %s ist da, du benutzt gerade %s. Magst du sie dir ansehen? Deine Projekte und Einstellungen bleiben erhalten.':
+        'HoneyCAD %s is here, you are using %s. Would you like to take a look? Your projects and settings are kept.',
+    'Karte schließen - die Biene erinnert dich morgen wieder': 'Close this card - the bee will remind you again tomorrow',
+    'Zeigt, was neu ist - geladen wird erst nach einem weiteren Klick': 'Shows what is new - nothing is downloaded until you click again',
+})

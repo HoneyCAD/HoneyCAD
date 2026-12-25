@@ -66,7 +66,7 @@ def _leaves(o, col=None):
         if out:
             from . import offset
             if abs(offset.offs(o)) > 1e-12:
-                out = _offset_leaves(o, out, offset.offs(o))
+                out = _offset_leaves(o, out, offset.clean(o.params.get('offs')))
             return out
     return [(o, col or o.color, None)]
 
@@ -78,13 +78,25 @@ def _offset_leaves(g, leaves, d):
     der Gruppe stecken schon im versetzten Ganzen (dort um d kleiner bzw. groesser) und fallen als eigene Teile weg."""
     from . import offset
     O = hw.manifold_of(g)
+    if isinstance(d, tuple):                              # je Achse verschieden: entlang der eigenen Achsen der Gruppe
+        R = np.asarray(g.rot_mat(), dtype=np.float64)
+        up = tuple(max(v, 0.0) for v in d)
+        z = np.zeros((3, 1))
+
+        def grow(M):
+            return offset.offset_manifold(M.transform(np.hstack([R.T, z])), up).transform(np.hstack([R, z]))
+    else:
+        up = (max(d, 0.0),)
+
+        def grow(M):
+            return offset.offset_manifold(M, d)
     out = []
     for p, c, M in leaves:
         if p.hole:
             continue
         Mp = M if M is not None else hw.manifold_of(p)
-        if d > 0:
-            Mp = offset.offset_manifold(Mp, d)
+        if any(up):
+            Mp = grow(Mp)
         out.append((p, c, Mp ^ O))
     return out
 

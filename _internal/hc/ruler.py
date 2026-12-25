@@ -251,7 +251,7 @@ class RulerMixin:
         en.bind('<KP_Enter>', lambda ev: self._ruler_commit())
         en.bind('<Escape>', lambda ev: self._ruler_close_entry())
         en.bind('<FocusOut>', lambda ev: self._ruler_commit())
-        self.canvas.create_window(x, y, window=en, tags='rulerwin')
+        self.canvas.create_window(*self._feld_ort(en, (x, y)), window=en, tags='rulerwin')
         en.focus_set()
         en.select_range(0, 'end')
 

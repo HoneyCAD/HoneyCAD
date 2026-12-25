@@ -2,6 +2,18 @@ HoneyCAD - Changes
 ==================
 (Latest version first. Only new features and important changes, each described briefly. German version: ChangeLog_DE.txt)
 
+0.181.0 - 2026-12-25
+- Tolerance: new “Block” row with X, Y and Z. Ticked directions get no tolerance; with Z ticked, for example, the height stays exactly the
+  same.
+- Tolerance: “Reset” removes the whole tolerance of an object at once, with the total shown next to it. The smallest value is 0.01 mm.
+- Tolerance: objects with a tolerance can be dragged and resized smoothly again, even in large projects.
+- New version: HoneyCAD checks GitHub at startup, and the bee tells you if there is something new. You can turn this off on the card and
+  under Options.
+- Clicking an object no longer moves it by accident, even if the program pauses for a moment or the view is still gliding.
+- Align: the points for X and Y are right next to the object. They get a yellow border under the mouse; what is already aligned is grey.
+- Dimensions on the object: Tab jumps to the next field, and the field is now always visible.
+- Generators: tiles are no longer squashed after going back.
+
 0.180.0 - 2026-12-24
 - Snap to object: hold Ctrl and the object stays exactly as it is instead of turning towards the face. Ctrl + Shift moves it into the
   other object without turning. Shift alone works as before.

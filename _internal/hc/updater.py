@@ -7,7 +7,7 @@ Einstellungen, Modelle, eigene Profile und Add-ons. Fenster dazu: hc/updatemode.
 Alles passiert im HoneyCAD-Ordner (Temp-Ordner _update_tmp, beim Quellcode Sicherung in _backup). Aktiv wird das Update nach dem
 Neustart des Programms.
 
-GitHub wird nur gefragt, wenn der Nutzer auf "Update ..." klickt; uebertragen wird nichts ausser der Anfrage selbst (Kennung
+GitHub wird gefragt, wenn der Nutzer auf "Update ..." klickt, und einmal beim Programmstart (hc/updatehinweis.py, abschaltbar); uebertragen wird nichts ausser der Anfrage selbst (Kennung
 "HoneyCAD"). Gelesen wird die neueste veroeffentlichte Version (keine Entwuerfe, keine Vorabversionen); geladen wird nur das
 Programm-ZIP dieses Projekts, und nur mit passender SHA-256-Pruefsumme wird es entpackt.
 """

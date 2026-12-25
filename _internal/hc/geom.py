@@ -388,8 +388,8 @@ def get_mesh(kind, params):
         params = {k: params[k] for k in ('text', 'font', 'detail') if k in params}
     if kind == 'image':                                 # Bild-Ebene: ein Quader, das Bild zeichnet glrender (imgplane)
         params = {}
-    if 'offs' in params:                                # Toleranz kommt erst aufs fertige Netz (Obj.base_polys, hc.offset)
-        params = {k: v for k, v in params.items() if k != 'offs'}
+    if 'offs' in params or 'tolg' in params:            # Toleranz kommt erst aufs fertige Netz (Obj.base_polys, hc.offset)
+        params = {k: v for k, v in params.items() if k not in ('offs', 'tolg')}
     key = (kind, tuple(sorted(params.items())))
     m = _MESH_CACHE.get(key)
     if m is not None:

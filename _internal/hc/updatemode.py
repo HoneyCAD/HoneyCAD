@@ -5,7 +5,8 @@
 
 Fragt GitHub nach der neuesten veröffentlichten Version, zeigt was neu ist, lädt sie mit Fortschritt, prüft und entpackt sie. Erst
 nach einem weiteren Klick schließt sich HoneyCAD, tauscht die Programmdateien und startet neu. "Aus Datei …" nimmt wie bisher ein
-RAR/ZIP-Archiv. Ohne diesen Klick fragt HoneyCAD nie im Netz nach. Rechnung und Dateien: hc/updater.py.
+RAR/ZIP-Archiv. Von selbst fragt HoneyCAD höchstens beim Start, ob es eine neuere
+Version gibt (hc/updatehinweis.py, abschaltbar); geladen wird nur nach einem Klick. Rechnung und Dateien: hc/updater.py.
 
 "Dateien prüfen" (seit 0.175.0) vergleicht die Programmdateien mit GitHub und holt fehlende oder beschädigte neu (hc_reparatur.py). Gibt
 es schon eine neuere Version, wird nicht geflickt, sondern aktualisiert: Alt und Neu mischen sich nie (Nutzer)."""

@@ -66,9 +66,9 @@ def box_items(objs):
         bent = sc.is_bent_obj(o)
         fd = bool(formdeform.has(o.params)) or bent
         H = None
-        tol = float(o.params.get('offs') or 0.0)
+        from . import offset as _of
+        tol = _of.vec(o) if _of.offs(o) else None          # je Seite entlang der eigenen Achsen
         if tol and not fd:
-            from . import offset as _of
             if len(o._base_unoffset() or ()) <= _of.HEAVY:
                 fd = True                                 # kleines Netz mit Toleranz: wirklich nachmessen (spitze Ecken weichen
                                                           # beim Verkleinern weiter zurueck als der Rand - Text: sonst 0,28 mm daneben)
@@ -99,7 +99,7 @@ def live_box(items):
             continue
         L = H * (np.asarray(o.size, dtype=np.float64) * it['flip'])
         if it.get('offs') and not it['fd']:
-            L = L + np.sign(L) * it['offs']                 # Toleranz je Seite in mm (Nennform + Rand)
+            L = L + np.sign(L) * np.asarray(it['offs'])                 # Toleranz je Seite in mm (Nennform + Rand)
         W = L @ it['Rn'].T + np.asarray(o.pos, dtype=np.float64)
         mn = np.minimum(mn, W.min(0))
         mx = np.maximum(mx, W.max(0))
@@ -113,7 +113,7 @@ def _apply(items, S, anchor, keep=None):
         if keep is not None and it.get('offs'):
             # Toleranz (hc.offset): die Nennform liegt um den Rand innerhalb der wirklichen Huelle - um den entsprechend
             # versetzten Punkt skalieren, dann bleibt die wirkliche Seite stehen (sonst wanderte sie um Rand * (Faktor - 1))
-            m = np.abs(it['Rn']) @ np.full(3, float(it['offs']))
+            m = np.abs(it['Rn']) @ np.asarray(it['offs'], dtype=np.float64)
             a = [anchor[i] + (m[i] if keep[i] == 'lo' else -m[i] if keep[i] == 'hi' else 0.0) for i in range(3)]
         p, s = scale_state(it['pos'], it['size'], it['R'], a, S)
         o = it['o']
@@ -236,6 +236,9 @@ class SelBoxMixin:
     # ---------------------------------------------------------------- Huelle
     def _sel_box(self):
         """Huelle der Auswahl entlang der Weltachsen: (mn, mx) als Listen."""
+        d = getattr(self, 'drag', None)
+        if d and d.get('box') and d.get('fit') and any(o.params.get('offs') for o in self.sel):
+            return [list(q) for q in d['fit'][3]]          # beim Ziehen gerechnet (die gezeigte Toleranz ist dabei nur Vorschau)
         mn = [1e18] * 3
         mx = [-1e18] * 3
         for o in self.sel:
@@ -334,7 +337,8 @@ class SelBoxMixin:
                     x, y = px, py
                     break
         W, H = max(60, c.winfo_width()), max(40, c.winfo_height())
-        if -200 < x < W + 200 and -200 < y < H + 200:     # am Rand der Ansicht bleibt die Zahl sichtbar
+        ent = getattr(self, '_dim_entry', None)
+        if -200 < x < W + 200 and -200 < y < H + 200 or (ent and ent[1] == axis):     # am Rand der Ansicht bleibt die Zahl sichtbar
             x = min(W - w / 2.0 - 2, max(w / 2.0 + 2, x))
             y = min(H - h / 2.0 - 2, max(h / 2.0 + 2, y))
         c.coords(t, x, y)
@@ -422,6 +426,7 @@ class SelBoxMixin:
         a, b = (mn[0], ys, z0), (mx[0], ys, z0)
         mid = (cx, ys, z0)
         pa, pb, pm = cam.project(a), cam.project(b), cam.project(mid)
+        self._dim_seg[0] = cam.segment(a, b)              # (fuer das Eingabefeld, wenn die Zahl neben dem Bild liegt)
         if pm:
             u = self._sb_out_dir(mid, (0.0, float(sy), 0.0), a, b, cen)
             if 0 in arrows and pa and pb:
@@ -433,6 +438,7 @@ class SelBoxMixin:
         a, b = (xs, mn[1], z0), (xs, mx[1], z0)
         mid = (xs, cy, z0)
         pa, pb, pm = cam.project(a), cam.project(b), cam.project(mid)
+        self._dim_seg[1] = cam.segment(a, b)
         if pm:
             u = self._sb_out_dir(mid, (float(sx), 0.0, 0.0), a, b, cen)
             if 1 in arrows and pa and pb:
@@ -452,6 +458,7 @@ class SelBoxMixin:
                 cur = best
             self._dim_zedge = cur[1]
             p0, p1 = cur[2], cur[3]
+            self._dim_seg[2] = (p0[0], p0[1], p1[0], p1[1])
             u = (-1.0, 0.0)
             if 2 in arrows:
                 self._sb_arrow(p0, p1, u)
@@ -537,9 +544,9 @@ class SelBoxMixin:
         """Nach dem Loslassen (0.116.6): gebogene Formen mit Kantenabrundung bekommen erst jetzt ihre exakte Rundung - beim Ziehen war
         sie nur mitskaliert, und an schraegen Enden aendert das die Huelle um Hundertstel. Einmal exakt nachregeln, damit das gezogene
         Mass und die feste Seite genau so stehen wie beim Ziehen."""
-        from . import scene as sc
-        if not d.get('fit') or not any(sc.is_bent_obj(o) for o in self.sel):
-            return
+        from . import offset as _of, scene as sc
+        if not d.get('fit') or not any(sc.is_bent_obj(o) or (_of.offs(o) and len(o._base_unoffset() or ()) <= _of.HEAVY) for o in self.sel):
+            return                                         # (0.181.0: kleine Netze mit Toleranz - beim Ziehen nur Vorschau, jetzt genau)
         target, keep, uni, (emn, emx), ext_start = d['fit']
         target = dict(target)
         if not uni and len(self.sel) == 1 and self.sel[0].kind in sc.BENDABLE and quarter(self.sel[0].rot_mat()):

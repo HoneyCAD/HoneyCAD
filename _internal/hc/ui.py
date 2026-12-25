@@ -19,6 +19,7 @@ from . import scene as sc
 from .geom import (DEFAULT_PARAMS, IDENT, PARAM_SPECS, axis_matrix, euler_from_matrix, mat_T, mat_mul, mat_vec,
                    snap_val)
 from . import render
+from . import mauswache
 from . import aero
 from .historymode import HistoryMixin
 from .hollowmode import HollowMixin
@@ -38,6 +39,7 @@ from .drawingmode import DrawingMixin
 from .version import VERSION
 from .ruler import RulerMixin
 from .smoothcam import SmoothCamMixin
+from .mauswache import MausWacheMixin
 from .selbox import SelBoxMixin, is_size_handle
 from .alongmode import AlongMixin
 from .mirrormode import MirrorMixin
@@ -766,7 +768,7 @@ class CanvasIcon:
             pass
 
 
-class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, CutterMixin, ValveMixin, SignMixin, ChainMixin, MechMixin, VaseMixin, ViewCubeMixin, MascotMixin, ProjectMixin, DrawingMixin, DeformModeMixin, TextModeMixin, McpUiMixin, MirrorMixin, DockMixin, SmoothCamMixin, SelBoxMixin, AlongMixin, RulerMixin, BendMixin, tk.Tk):
+class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, CutterMixin, ValveMixin, SignMixin, ChainMixin, MechMixin, VaseMixin, ViewCubeMixin, MascotMixin, ProjectMixin, DrawingMixin, DeformModeMixin, TextModeMixin, McpUiMixin, MirrorMixin, DockMixin, SmoothCamMixin, MausWacheMixin, SelBoxMixin, AlongMixin, RulerMixin, BendMixin, tk.Tk):
     def __init__(self, splash=False, projects=False):
         super().__init__()
         sys.setrecursionlimit(20000)
@@ -848,6 +850,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         self.align = None
         self._ruler_init()
         self._sc_init()
+        self._mw_init()
         self._sb_init()
         self._mirror_init()
         self._dock_init()
@@ -880,6 +883,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         self.fil_steps_pref = 4
         self._dim_entry = None
         self._dim_pos = {}
+        self._dim_seg = {}                                # Kante zu jeder Masszahl im Bild (auch wenn die Zahl daneben liegt)
         self._presenter = None            # schnelle Bilduebergabe an Tk (present.py), wird beim ersten Bild angelegt
         self._presenter_ok = True
         self._photo = None
@@ -928,6 +932,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
                 self.start_menu_show()
             except Exception as ex:  # noqa - ohne Startmenue geht es auch
                 print('Startmenue:', ex, file=sys.stderr)
+            from . import updatehinweis
+            updatehinweis.start(self)             # im Hintergrund, der Start wartet nicht darauf
         if self._splash is not None:
             self._preload()
             # Hauptfenster unsichtbar (ganz durchsichtig) hinter dem Startbild fertig aufbauen: richtige Groesse (maximiert),
@@ -1391,6 +1397,9 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         self._opt_menu.add_separator()
         self._opt_menu.add_command(label='Über HoneyCAD …', command=self.cmd_about)
         self._opt_menu.add_command(label='Update …', command=self.cmd_update)     # 0.170.0: unter „Über HoneyCAD“ (vorher Leiste)
+        from . import updatehinweis               # 0.181.0: die Biene sagt Bescheid, wenn es eine neuere Version gibt (abschaltbar)
+        self.upd_var = tk.BooleanVar(value=bool(self.settings.get('update_check', True)))
+        self._opt_menu.add_checkbutton(label='Beim Start nach neuen Versionen sehen', variable=self.upd_var, command=lambda: updatehinweis.schalten(self))
         # rechts: Ansichten
         vb = self._vbar = tk.Frame(self, bg=BG)
         vb.pack(side='top', fill='x')
@@ -1740,9 +1749,12 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
                 self._ti_down = True
                 self.chip_edit()
                 return
-            if self._vc_press(e):               # Ansichtswuerfel unten links
-                return
-            return self._press(e)
+            self._feld_fertig()                # angefangene Zahl gehoert noch zur bisherigen Auswahl
+            self._mw_druck()                   # Kamera steht, Taste merken (hc.mauswache)
+            if not self._vc_press(e):          # Ansichtswuerfel unten links
+                self._press(e)
+            self._mw_fertig(e)
+            return
         self._ti_down = True
         self._ti_tip_on = None
         if ic.cmd:
@@ -1750,7 +1762,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         self._draw_toolicons()
 
     def _ti_motion(self, e):
-        if self._ti_down:
+        if self._ti_down or self._mw_spaet():      # (kommt erst nach dem wirklichen Loslassen an: zurueckgestellt, hc.mauswache)
             return
         if self._vc_motion(e):
             return
@@ -1760,9 +1772,21 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         if self._ti_down:
             self._ti_down = False
             return
+        if self._mw_los() and not self._vc_motion(e):
+            self._motion(e)                       # schnelles Ziehen waehrend eines Haengers: es endet, wo losgelassen wurde
         if self._vc_release(e):
             return
         return self._release(e)
+
+    def _nav_motion(self, e):
+        """Drehen/Schieben der Ansicht mit rechter oder mittlerer Taste (mit derselben Pruefung wie links)"""
+        if not self._mw_spaet():
+            self._motion(e)
+
+    def _nav_release(self, e):
+        if self._mw_los():
+            self._motion(e)
+        self._release(e)
 
     def _ti_dblclick(self, e):
         if self._toolicon_at(e.x, e.y) is not None:
@@ -1792,6 +1816,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
     # + / -: jedes Mass des gewaehlten Objekts um den Wert groesser/kleiner (Quader 20 -> 20,12 mm), jede Flaeche um die Haelfte;
     # Text und komplexe Formen: der Rand waechst bzw. schrumpft. Der getippte Wert gilt genau (nie gerundet), aber nur bis zum Beenden:
     # bei jedem Start steht wieder 0,15 mm da (Nutzer 2026-12-23).
+    # Darunter "Block: X Y Z" (0.181.0, Nutzer: "Ist eines angekreuzt, wird bei X, Y oder Z keine toleranz angewendet") - gilt wie der Wert
+    # nur bis zum Beenden; gemeint sind die Achsen der Arbeitsflaeche (hc.offset.own_block).
     _tol_wert = None                                   # getippter Wert dieser Sitzung
     TOL_TIP_PLUS = ('Objekt um die Toleranz vergrößern: jedes Maß wird um den Wert größer, die Oberfläche wandert rundum um die '
                     'Hälfte nach außen (Löcher im Objekt werden kleiner). Bei einem Loch-Objekt wird das Loch größer.')
@@ -1799,16 +1825,20 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
                      'Hälfte nach innen (Löcher im Objekt werden größer). Bei einem Loch-Objekt wird das Loch kleiner.')
     TOL_TIP_FIELD = ('Toleranz in mm (genau auf 0,01 mm, z. B. 0,12 oder 0,15): um so viel ändert ein Druck auf + oder − jedes '
                      'Maß. Pfeiltasten: ±0,01 mm')
+    TOL_TIP_BLOCK = ('Block: angekreuzte Achsen bekommen beim Druck auf + oder − keine Toleranz (z. B. Z ankreuzen: nur Breite und '
+                     'Tiefe ändern sich, die Höhe bleibt genau gleich)')
+    TOL_TIP_RESET = 'Toleranz des gewählten Objekts ganz entfernen: es bekommt genau die Maße zurück, die es ohne Toleranz hatte'
 
     def _tol_build(self, parent):
         # lila hinterlegt wie B/T/H/% in ihren Farben (Nutzer 2026-12-13: "Können wir bei Toleranz das ganze lila hinterlegen? Dann
         # steht es nicht so verloren da.") - Innenrand wie die Felder darueber, rechte Kante buendig mit dem Feld "%"
         tint = axis_tint(TOL_AXIS)
-        row = tk.Frame(parent, bg=tint, padx=3, pady=3)
-        row.pack(fill='x', padx=(0, 3), pady=(0, 6))
+        box = tk.Frame(parent, bg=tint)
+        box.pack(fill='x', padx=(0, 3), pady=(0, 6))
+        row = tk.Frame(box, bg=tint, padx=3, pady=3)
+        row.pack(fill='x')
         lb = self._label(row, 'Toleranz:', bg=tint, fg=self._axis_fg())
         lb.pack(side='left')
-        self._tol_tint = (row, lb)                                  # Design hell/dunkel: _retint faerbt mit um
         lb.bind('<Enter>', lambda e: self.hint(self.TOL_TIP_FIELD))
         lb.bind('<Leave>', lambda e: self.hint(''))
         self.b_tol_minus = Btn(row, '−', lambda: self.cmd_tolerance(-1), self.TOL_TIP_MINUS, self, padx=10, pady=1,
@@ -1829,6 +1859,69 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         e.bind('<Enter>', lambda ev: self.hint(self.TOL_TIP_FIELD))
         e.bind('<Leave>', lambda ev: self.hint(''))
         self.tol_entry = e
+        row2 = tk.Frame(box, bg=tint, padx=3)
+        row2.pack(fill='x', pady=(0, 3))
+        lb2 = self._label(row2, 'Block:', bg=tint, fg=self._axis_fg())
+        lb2.pack(side='left')
+        self.tol_block, self.tol_block_cb = [], []
+        for ax in (2, 1, 0):                                        # (rechtsbuendig wie das Feld und die Knoepfe darueber)
+            v = tk.BooleanVar(value=False)
+            cb = tk.Checkbutton(row2, text='XYZ'[ax], variable=v, bg=tint, fg=self._axis_fg(), selectcolor=PANEL2, activebackground=tint,
+                                activeforeground=FG, font=FONT, anchor='w', bd=0, highlightthickness=0, padx=2, pady=0)
+            cb.pack(side='right', padx=(10, 0))
+            self.tol_block.insert(0, v)
+            self.tol_block_cb.insert(0, cb)
+        for w_ in [lb2] + self.tol_block_cb:
+            w_.bind('<Enter>', lambda ev: self.hint(self.TOL_TIP_BLOCK))
+            w_.bind('<Leave>', lambda ev: self.hint(''))
+        row3 = tk.Frame(box, bg=tint, padx=3)
+        row3.pack(fill='x', pady=(0, 3))
+        self.b_tol_reset = Btn(row3, 'Zurücksetzen', self.cmd_tol_reset, self.TOL_TIP_RESET, self, padx=10, pady=1)
+        self.b_tol_reset.pack(side='right')
+        self.tol_total = self._label(row3, '', bg=tint, fg=self._axis_fg())       # ganze Toleranz des gewaehlten Objekts
+        self.tol_total.pack(side='left')
+        self._tol_tint = (row, lb, box, row2, lb2, row3, self.tol_total) + tuple(self.tol_block_cb)       # Design hell/dunkel: _retint faerbt mit um
+        self._tol_show()
+
+    def _tol_show(self):
+        """Zeile unter den Kreuzen: wie viel Toleranz das gewaehlte Objekt insgesamt hat; der Knopf ist blass, wenn es nichts zurueckzusetzen gibt"""
+        from . import offset as _of
+        t = [_of.total(o) for o in self.sel if o.kind != 'image']
+        has = [q for q in t if any(q)]
+
+        def z(v):
+            return ('+' if v > 0 else '−' if v < 0 else '') + _of._de(abs(v), 3 if abs(v * 100 - round(v * 100)) > 1e-4 else 2)
+        if not has:
+            txt = ''
+        elif len(t) > 1 and any(max(abs(a - b) for a, b in zip(q, t[0])) > 1e-6 for q in t):
+            txt = 'Gesamt: verschieden'
+        elif max(t[0]) - min(t[0]) < 1e-6:
+            txt = T('Gesamt: %s mm') % z(t[0][0])
+        else:
+            txt = T('Gesamt: %s') % ' / '.join(z(v) for v in t[0])
+        self.tol_total.configure(text=txt)
+        self.b_tol_reset.configure(fg=FG if has else blend(FG, axis_tint(TOL_AXIS), 0.6))
+
+    def cmd_tol_reset(self):
+        """Knopf "Zuruecksetzen" (0.181.0, Nutzer: "dann müsste man nicht kompliziert zurückrechnen"): Toleranz der Auswahl ganz entfernen"""
+        from . import offset as _of
+        if not self.sel:
+            self.nein('Erst ein Objekt wählen')
+            return
+        objs = [o for o in self.sel if not o.locked and any(_of.total(o))]
+        if not objs:
+            self.nein('Gesperrte Objekte werden nicht geändert' if any(o.locked and any(_of.total(o)) for o in self.sel) else
+                      'Hier gibt es keine Toleranz zum Zurücksetzen')
+            return
+        self.push_undo()
+        for o in objs:
+            _of.reset(o)
+        self._sync_panel()
+        self.request_redraw()
+        if len(objs) == 1:
+            self.hint(T('Toleranz zurückgesetzt: wieder %s mm') % ' × '.join(_of._de(round(v, 3)) for v in _of.actual_size(objs[0])))
+        else:
+            self.hint(T('Toleranz von %d Objekten zurückgesetzt') % len(objs))
 
     def _tol_step(self):
         from . import offset as _of
@@ -1844,7 +1937,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         return float(t)
 
     def _tol_commit(self, quiet=False):
-        """Wert aus dem Feld uebernehmen (genau wie getippt, nur auf 1e-6 mm), bis zum Beenden merken und schoen anzeigen. -> Wert"""
+        """Wert aus dem Feld uebernehmen (genau wie getippt, nur auf 1e-6 mm), bis zum Beenden merken und schoen anzeigen. -> Wert; None:
+        zu klein (die Biene erklaert es, der alte Wert steht wieder im Feld - angewendet wird dann nichts)"""
         from . import offset as _of
         old = self._tol_step()
         try:
@@ -1855,14 +1949,10 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             self.tol_var.set(self._tol_text(old))
             return old
         v = round(v, 6)
-        if not (v > 0.0):
-            if not quiet:
-                self.hint('Die Toleranz muss größer als 0 sein')
+        if not v >= _of.STEP_MIN - 1e-9:
             self.tol_var.set(self._tol_text(old))
-            return old
-        if v < 0.001:
-            v = 0.001
-            self.hint(T('Kleinste Toleranz: %s mm') % _of._de(0.001, 3))
+            self._tol_zu_klein(v, old)
+            return None
         if v > _of.STEP_MAX:
             v = _of.STEP_MAX
             self.hint(T('Größte Toleranz: %s mm') % _of._de(_of.STEP_MAX))
@@ -1870,13 +1960,26 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         self.tol_var.set(self._tol_text(v))
         return v
 
+    def _tol_zu_klein(self, v, old):
+        """Nutzer 2026-12-25: "zu kleine toleranzen blockieren mit einem freundlichen hinweis" - Karte mit der Biene direkt am Feld"""
+        from . import offset as _of, blase
+        mi = _of._de(_of.STEP_MIN)
+        self.hint(T('Kleinste Toleranz: %s mm') % mi)
+        e = self.tol_entry
+        blase.zeige(self, 'Diese Toleranz ist zu klein' if v > 0 else 'Die Toleranz muss größer als 0 sein',
+                    T('So feine Unterschiede kann kein 3D-Drucker drucken. Möglich ist alles ab %s mm.') % mi if v > 0 else
+                    T('Möglich ist alles ab %s mm. Kleiner machen geht mit dem Knopf −.') % mi,
+                    (T('Im Feld steht jetzt wieder %s mm, am Objekt hat sich nichts geändert.') % _of._de(old),
+                     'Damit Teile gut ineinander passen, haben sich 0,15 mm bewährt.'),
+                    e.winfo_rootx(), e.winfo_rooty() + e.winfo_height() // 2)
+
     def _tol_nudge(self, direction):
         from . import offset as _of
         try:
             v = self._tol_parse(self.tol_var.get())
         except ValueError:
             v = self._tol_step()
-        v = round(max(0.01, min(_of.STEP_MAX, v + 0.01 * direction)), 6)
+        v = round(max(_of.STEP_MIN, min(_of.STEP_MAX, v + 0.01 * direction)), 6)
         self.tol_var.set(self._tol_text(v))
         self._tol_commit()
         return 'break'
@@ -1885,7 +1988,10 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         """Knopf + (sign 1) oder - (sign -1): Toleranz auf alle gewaehlten Objekte (hc.offset.apply). Erst an Kopien gerechnet
         (grosse Netze mit Fortschritt und Abbrechen) - schlaegt etwas fehl, bleibt das Objekt unveraendert."""
         from . import offset as _of, busy
-        step = self._tol_commit(quiet=True) * (1 if sign > 0 else -1)
+        step = self._tol_commit(quiet=True)
+        if step is None:                                          # zu klein: Hinweis steht schon da, nichts anwenden
+            return
+        step *= 1 if sign > 0 else -1
         if not self.sel:
             self.nein('Erst ein Objekt wählen, dann + oder − drücken')
             return
@@ -1893,7 +1999,11 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         if not objs:
             self.nein('Gesperrte Objekte und Bild-Ebenen bekommen keine Toleranz')
             return
-        heavy = sum(len(o._base_unoffset() or ()) for o in objs if not _of.exact_size_kind(o)) > _of.HEAVY
+        block = tuple(bool(v.get()) for v in self.tol_block)
+        if all(block):
+            self.nein('X, Y und Z sind alle angekreuzt - so ändert die Toleranz nichts')
+            return
+        heavy = sum(len(o._base_unoffset() or ()) for o in objs if not _of.exact_size_kind(o, _of.own_block(o, block))) > _of.HEAVY
         ok, failed = [], []
         if heavy:
             self._busy_begin()
@@ -1905,7 +2015,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             for o in objs:
                 c = o.clone()                                  # erst an einer Kopie (teilt das Netz: das Ergebnis bleibt im Speicher)
                 try:
-                    _of.apply(c, step)
+                    _of.apply(c, step, block)
                     ok.append(o)
                 except _of.OffsetError as ex:
                     failed.append('%s: %s' % (o.name, T(str(ex))))
@@ -1921,7 +2031,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         if ok:
             self.push_undo()
             for o in ok:
-                r = _of.apply(o, step)
+                r = _of.apply(o, step, block)
                 res = res or r
         if failed:
             messagebox.showwarning(T('Toleranz'), '\n'.join(failed), parent=self)
@@ -2335,11 +2445,16 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
                 w_.configure(bg=axis_tint(TOL_AXIS))
             except tk.TclError:
                 pass
-        if len(tt) > 1:
+        for w_ in tt:
             try:
-                tt[1].configure(fg=self._axis_fg())
+                if isinstance(w_, tk.Checkbutton):
+                    w_.configure(fg=self._axis_fg(), activeforeground=FG, activebackground=axis_tint(TOL_AXIS), selectcolor=PANEL2)
+                elif isinstance(w_, tk.Label):
+                    w_.configure(fg=self._axis_fg())
             except tk.TclError:
                 pass
+        if tt:
+            self._tol_show()                                         # Schrift auf "Zuruecksetzen" (blass oder nicht) passend zum Design
         for sec_ in getattr(self, 'sec', {}).values():
             sec_.retint()
         chip_bg = '#f5a623' if THEME_NAME == 'dark' else '#f7c873'
@@ -2480,6 +2595,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         if tol_:
             from . import roundfeat
             roundfeat.PREVIEW = False
+            from . import offset
+            offset.drop_previews(self.objs)
             self._tol_prepare(list(self.sel), cancellable=False)
             self.request_redraw()
         if self.deform is not None:
@@ -3519,6 +3636,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             c._tile = dict(f=f, l=l, kind=kind, item=item, hot=False, aero=False)
             self._lib_tiles.append(c)
             c.bind('<Configure>', lambda e, cc=c: self._tile_layout(cc), add='+')
+            c.bind('<Map>', lambda e, cc=c: self._tile_layout(cc), add='+')          # wieder zu sehen: Karte passend zur Breite
             l.bind('<Configure>', lambda e, cc=c: self._tile_layout(cc), add='+')
             if aero.ACTIVE:
                 self._tile_aero(c, True)
@@ -3624,8 +3742,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         if t is None or not t.get('aero') or not aero.ACTIVE:
             return
         try:
-            W = c.winfo_width() if c.winfo_ismapped() else 0
-            if W < 30:
+            W = c.winfo_width()                         # auch verborgen (Seite gewechselt): die letzte echte Breite - sonst war die
+            if W < 30:                                  # Kachel nach „Zurück“ gestaucht, bis die Maus darüber fuhr (0.181.0)
                 W = max(self.TILE_W, int(float(c.cget('width'))))
             top = self.TILE_TOP
             # so hoch wie die flache Kachel (Rahmen 2 + Bild 66 + Beschriftung + 3): Beschriftung 3 px hoeher, Karte endet 3 px ueber
@@ -4699,11 +4817,11 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         c.bind('<ButtonRelease-1>', self._ti_release)
         c.bind('<Double-Button-1>', self._ti_dblclick)
         c.bind('<ButtonPress-3>', lambda e: self._start_nav(e, 'orbit'))
-        c.bind('<B3-Motion>', self._motion)
-        c.bind('<ButtonRelease-3>', self._release)
+        c.bind('<B3-Motion>', self._nav_motion)
+        c.bind('<ButtonRelease-3>', self._nav_release)
         c.bind('<ButtonPress-2>', lambda e: self._start_nav(e, 'pan'))
-        c.bind('<B2-Motion>', self._motion)
-        c.bind('<ButtonRelease-2>', self._release)
+        c.bind('<B2-Motion>', self._nav_motion)
+        c.bind('<ButtonRelease-2>', self._nav_release)
         c.bind('<Motion>', self._ti_hover_ev)
         c.bind('<Leave>', lambda e: self._ti_set_hover(None), add='+')
         c.bind('<Leave>', lambda e: self._vc_set_hot(None), add='+')
@@ -4851,6 +4969,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
 
     # ---- Maus
     def _start_nav(self, e, mode):
+        self._mw.update(echt=mauswache.taste_gemeldet(), spaet=0)      # (hc.mauswache)
         self.canvas.focus_set()
         if mode == 'orbit' and (e.state & 0x1):
             mode = 'pan'
@@ -4919,6 +5038,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             self.request_redraw()
         o = self._pick_obj(e.x, e.y)
         multi = bool(e.state & 0x5)  # Shift oder Strg
+        neu = o is not None and o not in self.sel        # mit diesem Klick erst gewaehlt
         if o:
             if multi:
                 if o in self.sel:
@@ -4930,7 +5050,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             elif o not in self.sel:
                 self.sel = [o]
             self._selection_changed()
-            self._move_start(o, e)
+            self._move_start(o, e, neu)
         else:
             if not multi:
                 self.sel = []
@@ -4948,6 +5068,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             self._surf_area_move(e, d)
             return
         if m in DRAG_MODES:
+            if not d.get('pushed') and self._mw_ruht(e, d):
+                return                          # noch ein Klick: nichts bewegt sich (hc.mauswache)
             from . import roundfeat
             roundfeat.PREVIEW = True        # gerundete Grundformen waehrend des Ziehens nur skalieren, beim Loslassen exakt rechnen
         if m == 'orbit':
@@ -4994,8 +5116,14 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             self._surf_area_done(d)
             return
         from . import roundfeat
-        if roundfeat.PREVIEW:
-            roundfeat.PREVIEW = False
+        vor_ = roundfeat.PREVIEW
+        roundfeat.PREVIEW = False
+        if d and d['mode'] in DRAG_MODES and self._mw_rueck(e, d):      # war doch nur ein Klick: Bewegung zurueckgenommen
+            self._end_interact_later()
+            return
+        if vor_:
+            from . import offset
+            offset.drop_previews(self.objs)         # Toleranz: Vorschau (nur gestreckt) durch das genaue Netz ersetzen
             for o in self.objs:
                 if (o.params.get('rnd') or o.params.get('rnda')) and o._cache.get('rf_prev'):
                     o.touch()                       # Vorschau (nur skaliert) durch die exakte Rundung ersetzen
@@ -5020,7 +5148,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         if d['mode'] == 'handle' and is_size_handle(d['name']):
             self._pin_handle = d['name']                 # Masspfeile dieses Griffs bleiben stehen, bis man woanders klickt
         if d['mode'] == 'handle' and d['name'] in ('rx', 'ry', 'rz'):
-            if not d['pushed'] and math.hypot(e.x - d['x'], e.y - d['y']) < 4:
+            if not d['pushed']:
                 self._ang_edit('rxryrz'.index(d['name']) // 2)
             else:
                 self._sync_panel()
@@ -5272,6 +5400,9 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         o, d = cam.ray(e.x, e.y)
         p = ray_plane_z(o, d, 0)
         self.coord_var.set('X %.1f   Y %.1f mm' % (p[0], p[1]) if p else '')
+        if self.align:
+            self._align_hover(e)
+            return
         cur = 'arrow'
         hov = None
         hsz = None                                  # Groessen-Griff unter der Maus: seine Masspfeile erscheinen (wie Tinkercad)
@@ -5300,7 +5431,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             self.request_redraw()
 
     # ---- Verschieben
-    def _move_start(self, prim, e):
+    def _move_start(self, prim, e, neu=False):
         if prim.locked:
             self.drag = None
             self.nein('Objekt ist gesperrt (Strg+L zum Entsperren)', selten=True)
@@ -5313,7 +5444,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             self.drag = None
             return
         self._begin_interact()
-        self.drag = dict(mode='move', p0=p0, z0=z0, x=e.x, y=e.y, prim=prim, pushed=False,
+        self.drag = dict(mode='move', p0=p0, z0=z0, x=e.x, y=e.y, prim=prim, pushed=False, neu=neu,
                          starts=[(s, list(s.pos)) for s in self.sel if not s.locked], aabb0=prim.aabb())
 
     def _move_drag(self, e):
@@ -5354,7 +5485,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         Formen die echte Huelle des verformten Netzes, sonst (0, 0, 0) und die Groesse."""
         from . import formdeform as _fd
         from . import offset as _of
-        t_ = 2.0 * _of.offs(o)                        # Toleranz: die wirkliche Huelle ist rundum um den Rand groesser
+        t_ = _of.offs(o)                              # Toleranz: die wirkliche Huelle ist rundum um den Rand groesser
         if t_:
             ex = _fd.extent_mm(o)                     # wirkliches Netz (mit Toleranz) messen: spitze Ecken weichen anders als der Rand
             if ex is not None:
@@ -5367,7 +5498,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
                 lo, hi = ex
                 return (tuple(float((lo[i] + hi[i]) / 2.0) * o.flip[i] for i in range(3)),        # (misst das echte Netz,
                         tuple(max(1e-6, float(hi[i] - lo[i])) for i in range(3)))               # Toleranz schon darin)
-        return (0.0, 0.0, 0.0), tuple(max(1e-6, float(v) + t_) for v in o.size)
+        return (0.0, 0.0, 0.0), tuple(max(1e-6, v) for v in _of.actual_size(o))
 
     def _handle_start(self, name, e):
         if is_size_handle(name):
@@ -5885,14 +6016,27 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
                             fld = None
                     except Exception:  # noqa
                         fld = None
-                for o in comp:
-                    A, cols = sc.world_tri_array(o)
-                    if isinstance(cols, str):
-                        cols = [cols] * len(A)
-                    if o.id in sel and fld is None:
-                        cols = [tint(c) for c in cols]
-                    solids.append((A, np.asarray([colidx.setdefault(c, len(colidx)) for c in cols], dtype=np.int64)))
-                res = csg.array_evaluate(solids, [])
+                # Der vereinigte Koerper haengt nur von den Teilen ab, nicht von der Auswahl: einmal rechnen, beim Anklicken nur neu aufhellen
+                # (0.181.0 - vorher stand das Fenster nach jedem Anklicken kurz)
+                geo = self.__dict__.setdefault('_ugeo', {})
+                gkey = tuple((o.id, o.version) for o in comp)
+                g_ = geo.get(gkey) if fld is not None or not selA else None
+                if g_ is not None:
+                    colidx, res = g_['col'], g_['res']
+                else:
+                    for o in comp:
+                        A, cols = sc.world_tri_array(o)
+                        if isinstance(cols, str):
+                            cols = [cols] * len(A)
+                        if o.id in sel and fld is None:
+                            cols = [tint(c) for c in cols]
+                        solids.append((A, np.asarray([colidx.setdefault(c, len(colidx)) for c in cols], dtype=np.int64)))
+                    res = csg.array_evaluate(solids, [])
+                    g_ = dict(col=colidx, res=res, kanten={})
+                    if res is not None and (fld is not None or not selA):
+                        if len(geo) > 12:
+                            geo.clear()
+                        geo[gkey] = g_
                 if res is not None and len(res[0]):
                     Au, ci = res
                     colors = [None] * len(colidx)
@@ -5913,6 +6057,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
                     u = sc.Obj('mesh', c0, s0, (0, 0, 0), '#888888', False, None, 'union')
                     u.base = sc.base_from_arrays(Au, np.clip(ci, 0, len(colors) - 1), colors, c0, s0)
                     u.id = -1
+                    u.kanten = g_['kanten']                  # dieselben Kantenlinien bei jeder Auswahl (glrender._edge_geo)
                     if len(cache) > 12:
                         cache.clear()
                     cache[key] = u
@@ -6094,6 +6239,12 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         return t
 
     def _draw_selection(self):
+        self._dim_da = False
+        self._draw_selection_()
+        if self._dim_da:
+            self._place_dim_window(True)                 # offenes Zahlenfeld, dessen Zahl gar keinen Platz im Bild bekam
+
+    def _draw_selection_(self):
         self._draw_ruler()
         self._draw_deform()
         sel = self.sel
@@ -6117,6 +6268,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         if not sel or self.place:
             return
         self._dim_pos = {}
+        self._dim_seg = {}
+        self._dim_da = True
         c, cam = self.canvas, self.cam
         o = sel[0]
         # Rahmen, Griffe und Masse sitzen IMMER an der Huelle entlang der Weltachsen - auch bei gedrehten Objekten und bei mehreren
@@ -6635,7 +6788,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         lx, ly = xo + 52, (pg[1] + pb[1]) / 2
         self._lift_val_pos = (lx, ly)
         if self._lift_entry:
-            c.create_window(lx, ly, window=self._lift_entry[0], tags='liftwin')
+            c.create_window(*self._feld_ort(self._lift_entry[0], (lx, ly)), window=self._lift_entry[0], tags='liftwin')
         else:
             t = c.create_text(lx, ly, text='%.2f' % z0, fill='#1f2430', font=FONT_B, tags=('liftinfo', 'liftval'))
             bx0, by0, bx1, by1 = c.bbox(t)
@@ -7025,6 +7178,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         self._setvar('y', mn[1] if edge else (mn[1] + mx[1]) / 2)
         self._setvar('z', mn[2])
         o = sel[0]
+        self._tol_show()
         for k in ('w', 'd', 'h', 'pct', 'rx', 'ry', 'rz'):
             self.ent[k].configure(state='normal' if single else 'disabled')
         if single:
@@ -7474,7 +7628,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             from . import offset as _of
             o = sel[0]
             i = 'wdh'.index(key)
-            d2 = 2.0 * _of.offs(o)                        # Toleranz: das Feld zeigt die wirkliche Groesse (size + 2 d)
+            d2 = 2.0 * _of.vec(o)[i]                      # Toleranz: das Feld zeigt die wirkliche Groesse (size + 2 d)
             if txt.replace(',', '.') == fmt(_of.actual_size(o)[i]).replace(',', '.'):
                 return                                    # nur der angezeigte (gerundete) Wert - nichts geaendert
             val = max(0.1, max(0.1, val) - d2)
@@ -8448,7 +8602,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         e.bind('<Return>', lambda ev: self._ang_commit())
         e.bind('<KP_Enter>', lambda ev: self._ang_commit())
         e.bind('<Escape>', lambda ev: self._ang_close())
-        e.bind('<FocusOut>', lambda ev: self._ang_commit())
+        self._feld_wache(e, self._ang_commit)
         self.hint('Drehwinkel in Grad um %s eingeben (relativ zur jetzigen Lage), Enter best\u00e4tigt' % 'XYZ'[ax])
         self._place_ang_window()
         e.focus_set()
@@ -8458,8 +8612,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         if self._ang_entry:
             e, ax, _ = self._ang_entry
             pos = self._wheel_label or ((self._ring_pos.get(ax)[0], self._ring_pos.get(ax)[1] - 22) if self._ring_pos.get(ax) else None)
-            if pos:
-                self.canvas.create_window(pos[0], pos[1], window=e, tags='angwin')
+            self.canvas.create_window(*self._feld_ort(e, pos), window=e, tags='angwin')
 
     def _ang_close(self):
         if self._ang_entry:
@@ -8507,10 +8660,11 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         e = tk.Entry(self.canvas, textvariable=var, width=7, justify='center', bg=PANEL2, fg=FG,
                      insertbackground=FG, relief='solid', bd=1, font=FONT_B)
         self._dim_entry = (e, axis, var)
+        self._dim_ids = [o.id for o in self.sel]
         e.bind('<Return>', lambda ev: self._dim_commit())
         e.bind('<KP_Enter>', lambda ev: self._dim_commit())
         e.bind('<Escape>', lambda ev: self._dim_close())
-        e.bind('<FocusOut>', lambda ev: self._dim_commit())
+        self._feld_wache(e, self._dim_commit)
         # Tab (wie Tinkercad, Nutzer 2026-11-19): Eingabe bestaetigen und zur anderen Zahl wechseln - Breite <-> Tiefe.
         # Die Hoehe bleibt aussen vor: dort bestaetigt Tab nur.
         for seq in ('<Tab>', '<Shift-Tab>', '<ISO_Left_Tab>'):
@@ -8518,7 +8672,10 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
                 e.bind(seq, lambda ev, a=axis: self._dim_tab(a))
             except tk.TclError:
                 pass
-        self._place_dim_window()
+        self._place_dim_window(True)
+        if axis < 3:
+            self.hint(('Breite (X) in mm eingeben - Enter bestätigt, Tab wechselt zur Tiefe (Y)', 'Tiefe (Y) in mm eingeben - Enter bestätigt, Tab wechselt zur Breite (X)',
+                       'Höhe (Z) in mm eingeben - Enter bestätigt')[axis])
         e.focus_set()
         e.select_range(0, 'end')
 
@@ -8531,12 +8688,72 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             self._dim_edit(1 - axis)
         return 'break'
 
-    def _place_dim_window(self):
+    def _place_dim_window(self, immer=False):
+        """Offenes Zahlenfeld an den Platz seiner Zahl setzen. immer: auch ohne Platz (Kante hinter der Kamera) irgendwo sichtbar"""
         if self._dim_entry:
             e, axis, _ = self._dim_entry
-            pos = self._dim_pos.get(axis)
-            if pos:
-                self.canvas.create_window(pos[0], pos[1], window=e, tags='dimwin')
+            pos, seg = self._dim_pos.get(axis), self._dim_seg.get(axis)
+            if pos or (immer and not self.canvas.find_withtag('dimwin')):
+                self.canvas.delete('dimwin')
+                self.canvas.create_window(*self._feld_ort(e, pos, seg), window=e, tags='dimwin')
+
+    def _feld_wache(self, e, fertig):
+        """Zahlenfeld auf der Ansicht: verlaesst der Cursor das Feld, wird die Zahl uebernommen - aber nur, wenn er schon drin war und jetzt
+        wirklich woanders steht. Tk meldet das Verlassen auch, bevor das Feld zum ersten Mal zu sehen ist (nach Tab) und beim Neuzeichnen."""
+        war = []
+        e.bind('<FocusIn>', lambda ev: war.append(1))
+        e.bind('<FocusOut>', lambda ev: war and self.after_idle(pruefen))
+
+        def pruefen():
+            offen = [q[0] for q in (self._dim_entry, self._ang_entry) if q]
+            try:
+                if e in offen and self.focus_get() is not e:
+                    fertig()
+            except (KeyError, tk.TclError):
+                fertig()
+
+    def _feld_fertig(self):
+        """Klick in die Ansicht: erst die angefangene Zahl uebernehmen (am Objekt oder in den Eigenschaften), dann den Klick verarbeiten. Vorher
+        kam sie erst danach an - und galt dann dem gerade neu angeklickten Objekt oder ging verloren."""
+        if self._dim_entry:
+            self._dim_commit()
+        if self._ang_entry:
+            self._ang_commit()
+        if self.sel:
+            try:
+                w = self.focus_get()
+            except (KeyError, tk.TclError):
+                return
+            for k, f in self.ent.items():
+                if f is w:
+                    self._commit_field(k)
+                    break
+
+    def _feld_ort(self, e, pos, seg=None):
+        """Bildpunkt (Mitte) fuer ein Eingabefeld auf der Ansicht - immer ganz im sichtbaren Bild (0.181.0). Ausserhalb zeigt Tk das Feld
+        nicht an und gibt ihm auch keine Tasten: nach Tab stand die andere Zahl oft neben dem Bild, und das Tippen ging ins Leere.
+        pos = Platz der Zahl (oder None); seg = ihre Kante im Bild: liegt die Zahl ausserhalb, steht das Feld am sichtbaren Stueck davon."""
+        c = self.canvas
+        W, H = max(60, c.winfo_width()), max(40, c.winfo_height())
+        w, h = e.winfo_reqwidth() / 2.0 + 4, e.winfo_reqheight() / 2.0 + 4
+
+        def innen(p):
+            return w <= p[0] <= W - w and h <= p[1] <= H - h
+        if (pos is None or not innen(pos)) and seg:
+            t0, t1 = 0.0, 1.0                                  # Kante auf das Bild zuschneiden (Liang-Barsky)
+            for a, b, lo, hi in ((seg[0], seg[2], w, W - w), (seg[1], seg[3], h, H - h)):
+                d = b - a
+                if abs(d) < 1e-9:
+                    if not lo <= a <= hi:
+                        t1 = -1.0
+                    continue
+                u, v = sorted(((lo - a) / d, (hi - a) / d))
+                t0, t1 = max(t0, u), min(t1, v)
+            if t1 > t0:
+                t = (t0 + t1) / 2.0
+                pos = (seg[0] + (seg[2] - seg[0]) * t, seg[1] + (seg[3] - seg[1]) * t)
+        x, y = pos or (W / 2.0, H - h - 60 * OV)
+        return min(W - w, max(w, x)), min(H - h, max(h, y))
 
     def _dim_close(self):
         if self._dim_entry:
@@ -8553,6 +8770,9 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         self._dim_entry = None
         e.destroy()
         self.canvas.focus_set()
+        if [o.id for o in self.sel] != self._dim_ids:      # inzwischen ist etwas anderes gewaehlt: die Zahl gehoert nicht dazu
+            self.request_redraw()
+            return
         if axis >= 3:
             # verschobene Strecke aendern: das Objekt steht danach genau so weit vom Ausgangspunkt entfernt
             md = getattr(self, '_move_dim', None)
@@ -8834,8 +9054,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         o = self.sel[0]
         if o.params.get('offs'):
             # Toleranz (hc.offset) gilt fuer das fertige Objekt; die Rundungswege bauen das Netz neu - dabei ginge sie verloren
-            self.hint('Selektives Glätten: Dieses Objekt hat eine Toleranz. Nimm sie erst mit − zurück, glätte die Kanten und '
-                      'drücke danach wieder +.')
+            self.hint('Selektives Glätten: Dieses Objekt hat eine Toleranz. Klicke erst auf „Zurücksetzen“ (unter der Toleranz), glätte die '
+                      'Kanten und drücke danach wieder +.')
             return
         polys = sc.world_cpolys(o)
         if len(polys) > self.SELR_POLY_MAX:
@@ -10443,8 +10663,36 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         self.hint('Ausrichten beendet')
         self.request_redraw()
 
+    def _align_alive(self):
+        """Objekte des Ausrichtens nach Rueckgaengig/Loeschen neu zuordnen -> True, solange es etwas auszurichten gibt"""
+        a = self.align
+        da = {o.id: o for o in self.objs}
+        a['members'] = [da[o.id] for o in a['members'] if o.id in da]
+        if a['base'] is not None:
+            a['base'] = da.get(a['base'].id)
+            if a['base'] is None:
+                a['stage'] = 'base'
+        if len(a['members']) >= 2:
+            return True
+        self.align = None
+        self.b_align.set_active(False)
+        return False
+
+    @staticmethod
+    def _align_vals(o, ax):
+        mn, mx = o.aabb()
+        return mn[ax], (mn[ax] + mx[ax]) / 2, mx[ax]
+
+    def _align_done(self, ax, k):
+        """Liegen alle anderen Objekte an diesem Punkt schon buendig? Dann ist er grau und tut nichts (0.181.0)."""
+        a = self.align
+        soll = self._align_vals(a['base'], ax)[k]
+        return all(o is a['base'] or o.locked or abs(self._align_vals(o, ax)[k] - soll) < 1e-3 for o in a['members'])
+
     def _align_press(self, e):
         a = self.align
+        if not self._align_alive():
+            return
         h = self._pick_handle(e.x, e.y)
         if h and h.startswith('ax:') and a['stage'] == 'markers':
             _, ax, k = h.split(':')
@@ -10459,23 +10707,70 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             return
         self._align_exit()
 
+    def _align_hover(self, e):
+        """Maus ueber einem Ausricht-Punkt: gelber Ring und Hand (0.181.0) - graue Punkte (schon ausgerichtet) bleiben, wie sie sind."""
+        a = self.align
+        hot, cur = None, 'arrow'
+        if a['stage'] == 'markers':
+            h = self._pick_handle(e.x, e.y)
+            if h and h.startswith('ax:'):
+                ax, k = (int(v) for v in h.split(':')[1:])
+                if self._align_done(ax, k):
+                    self.hint('Hier liegen schon alle bündig: %s (%s)' % ('XYZ'[ax], ('Minimum', 'Mitte', 'Maximum')[k]))
+                else:
+                    hot, cur = (ax, k), 'hand2'
+                    self.hint('Klick richtet die anderen Objekte hier aus: %s (%s)' % ('XYZ'[ax], ('Minimum', 'Mitte', 'Maximum')[k]))
+        if hot is None and self._pick_obj(e.x, e.y) in a['members']:
+            cur = 'hand2'                                 # anklicken macht es zum Basisobjekt
+        self.canvas.configure(cursor=cur)
+        if hot != a.get('hot'):
+            a['hot'] = hot
+            self.request_redraw()
+
     def _align_apply(self, ax, k):
         a = self.align
         base = a['base']
-        mn, mx = base.aabb()
-        target = (mn[ax], (mn[ax] + mx[ax]) / 2, mx[ax])[k]
+        if self._align_done(ax, k):                      # nichts zu tun: auch kein Rueckgaengig-Schritt
+            self.hint('Hier liegen schon alle bündig: %s (%s)' % ('XYZ'[ax], ('Minimum', 'Mitte', 'Maximum')[k]))
+            return
+        target = self._align_vals(base, ax)[k]
         self.push_undo()
         for o in a['members']:
             if o is base or o.locked:
                 continue
-            lo, hi = o.aabb()
-            o.pos[ax] += target - (lo[ax], (lo[ax] + hi[ax]) / 2, hi[ax])[k]
+            o.pos[ax] += target - self._align_vals(o, ax)[k]
             o.touch()
+        a['hot'] = None
+        self.canvas.configure(cursor='arrow')
         self.hint('Ausgerichtet an %s (%s)' % ('XYZ'[ax], ('Minimum', 'Mitte', 'Maximum')[k]))
         self._sync_panel()
         self.request_redraw()
 
+    ALIGN_OFF = 30                                       # Bildpunkte: so weit neben dem Basisobjekt stehen die Ausricht-Punkte
+
+    def _align_points(self):
+        """Weltpunkte der Ausricht-Punkte: {Achse: [Minimum, Mitte, Maximum]}. X und Y liegen auf Hoehe der Unterseite des Basisobjekts,
+        knapp neben den Kanten auf der Seite der Kamera (vorher ein Stueck darunter - bei grossen Objekten weit weg, Nutzer 0.181.0); Z an
+        der Ecke daneben. Der Abstand ist in Bildpunkten fest: bei jeder Groesse und jedem Zoom gleich nah."""
+        from .selbox import _side
+        a, cam = self.align, self.cam
+        mn, mx = a['base'].aabb()
+        mid = [(mn[i] + mx[i]) / 2 for i in range(3)]
+        px_mm = cam.ok if cam.ortho else cam.k / max(cam.near, cam.to_view(mid)[2])
+        off = self.ALIGN_OFF * OV / max(px_mm, 1e-9)
+        near = a.setdefault('near', [None, None])
+        for i in (0, 1):
+            near[i] = _side(near[i], cam.eye[i] - mid[i], mx[i] - mn[i])
+        sx, sy = near if cam.eye[2] >= mn[2] - 1e-6 else (-near[0], -near[1])      # von unten gesehen ist die andere Seite frei
+        X = (mx[0] + off) if sx > 0 else (mn[0] - off)
+        X2 = (mn[0] - off) if sx > 0 else (mx[0] + off)
+        Y = (mx[1] + off) if sy > 0 else (mn[1] - off)
+        v = [(mn[i], mid[i], mx[i]) for i in range(3)]
+        return {0: [(q, Y, mn[2]) for q in v[0]], 1: [(X, q, mn[2]) for q in v[1]], 2: [(X2, Y, q) for q in v[2]]}
+
     def _draw_align(self):
+        if not self._align_alive():
+            return
         a, c, cam = self.align, self.canvas, self.cam
 
         def frame(o, col, width, dash):
@@ -10500,31 +10795,24 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
                     c.create_line(x, y - 7, x, y + 7, fill=HONEY, width=2)
         if a['stage'] != 'markers':
             return
-        base = a['base']
-        frame(base, '#2f7de0', 2, None)
-        mn, mx = base.aabb()
-        mid = [(mn[i] + mx[i]) / 2 for i in range(3)]
-        off = max(4.0, 0.12 * max(mx[i] - mn[i] for i in range(3)))
+        frame(a['base'], '#2f7de0', 2, None)
         cols = ('#e0584f', '#2fb35a', '#3b82f0')
-        for ax in range(3):
-            vals = (mn[ax], mid[ax], mx[ax])
-            pts = []
-            for k in range(3):
-                # jede Achse bekommt eine eigene, nach aussen versetzte Kante -> keine ueberlappenden Marker
-                if ax == 0:
-                    p = (vals[k], mn[1] - off, mn[2] - off)
-                elif ax == 1:
-                    p = (mx[0] + off, vals[k], mn[2] - off)
-                else:
-                    p = (mn[0] - off, mn[1] - off, vals[k])
-                pts.append(cam.project(p))
+        r = 7 * OV
+        late = []                                        # der Punkt unter der Maus kommt zuletzt: sein Ring liegt ueber allem
+        for ax, pts3 in self._align_points().items():
+            pts = [cam.project(p) for p in pts3]
             if all(pts):
-                c.create_line(pts[0][0], pts[0][1], pts[2][0], pts[2][1], fill=cols[ax], width=1, dash=(3, 3))
+                c.create_line(pts[0][0], pts[0][1], pts[2][0], pts[2][1], fill=cols[ax], width=max(1, round(OV)), dash=(3, 3))
             for k, pr in enumerate(pts):
                 if pr:
-                    x, y = pr[0], pr[1]
-                    c.create_oval(x - 6, y - 6, x + 6, y + 6, fill=cols[ax], outline='#ffffff', width=2,
-                                  tags=('h', 'h:ax:%d:%d' % (ax, k)))
+                    done = self._align_done(ax, k)
+                    late.append((a.get('hot') == (ax, k) and not done, not done, pr[0], pr[1], '#9aa0ab' if done else cols[ax], ax, k))
+        for hot, _frei, x, y, col, ax, k in sorted(late, key=lambda q: q[:2]):
+            tags = ('h', 'h:ax:%d:%d' % (ax, k))
+            if hot:                                      # gelbe Umrandung mit feinem dunklen Rand (auf jedem Hintergrund zu sehen)
+                q = r + 5 * OV
+                c.create_oval(x - q, y - q, x + q, y + q, fill='#ffd21f', outline='#5a4300', width=max(1, round(OV)), tags=tags)
+            c.create_oval(x - r, y - r, x + r, y + r, fill=col, outline='#ffffff', width=max(1, round(2 * OV)), tags=tags)
 
     # Kantenabrundung in den Eigenschaften: feste Stufen (mm)
     FIL_LEVELS = ((0.0, 'Keine Rundung'), (0.5, 'Geringe Rundung'), (1.0, 'Mittlere Rundung'), (2.0, 'Große Rundung'))     # seit 0.107.0 (vorher 0,3 / 0,6 / 1)

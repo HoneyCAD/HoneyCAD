@@ -1,9 +1,9 @@
 {
-  "app": "0.180.0",
+  "app": "0.181.0",
   "format": "HoneyCAD-Profil",
   "generator": "Schraubdom",
   "name": "Standard",
-  "saved": "2026-12-24 18:49:19",
+  "saved": "2026-12-25 22:46:04",
   "settings": {
     "chamfer": 0.6,
     "color": "#3b6fd6",

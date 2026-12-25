@@ -364,12 +364,17 @@ class Obj:
                 p.pop(k)
             else:
                 p[k] = v
+        if 'tolg' in p:                       # Anteil der Toleranz in den Massen (siehe offset.reset)
+            from . import offset
+            v = offset.clean_g(p['tolg'])
+            if v is None:
+                p.pop('tolg')
+            else:
+                p['tolg'] = v
         if 'offs' in p:                       # Toleranz als Merkmal (siehe offset): Versatz je Seite in mm, zuletzt aufs Netz
-            try:
-                v = float(p['offs'])
-            except (TypeError, ValueError):
-                v = 0.0
-            if abs(v) < 1e-12 or v != v or abs(v) > 1e3:
+            from . import offset                 # (Zahl, oder je Achse verschieden (dx, dy, dz) seit 0.181.0)
+            v = offset.clean(p['offs'])
+            if v is None:
                 p.pop('offs')
             else:
                 p['offs'] = v
@@ -1426,9 +1431,11 @@ def ungroup(g):
         m = mat_vec(R, (rel[0] * S[0], rel[1] * S[1], rel[2] * S[2]))
         c.pos = [g.pos[0] + m[0], g.pos[1] + m[1], g.pos[2] + m[2]]
         Rc = ch.rot_mat()
-        for i in range(3):
-            col = (Rc[0][i] * S[0], Rc[1][i] * S[1], Rc[2][i] * S[2])
-            c.size[i] = ch.size[i] * v_len(col)
+        k = [v_len((Rc[0][i] * S[0], Rc[1][i] * S[1], Rc[2][i] * S[2])) for i in range(3)]
+        c.size = [ch.size[i] * k[i] for i in range(3)]
+        if c.params.get('tolg'):                  # der Anteil der Toleranz in den Massen waechst mit (sonst stimmte "Zuruecksetzen" nicht)
+            q = c.params['tolg']
+            c.params['tolg'] = tuple(q[i] * (1.0 if abs(k[i] - 1.0) < 1e-9 else k[i]) for i in range(3)) + tuple(q[3:])
         c.rot = list(euler_from_matrix(mat_mul(R, Rc)))
         c.touch()
         out.append(c)
@@ -2083,7 +2090,8 @@ def split_parts(o, raw=False):
     3MF-Export versetzt die Teile selbst und braucht ihre Lage in der Gruppe)."""
     if o.kind == 'group':
         parts = ungroup(o)
-        d = float(o.params.get('offs') or 0.0)
+        from . import offset
+        d = offset.vec(o)[2]
         if d and not raw and abs(o.rot[0]) < 1e-9 and abs(o.rot[1]) < 1e-9:
             for c in parts:
                 c.pos[2] -= d

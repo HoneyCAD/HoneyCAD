@@ -1,9 +1,9 @@
 {
-  "app": "0.180.0",
+  "app": "0.181.0",
   "format": "HoneyCAD-Profil",
   "generator": "Clip-Scharnier",
   "name": "Standard",
-  "saved": "2026-12-24 18:49:20",
+  "saved": "2026-12-25 22:46:04",
   "settings": {
     "angle": 180.0,
     "color": "#3f8f6b",

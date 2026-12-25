@@ -1067,6 +1067,8 @@ class ProjectMixin:
             self._sm[k] = e
         self._sm_plane_show()
         cv.focus_set()
+        from . import updatehinweis
+        updatehinweis.oben(self)                                 # Karte "neue Version" bleibt vor dem Startmenue
         self.update_idletasks()                                  # die Leinwand hat jetzt ihre richtige Groesse
         if self.winfo_viewable():
             self._sm_draw()

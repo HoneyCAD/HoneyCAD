@@ -2,6 +2,10 @@ HoneyCAD - Änderungen
 =====================
 (Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben. Englische Fassung: ChangeLog_EN.txt)
 
+0.182.0 - 2026-12-25
+- Neuer Generator „Rohradapter“ (Reiter „Spezial“): verbindet Rohre und Schläuche mit verschiedenen Maßen. Je Ende Außen- oder Innenmaß und
+  Wanddicke, dazu Länge, Stelle der Verjüngung, Anschlag, Toleranz und auf Wunsch eine Biegung mit frei wählbarem Winkel.
+
 0.181.0 - 2026-12-25
 - Toleranz: Neue Zeile „Block“ mit X, Y und Z. Angekreuzte Richtungen bekommen keine Toleranz; mit Z angekreuzt bleibt zum Beispiel die
   Höhe genau gleich.

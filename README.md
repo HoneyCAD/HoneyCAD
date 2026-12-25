@@ -67,7 +67,7 @@ Gedruckte Teile brauchen etwas Spiel, sonst klemmen sie. In HoneyCAD musst du da
 - **Im SVG-Generator:** ein Haken genügt, und alle Teile bekommen ringsum dieselbe Fuge. Aussparungen für Magnete haben ihr eigenes Spiel.
 - **Bei Schrauben:** HoneyCAD merkt sich den Wert, der zu deinem Drucker passt.
 
-### 74 Generatoren: Maße eintragen statt zeichnen
+### 75 Generatoren: Maße eintragen statt zeichnen
 Ein Generator baut dir ein fertiges Teil aus wenigen Zahlen. Regler ziehen oder Grundform wählen, und die Vorschau zeigt sofort
 das Ergebnis. Du kannst die Werte später jederzeit wieder ändern.
 
@@ -86,6 +86,7 @@ das Ergebnis. Du kannst die Werte später jederzeit wieder ändern.
 | **Haken** | 14 Arten, zum Beispiel Wand-, Garderoben-, Magnet-, Lochwand- und Klemmhaken |
 | **Rührwerkzeuge** | Rührbesen für die Bohrmaschine: Bügel oder volle Blätter, gerade oder verdreht, Bogen oder flacher Boden für kleine Becher, auf Wunsch geteilt mit Steckern und Ring |
 | **Kettengeflecht** | 5 bewegliche Muster in einem Stück gedruckt: HoneyCAD-Gewebe, Dreieck-Gewebe, Bogenwaben, Drachenschuppen und Ringe |
+| **Rohradapter** | verbindet Rohre und Schläuche mit verschiedenen Maßen: innen oder außen sitzend, Stelle der Verjüngung einstellbar, mit Anschlag und auf Wunsch gebogen |
 | **Sonstiges** | QR-Codes, Ventilkappen, Text-Schilder, Blindenschrift (siehe unten) |
 
 ### Blindenschrift: Schilder zum Fühlen selbst drucken
@@ -334,7 +335,7 @@ Printed parts need a little play, otherwise they jam. In HoneyCAD you don't have
 - **In the SVG Generator:** tick one box and all parts get the same gap all around. Recesses for magnets have their own play.
 - **For screws:** HoneyCAD remembers the value that suits your printer.
 
-### 74 generators: enter dimensions instead of drawing
+### 75 generators: enter dimensions instead of drawing
 A generator builds a finished part from a few numbers. Drag a slider or pick a basic shape and the preview shows the result at
 once. You can change the values again at any time.
 
@@ -353,6 +354,7 @@ once. You can change the values again at any time.
 | **Hooks** | 14 kinds, for example wall, coat, magnet, pegboard and clamp hooks |
 | **Mixing tools** | mixing whisk for your drill: loops or solid paddles, straight or twisted, curved bottom or flat for small cups, optionally split with pins and a ring |
 | **Chain mail** | 5 flexible patterns printed in one piece: HoneyCAD fabric, triangle fabric, arched honeycomb, dragon scales and rings |
+| **Pipe adapter** | connects pipes and hoses of different sizes: fits over or inside, movable taper, with a stop and an optional bend |
 | **More** | QR codes, valve caps, text signs, Braille (see below) |
 
 ### Braille: print signs you can feel

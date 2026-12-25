@@ -1,9 +1,9 @@
 {
-  "app": "0.181.0",
+  "app": "0.182.0",
   "format": "HoneyCAD-Profil",
   "generator": "Scharnier_mit_Stift",
   "name": "Standard",
-  "saved": "2026-12-25 22:46:04",
+  "saved": "2026-12-25 23:51:23",
   "settings": {
     "angle": 180.0,
     "color": "#3b6fd6",

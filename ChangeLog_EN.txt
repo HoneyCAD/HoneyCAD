@@ -2,6 +2,10 @@ HoneyCAD - Changes
 ==================
 (Latest version first. Only new features and important changes, each described briefly. German version: ChangeLog_DE.txt)
 
+0.182.0 - 2026-12-25
+- New generator “Pipe adapter” (tab “Special”): connects pipes and hoses of different sizes. Outer or inner size and wall thickness for each end,
+  plus length, position of the taper, stop, tolerance and an optional bend with any angle.
+
 0.181.0 - 2026-12-25
 - Tolerance: new “Block” row with X, Y and Z. Ticked directions get no tolerance; with Z ticked, for example, the height stays exactly the
   same.

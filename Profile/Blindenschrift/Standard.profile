@@ -1,9 +1,9 @@
 {
-  "app": "0.181.0",
+  "app": "0.182.0",
   "format": "HoneyCAD-Profil",
   "generator": "Blindenschrift",
   "name": "Standard",
-  "saved": "2026-12-25 22:46:04",
+  "saved": "2026-12-25 23:51:23",
   "settings": {
     "align": "left",
     "cell_b": 6.2,

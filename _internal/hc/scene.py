@@ -99,6 +99,7 @@ LIBRARY_SPECIAL = [
     ('Paraboloid', 'paraboloid', {}, (20, 20, 20), '#8b5cd6'),
     ('Rundes Dach', 'roundroof', {}, (20, 20, 20), '#f08c2a'),
     ('Ikosaeder', 'icosa', {}, (20, 20, 20), '#3b8ee0'),
+    ('Rohradapter', 'mech', {'style': 'pipe'}, (45.1, 45.1, 80.0), '#2fb36b'),            # hc.pipecalc (seit 0.182.0)
     ('Blindenschrift', 'mech', {'style': 'braille'}, (49.2, 14.5, 2.7), '#2b2b2b'),      # hc.braille (seit 0.117.0)
 ]
 

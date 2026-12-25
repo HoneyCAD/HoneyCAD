@@ -4916,3 +4916,53 @@ EN2.update({
     'Karte schließen - die Biene erinnert dich morgen wieder': 'Close this card - the bee will remind you again tomorrow',
     'Zeigt, was neu ist - geladen wird erst nach einem weiteren Klick': 'Shows what is new - nothing is downloaded until you click again',
 })
+
+# ---------------------------------------------------------------- Rohradapter (0.182.0, hc.pipecalc)
+EN2.update({
+    'Rohradapter': 'Pipe adapter',
+    'Verbindet zwei Rohre oder Schläuche mit verschiedenen Maßen, auf Wunsch mit Biegung. An jedem Ende gibst du das Maß deines Rohrs '
+    'ein, der Adapter sitzt außen darüber oder steckt innen darin.':
+        'Connects two pipes or hoses of different sizes, with a bend if you like. For each end enter the size of your pipe; the adapter fits over it '
+        'or goes inside it.',
+    'Stehend drucken, Ende 1 auf der Platte. Unter der Vorschau steht, ob Stützen nötig sind. Am günstigsten ist die Biegung an Ende 2 mit '
+    'höchstens 45°. Mit 4 Wänden oder mehr wird er dicht genug für Luft und Staub. Nicht für Gas oder Leitungen unter Druck.':
+        'Print upright with end 1 on the plate. The text below the preview says whether supports are needed. A bend at end 2 of no more than 45° works best. '
+        'With 4 walls or more it is tight enough for air and dust. Not for gas or pressurised pipes.',
+    'So viel Luft bleibt rundum zwischen Adapter und Rohr, im Durchmesser also das Doppelte. Weniger sitzt fester, mehr geht '
+    'leichter. Unter der Vorschau stehen die fertigen Maße des Adapters.':
+        'This much air is left all around between adapter and pipe, so twice as much in diameter. Less fits tighter, more slides more easily. '
+        'The finished dimensions of the adapter are shown below the preview.',
+    'Außenmaß': 'Outer size', 'Innenmaß': 'Inner size', 'Außendurchmesser des Rohrs': 'Outer diameter of the pipe',
+    'Innendurchmesser des Rohrs': 'Inner diameter of the pipe', 'Wanddicke des Adapters': 'Wall thickness of the adapter',
+    'Ende 1 (unten)': 'End 1 (bottom)', 'Ende 2 (oben)': 'End 2 (top)',
+    'Außenmaß: Der Adapter sitzt außen über dem Rohr. Innenmaß: Er steckt innen im Rohr. Einfach das Rohr messen, die Toleranz '
+    'kommt von selbst dazu. HT-Abflussrohre haben außen 32, 40, 50, 75, 90 oder 110 mm.':
+        'Outer size: the adapter fits over the pipe. Inner size: it goes inside the pipe. Just measure the pipe, the tolerance is added for you. '
+        'German HT drain pipes measure 32, 40, 50, 75, 90 or 110 mm on the outside.',
+    'Länge und Verjüngung': 'Length and taper', 'Länge ohne den Bogen': 'Length without the bend', 'Stelle der Verjüngung': 'Position of the taper',
+    'Länge der Verjüngung (0 = von selbst)': 'Length of the taper (0 = automatic)',
+    '0 % = ganz unten an Ende 1, 100 % = ganz oben an Ende 2. Wie tief die Rohre dann sitzen, steht unter der Vorschau. „Von selbst“ macht die '
+    'Verjüngung so lang, dass ihre Schräge gerade nach oben ohne Stützen druckt.':
+        '0 % = right at the bottom at end 1, 100 % = right at the top at end 2. How deep the pipes sit is shown below the preview. “Automatic” makes the '
+        'taper long enough for its slope to print upright without supports.',
+    'Anschlag für das Rohr': 'Stop for the pipe',
+    'Ein Ring oder Absatz im Adapter, an dem das Rohr sicher anstößt. Er entsteht nur dort, wo die Verjüngung das Rohr nicht schon aufhält.':
+        'A ring or shoulder in the adapter that firmly stops the pipe. It is only added where the taper does not already hold the pipe.',
+    'Biegung': 'Bend', 'Stelle der Biegung': 'Position of the bend', 'Eigener Winkel': 'Own angle', 'Winkel': 'Angle', 'An Ende 1': 'At end 1', 'In der Verjüngung': 'In the taper', 'An Ende 2': 'At end 2',
+    'Radius an der Innenseite der Biegung': 'Radius on the inside of the bend',
+    'Der Bogen kommt zur Länge dazu, die geraden Stücke für die Rohre bleiben gleich lang.':
+        'The bend is added to the length, the straight pieces for the pipes keep their length.',
+    'Ende %d: Die Wand ist zu dick, innen bleibt kein Durchgang. Wand dünner oder Rohr größer machen.':
+        'End %d: the wall is too thick, no opening is left inside. Make the wall thinner or the pipe larger.',
+    'Die Verjüngung braucht hier mindestens %s mm.': 'The taper needs at least %s mm here.',
+    'Der Adapter ist zu kurz für diese Verjüngung: mindestens %s mm.': 'The adapter is too short for this taper: at least %s mm.',
+    'Die Verjüngung ist auf %s mm begrenzt - mehr passt bei dieser Länge nicht.': 'The taper is limited to %s mm - more does not fit into this length.',
+    'Bei diesem Winkel stoßen die beiden Enden aneinander: Radius der Biegung größer oder Winkel kleiner machen.':
+        'At this angle the two ends touch each other: make the radius of the bend larger or the angle smaller.',
+    'Der Rohradapter ließ sich mit diesen Maßen nicht aufbauen.': 'The pipe adapter could not be built with these dimensions.',
+    'Anschlag: Verjüngung': 'stop: taper', 'bis zum Bogen': 'up to the bend', 'Anschlag: Absatz': 'stop: shoulder', 'Anschlag: Ring': 'stop: ring', 'ohne Anschlag': 'no stop',
+    'Ende %d': 'End %d', 'Adapter innen Ø %s, außen Ø %s mm, %s mm tief (%s)': 'adapter inside Ø %s, outside Ø %s mm, %s mm deep (%s)',
+    'Engste Stelle': 'Narrowest point',
+    '%s°, Radius in der Rohrmitte %s mm, Länge an der Rohrmitte mit Bogen %s mm': '%s°, centre line radius %s mm, centre line length including the bend %s mm',
+    'steht auf Ende 1, ohne Stützen': 'stands on end 1, no supports', 'steht auf Ende 1, Stützen nötig (Überhang %s°)': 'stands on end 1, supports needed (overhang %s°)',
+})

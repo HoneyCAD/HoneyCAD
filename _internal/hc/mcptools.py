@@ -897,6 +897,9 @@ class McpTools:
         seen = set()
         for f in mg.all_fields(style):
             if f.get('k') in seen:                               # dieselbe Einstellung steht je nach Zustand zweimal im Fenster
+                same = next((q for q in out if f.get('k') is not None and q['key'] == f['k']), None)
+                if same is not None and f.get('label') and f['label'] not in same['label'].split(' / '):
+                    same['label'] += ' / ' + f['label']          # z. B. Aussen- oder Innendurchmesser: beide Namen nennen
                 continue
             seen.add(f.get('k'))
             if f['t'] == 'head':
@@ -991,7 +994,7 @@ class McpTools:
 
     @tool('list_generators', 'Parametrische Generatoren: Zahnräder (Planetengetriebe, Schnecke, Kegelräder, Schraubenräder, Zahnstange), '
           'Zahnriemen und Scheiben, Schraube/Mutter mit Gewinde, Loch-Schraube (Schraube als Loch zum Ausschneiden), Federn (Druck-, Kegel-, Zug-, Schenkel-, Spiral-, Blatt-, Wellen-, '
-          'Mäander-, Planarfeder), Vase (Grundformen, Muster, Bild als Relief, Ornamente), Haken, Rührbesen für Bohrmaschinen (stir: Bügel oder Blätter, gerade/verdreht, Bogen oder flacher Boden, auf Wunsch geteilt mit Steckern und Ring), Scharniere (Kegel, Stift/Schraube, Aushebe-, Clip-, Rast-, Filmscharnier), Hirth-Verzahnung, QR-Code (text = Inhalt), Text-Großbuchstabe (bigletter: großer Anfangsbuchstabe + Name; auf, bündig oder getrennt mit Stiften), Blindenschrift (text = Inhalt, lang = de/en/fr/es/it/nl/pt; Punkte nach Norm auf einer Platte), Schraubdom (M1-M12: Gewinde, Einsatz, Kernloch, Mutter, Durchgang), Ventilkappe (Auto-, Dunlop-, Presta-Ventil). Ohne style: Übersicht aller Generatoren. Mit style: alle Einstellungen dieses Generators mit '
+          'Mäander-, Planarfeder), Vase (Grundformen, Muster, Bild als Relief, Ornamente), Haken, Rührbesen für Bohrmaschinen (stir: Bügel oder Blätter, gerade/verdreht, Bogen oder flacher Boden, auf Wunsch geteilt mit Steckern und Ring), Rohradapter (pipe: je Ende Außen- oder Innenmaß des Rohrs, Verjüngung, Anschlag, Biegung), Scharniere (Kegel, Stift/Schraube, Aushebe-, Clip-, Rast-, Filmscharnier), Hirth-Verzahnung, QR-Code (text = Inhalt), Text-Großbuchstabe (bigletter: großer Anfangsbuchstabe + Name; auf, bündig oder getrennt mit Stiften), Blindenschrift (text = Inhalt, lang = de/en/fr/es/it/nl/pt; Punkte nach Norm auf einer Platte), Schraubdom (M1-M12: Gewinde, Einsatz, Kernloch, Mutter, Durchgang), Ventilkappe (Auto-, Dunlop-, Presta-Ventil). Ohne style: Übersicht aller Generatoren. Mit style: alle Einstellungen dieses Generators mit '
           'Grenzen, Auswahlwerten und Vorgaben, dazu Beschreibung und Druck-Hinweis - zum Bauen mit add_generator.',
           S({'style': {'type': 'string'}}), write=False, title='Generatoren auflisten')
     def t_list_generators(self, style=None):

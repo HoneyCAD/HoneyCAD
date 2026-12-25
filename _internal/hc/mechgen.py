@@ -24,6 +24,7 @@ from . import gearcalc as gc
 from . import hingecalc as hgc
 from . import hirthcalc as hz
 from . import hookcalc as hk
+from . import pipecalc as ppc
 from . import bosscalc as bsc
 from . import qrgen as qg
 from . import screwhole as sh
@@ -38,12 +39,13 @@ from .i18n import T
 
 STYLES = [('planet', 'Planetengetriebe'), ('worm', 'Schnecke mit Schneckenrad'), ('hypoid', 'Kegelräder (Hypoid)'),
           ('screwgear', 'Schraubenräder'), ('rack', 'Zahnstange'), ('hirth', 'Hirth-Verzahnung'), ('belt', 'Zahnriemen'), ('pulley', 'Zahnriemenscheibe'),
-          ('screw', 'Schraube mit Gewinde'), ('holescrew', 'Loch-Schraube'), ('nut', 'Mutter'), ('boss', 'Schraubdom')] + [(k, sp.LABEL[k]) for k in sp.STYLES] + [('bigletter', 'Text-Großbuchstabe'), ('vase', 'Vase')] + [(k, hk.LABEL[k]) for k in hk.STYLES] + [(k, hgc.LABEL[k]) for k in hgc.STYLES] + [('stir', 'Rührbesen'), ('qr', 'QR-Code'), ('valve', 'Ventilkappe'), ('braille', 'Blindenschrift')]
+          ('screw', 'Schraube mit Gewinde'), ('holescrew', 'Loch-Schraube'), ('nut', 'Mutter'), ('boss', 'Schraubdom')] + [(k, sp.LABEL[k]) for k in sp.STYLES] + [('bigletter', 'Text-Großbuchstabe'), ('vase', 'Vase')] + [(k, hk.LABEL[k]) for k in hk.STYLES] + [(k, hgc.LABEL[k]) for k in hgc.STYLES] + [('stir', 'Rührbesen'), ('qr', 'QR-Code'), ('valve', 'Ventilkappe'), ('braille', 'Blindenschrift'), ('pipe', 'Rohradapter')]
 SPRINGS = set(sp.STYLES)                         # Federn: ein Teil, kein Gegenstueck
 HOOKS = set(hk.STYLES)                           # Haken: ein Teil, Tragkraft als Richtwert unter der Vorschau
 HINGES = set(hgc.STYLES)                         # Scharniere (seit 0.114.0)
 GROUPED = {'bigletter'}                          # Ablage als Gruppe benannter Teile (3MF-Export: je Teil ein Filament)
 MULTICOLOR = {'qr', 'braille'} | GROUPED         # Teile behalten ihre Farben im Entwurf (QR/Braille: Platte hell, Code dunkel)
+SINGLE = {'pipe'}                                # immer genau ein Teil, trotzdem mit Toleranz (das Gegenstueck ist das Rohr)
 SELF_LAYOUT = {'stir'} | GROUPED                 # legt seine Teile selbst aus (zusammengesteckt oder zum Drucken)
 HOLE_STYLES = {'holescrew'}                      # das Ergebnis ist ein Loch (Ausschnitt-Werkzeug), siehe make_obj
 NO_TOL = SPRINGS | {'vase'} | HOOKS | {'hg_living', 'qr', 'braille'}   # Generatoren ohne Toleranz-Regler (nichts muss zusammenpassen)
@@ -678,6 +680,43 @@ FIELDS['stir'] = [
     _ch('layout', [('print', 'Zum Drucken'), ('mesh', 'Zusammengesteckt')], 2, when=_SR_SPLIT),
 ]
 
+# ------------------------------------------------------------------ Rohradapter (seit 0.182.0, Rechnung hc.pipecalc)
+DEF['pipe'] = dict(a_fit='over', a_d=40.0, a_w=2.4, b_fit='in', b_d=32.0, b_w=2.4, length=80.0, pos=50.0, cone=0.0, stop=True,
+                   bend='none', angle=60.0, bend_at='b', bend_r=10.0, color='#2fb36b')
+HELP['pipe'] = ('Verbindet zwei Rohre oder Schläuche mit verschiedenen Maßen, auf Wunsch mit Biegung. An jedem Ende gibst du das Maß deines Rohrs '
+                'ein, der Adapter sitzt außen darüber oder steckt innen darin.')
+PRINT['pipe'] = ('Stehend drucken, Ende 1 auf der Platte. Unter der Vorschau steht, ob Stützen nötig sind. Am günstigsten ist die Biegung an Ende 2 mit '
+                 'höchstens 45°. Mit 4 Wänden oder mehr wird er dicht genug für Luft und Staub. Nicht für Gas oder Leitungen unter Druck.')
+TOL_KIND['pipe'] = 'pipe'
+TOL_HINT['pipe'] = ('So viel Luft bleibt rundum zwischen Adapter und Rohr, im Durchmesser also das Doppelte. Weniger sitzt fester, mehr geht '
+                    'leichter. Unter der Vorschau stehen die fertigen Maße des Adapters.')
+_PP_BEND = lambda d: d.get('bend') != 'none'     # noqa: E731
+
+
+def _pp_end(e, title):
+    over = lambda d: d.get(e + '_fit') == 'over'     # noqa: E731
+    return [_hd(title), _ch(e + '_fit', ppc.FITS, 2, rebuild=True),
+            _sl(e + '_d', 'Außendurchmesser des Rohrs', 4.0, 250.0, 0.5, nd=2, when=over),
+            _sl(e + '_d', 'Innendurchmesser des Rohrs', 4.0, 250.0, 0.5, nd=2, when=lambda d: not over(d)),
+            _sl(e + '_w', 'Wanddicke des Adapters', 0.8, 15.0, 0.1, nd=2)]
+
+
+FIELDS['pipe'] = _pp_end('a', 'Ende 1 (unten)') + [
+    _nt('Außenmaß: Der Adapter sitzt außen über dem Rohr. Innenmaß: Er steckt innen im Rohr. Einfach das Rohr messen, die Toleranz '
+        'kommt von selbst dazu. HT-Abflussrohre haben außen 32, 40, 50, 75, 90 oder 110 mm.')] + _pp_end('b', 'Ende 2 (oben)') + [
+    _hd('Länge und Verjüngung'), _sl('length', 'Länge', 15.0, 400.0, 1.0, when=lambda d: not _PP_BEND(d)),
+    _sl('length', 'Länge ohne den Bogen', 15.0, 400.0, 1.0, when=_PP_BEND),
+    _sl('pos', 'Stelle der Verjüngung', 0.0, 100.0, 1.0, unit='%'),
+    _sl('cone', 'Länge der Verjüngung (0 = von selbst)', 0.0, 200.0, 0.5),
+    _nt('0 % = ganz unten an Ende 1, 100 % = ganz oben an Ende 2. Wie tief die Rohre dann sitzen, steht unter der Vorschau. „Von selbst“ macht die '
+        'Verjüngung so lang, dass ihre Schräge gerade nach oben ohne Stützen druckt.'),
+    _ck('stop', 'Anschlag für das Rohr'),
+    _nt('Ein Ring oder Absatz im Adapter, an dem das Rohr sicher anstößt. Er entsteht nur dort, wo die Verjüngung das Rohr nicht schon aufhält.'),
+    _hd('Biegung'), _ch('bend', ppc.BENDS, 3, rebuild=True), _sl('angle', 'Winkel', 5.0, 180.0, 5.0, nd=1, unit='°', when=lambda d: d.get('bend') == 'own'),
+    _nt('Stelle der Biegung', when=_PP_BEND), _ch('bend_at', ppc.PLACES, 3, when=_PP_BEND), _sl('bend_r', 'Radius an der Innenseite der Biegung', 1.0, 200.0, 0.5, when=_PP_BEND),
+    _nt('Der Bogen kommt zur Länge dazu, die geraden Stücke für die Rohre bleiben gleich lang.', when=_PP_BEND),
+]
+
 # ------------------------------------------------------------------ Scharniere (seit 0.114.0, Rechnung hc.hingecalc)
 _HG = dict(length=40.0, leaf_w=15.0, leaf_t=2.4, knuckle_d=6.4, knuckles=5, angle=180.0, corner_r=2.0, holes=2, hole_d=3.4,
            sink='cone', tol=0.35, leaf_style='plate', finger_full=False)
@@ -1175,6 +1214,10 @@ def on_change(d, key, value):
                 d['zone_lo'], d['zone_hi'] = (vc.pattern_band(value, d) if world else None) or (0.0, 100.0)
             again = True
         return norm(d), again
+    if st == 'pipe':
+        if key == 'bend' and value == 'own' and old.get('bend') not in ('none', 'own'):      # weiter vom bisherigen Winkel aus
+            d['angle'] = ppc.angle_of(old)
+        return norm(d), again
     if st in HOOKS:
         if key == 'screw_d':                                     # Schraube gewaehlt: ueblicher Kopf (doppelter Durchmesser)
             d['head_d'] = round(2.0 * float(value) * 2.0) / 2.0
@@ -1223,6 +1266,8 @@ def _calc(d):
         return hz.hirth(d)
     if st == 'stir':
         return stc.stir(d)
+    if st == 'pipe':
+        return ppc.pipe(d)
     if st == 'bigletter':
         return bgl.build(d)
     if st == 'qr':

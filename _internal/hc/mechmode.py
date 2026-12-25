@@ -412,7 +412,7 @@ class MechMixin:
         sw.bind('<Button-1>', lambda e: self._mech_color())
         t.w['color'] = sw
         t.hint(mg.PRINT[st])
-        if st not in mg.NO_TOL:
+        if st not in mg.NO_TOL and st not in mg.SINGLE:
             t.hint('Mehrere Teile liegen als EIN Objekt im Entwurf; „Objekte separieren“ macht einzelne Objekte daraus.')
         t.error('')
         t.fit()

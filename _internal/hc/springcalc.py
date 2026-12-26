@@ -365,7 +365,7 @@ def compression(d):
         facts.append((T('Belastbar bis etwa'), '%s mm (%s N)' % (_n(min(s_lim, s_block)), _sig(rate * min(s_lim, s_block)))))
         _limit_note(notes, rm, s_lim, s_block, 'dem Block')
     if not c['nested'] and c['gap'] < GAP_WARN:
-        notes.append(T('Unter 0,4 mm Luft verkleben die Windungen beim Drucken leicht.'))
+        notes.append(T('Unter 0.4 mm Luft verkleben die Windungen beim Drucken leicht.'))
     if c['L0'] > 4.0 * 2.0 * min(c['r1'], c['r2']):
         notes.append(T('Schlanke Feder: sie knickt beim Zusammendrücken seitlich aus - auf einem Dorn oder in einer Hülse führen.'))
     return _result(d, M, facts, notes)
@@ -411,7 +411,7 @@ def extension(d):
         s_lim = rm / sig_mm
         facts.append((T('Belastbar bis etwa'), '%s mm (%s N)' % (_n(s_lim), _sig(rate * s_lim))))
     if c['gap'] < GAP_WARN:
-        notes.append(T('Unter 0,4 mm Luft verkleben die Windungen beim Drucken leicht.'))
+        notes.append(T('Unter 0.4 mm Luft verkleben die Windungen beim Drucken leicht.'))
     return _result(d, M, facts, notes)
 
 
@@ -460,7 +460,7 @@ def torsion(d):
         facts.append((T('Belastbar bis etwa'), '%s° (%s N·mm)' % (_n(a_lim, 0), _sig(k_deg * a_lim))))
         facts.append((T('Dorn höchstens'), 'Ø %s mm' % _n((2 * r - wire.w) * N / (N + a_lim / 360.0) - 0.3)))
     if c['p'] - wire.h < GAP_WARN:
-        notes.append(T('Unter 0,4 mm Luft verkleben die Windungen beim Drucken leicht.'))
+        notes.append(T('Unter 0.4 mm Luft verkleben die Windungen beim Drucken leicht.'))
     return _result(d, M, facts, notes)
 
 
@@ -624,7 +624,7 @@ def spiral(d):
         facts.append((T('Belastbar bis etwa'), '%s° (%s N·mm)' % (_n(min(a_lim, wind), 0), _sig(k_deg * min(a_lim, wind)))))
         _limit_note(notes, rm, a_lim, wind, 'dem Anliegen der Windungen')
     if g < GAP_WARN:
-        notes.append(T('Unter 0,4 mm Luft verkleben die Windungen beim Drucken leicht.'))
+        notes.append(T('Unter 0.4 mm Luft verkleben die Windungen beim Drucken leicht.'))
     return _result(d, M, facts, notes)
 
 
@@ -784,7 +784,7 @@ def meander(d):
         s_lim = rm / sig_mm
         facts.append((T('Belastbar bis etwa'), '± %s mm (%s N)' % (_n(s_lim), _sig(rate * s_lim))))
     if g < GAP_WARN:
-        notes.append(T('Unter 0,4 mm Luft verkleben die Stege beim Drucken leicht.'))
+        notes.append(T('Unter 0.4 mm Luft verkleben die Stege beim Drucken leicht.'))
     return _result(d, M, facts, notes)
 
 
@@ -858,7 +858,7 @@ def planar(d):
         s_lim = rm / sig_mm
         facts.append((T('Belastbar bis etwa'), '± %s mm (%s N)' % (_n(s_lim), _sig(rate * s_lim))))
     if c['air'] < GAP_WARN:
-        notes.append(T('Unter 0,4 mm Luft verkleben die Arme beim Drucken leicht.'))
+        notes.append(T('Unter 0.4 mm Luft verkleben die Arme beim Drucken leicht.'))
     return _result(d, M, facts, notes)
 
 
@@ -874,7 +874,7 @@ def wave_layout(d):
         raise MechError(T('Der Ring ist für diesen Durchmesser zu breit - innen bleibt kein Loch.'))
     a = (H - t) / 2.0                                                    # Ausschlag der Mittellinie
     if a < 0.15:
-        raise MechError(T('Die Wellenhöhe muss größer sein als die Dicke (mindestens Dicke + 0,3 mm).'))
+        raise MechError(T('Die Wellenhöhe muss größer sein als die Dicke (mindestens Dicke + 0.3 mm).'))
     fuse = min(0.4 * t, 0.3)                                             # so tief verschmelzen zwei Lagen am Scheitel
     return dict(q=q, r=rm_, bw=bw, t=t, N=N, Z=Z, a=a, fuse=fuse, pitch=2.0 * a + t - fuse, flat=bool(d['flat_ends']))
 

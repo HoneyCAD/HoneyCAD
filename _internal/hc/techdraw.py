@@ -30,7 +30,7 @@ import math
 import numpy as np
 
 from . import drawing as dw
-from . import version
+from . import i18n, version
 
 # ---------------------------------------------------------------- Normwerte (mm auf dem Blatt)
 W_VIS, W_THIN, W_FRAME = 0.5, 0.25, 0.7          # Linienbreiten (ISO 128: Gruppe 0,5)
@@ -2669,7 +2669,7 @@ def _title_draw(P, info):
     P.line([(sx - 3.4, sy), (sx + 12.4, sy)], W_SMOOTH, CENTER)
     cell(110.0, 8.0, 8.0, 'Werkstoff', info.get('material') or '–', 3.5, False, 70.0)
     cell(0.0, 0.0, 8.0, 'Erstellt', 'HoneyCAD %s' % version.VERSION, 3.0)
-    cell(75.0, 0.0, 8.0, 'Datum', datetime.date.today().strftime('%d.%m.%Y' if CFG['comma'] else '%Y-%m-%d'), 3.0)
+    cell(75.0, 0.0, 8.0, 'Datum', datetime.date.today().strftime('%d.%m.%Y' if i18n.LANG == 'de' else '%Y-%m-%d'), 3.0)
     cell(110.0, 0.0, 8.0, 'Maßeinheit', T('mm'), 3.0)
     P.fill((bx, y0, x1, y0 + TB_H))
     y = y0 + TB_H + 3.0

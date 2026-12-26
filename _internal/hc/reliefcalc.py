@@ -70,7 +70,7 @@ INFO = (
      '• Nach dem Aushärten das Silikon am Rand lösen und herausziehen. Das ist deine Gussform für viele Abgüsse.\n'
      '• Zum Gießen flach hinlegen, das Trapez mit Keil auf den Keil. Gips, Wachs, Seife und Beton lösen sich ohne Trennmittel.'),
     ('Druck und Material',
-     '• 0,08 bis 0,12 mm Schichthöhe, keine Stützen. PLA und PETG gehen beide.\n'
+     '• 0.08 bis 0.12 mm Schichthöhe, keine Stützen. PLA und PETG gehen beide.\n'
      '• Heißes Wachs nicht in eine Form aus PLA gießen, sie wird ab etwa 60 °C weich. Nimm dafür die Silikonform.\n'
      '• Silikon nicht auf Teile aus dem Resin-Drucker gießen, dort härtet es oft nicht aus.'),
     ('Welche Bilder gut werden',
@@ -79,7 +79,7 @@ INFO = (
      '• Nimm nur Bilder, die du verwenden darfst.'),
     ('Die KI dahinter',
      '• Das Modell „Depth Anything V2 Small“ schätzt aus einem einzigen Bild, was vorn und was hinten liegt.\n'
-     '• Es rechnet nur auf diesem PC, das Bild wird nirgends hochgeladen. Eine Grafikkarte ist nicht nötig, rund 0,7 GB freier Arbeitsspeicher schon.'),
+     '• Es rechnet nur auf diesem PC, das Bild wird nirgends hochgeladen. Eine Grafikkarte ist nicht nötig, rund 0.7 GB freier Arbeitsspeicher schon.'),
 )
 INFO_NOTE = 'Gießen: nach Angaben von Smooth-On und MatterHackers und Erfahrungen aus Bastler-Foren.'
 

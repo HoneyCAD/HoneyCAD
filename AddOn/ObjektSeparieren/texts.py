@@ -83,7 +83,7 @@ TEXTS = {
     'Zapfen am Teil, Loch im Körper': 'Peg on the part, hole in the body',
     'Zapfen am Körper, Loch im Teil': 'Peg on the body, hole in the part',
     'Loser Stift, Loch in beiden': 'Loose pin, hole in both',
-    'Stück Filament (1,75 mm) als Stift': 'Piece of filament (1.75 mm) as pin',
+    'Stück Filament (1.75 mm) als Stift': 'Piece of filament (1.75 mm) as pin',
     'Ohne Verbinder (nur kleben)': 'No connector (glue only)',
     'Vierkant': 'Square',
     'Rund': 'Round',
@@ -99,7 +99,7 @@ TEXTS = {
     'Loch für Filament, %s mm tief': 'Hole for filament, %s mm deep',
     'Zapfen %s mm dick, %s mm lang, Wand darum mindestens %s mm': 'Peg %s mm thick, %s mm long, wall around it at least %s mm',
     'Ab %d %% Größe der ganzen Figur passt der gewünschte Zapfen.': 'From %d %% size of the whole figure the desired peg fits.',
-    'Für einen gedruckten Zapfen ist es hier zu schmal: Beide Seiten bekommen ein Loch für ein Stück Filament (1,75 mm).':
+    'Für einen gedruckten Zapfen ist es hier zu schmal: Beide Seiten bekommen ein Loch für ein Stück Filament (1.75 mm).':
         'It is too narrow here for a printed peg: both sides get a hole for a piece of filament (1.75 mm).',
     'Der Zapfen passt, die Wand darum ist aber dünner als 1 mm.': 'The peg fits, but the wall around it is thinner than 1 mm.',
     'Hier sitzt der Zapfen auf der anderen Seite, weil dort zu wenig Platz für das Loch ist.':

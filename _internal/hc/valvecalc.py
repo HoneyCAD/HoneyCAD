@@ -107,7 +107,7 @@ def sizes(d):
 
 def _n(v, nd):
     """Zahl ohne Nullen am Ende (6,03 statt 6,030; 0,8 statt 0,800)"""
-    return _num(v, nd).rstrip('0').rstrip(',')
+    return _num(v, nd).rstrip('0').rstrip('.')
 
 
 def thread_text(d):
@@ -195,9 +195,9 @@ def cap(d):
         P = P.mirror((0.0, 0.0, 1.0)).translate((0.0, 0.0, h))
     notes = []
     if p < 0.9:
-        notes.append(T('Feines Gewinde (Steigung %s mm): mit 0,1 bis 0,12 mm Schichthöhe drucken.') % _num(p, 2))
+        notes.append(T('Feines Gewinde (Steigung %s mm): mit 0.1 bis 0.12 mm Schichthöhe drucken.') % _num(p, 2))
     if d['tol'] < 0.15:
-        notes.append(T('Weniger als 0,15 mm Spiel: gedruckte Feingewinde klemmen leicht - erst eine Kappe zur Probe drucken.'))
+        notes.append(T('Weniger als 0.15 mm Spiel: gedruckte Feingewinde klemmen leicht - erst eine Kappe zur Probe drucken.'))
     if d.get('valve') == 'own':
         notes.append(T('Eigenes Gewinde: Durchmesser und Steigung am Ventil messen (Gewindelehre oder Messschieber).'))
     elif d.get('valve') == 'dv':

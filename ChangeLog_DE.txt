@@ -2,6 +2,12 @@ HoneyCAD - Änderungen
 =====================
 (Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben. Englische Fassung: ChangeLog_EN.txt)
 
+0.186.0 - 2026-12-26
+- Zahlen stehen jetzt überall mit Punkt (2.5 mm), auch auf Deutsch, in Zeichnungen und Mal-Anleitungen. Große Zahlen trennt ein
+  Leerzeichen (1 954 004). Beim Eintippen gehen Punkt und Komma.
+- Duplikation (Taste O): Der Drehpunkt rastet beim Ziehen immer auf dem eingestellten Raster ein, dazu in der Mitte des Teils. Mit Strg
+  springt er an die Kanten. Neben dem Drehpunkt stehen seine Stelle und der Abstand zur Mitte.
+
 0.185.3 - 2026-12-26
 - Englische Oberfläche: Übrig gebliebene deutsche Texte sind übersetzt, zum Beispiel beim Aushöhlen, bei den Oberflächen-Mustern, im
   Verlauf und in den Menüs. Neue Teile zeigen auch im Namensfeld ihren englischen Namen.

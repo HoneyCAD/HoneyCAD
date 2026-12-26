@@ -32,9 +32,9 @@ def _mb(n):
 
 
 def _mb1(n):
-    """kleine Mengen genauer: 0,1 MB statt 0 MB"""
+    """kleine Mengen genauer: 0.1 MB statt 0 MB"""
     s = _mb(n) if n >= 9.5e6 else ('%.1f' % max(0.1, n / 1e6))
-    return s if i18n.LANG == 'en' else s.replace('.', ',')
+    return s
 
 
 def _date(d):

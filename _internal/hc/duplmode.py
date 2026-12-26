@@ -4,7 +4,8 @@
 """Duplikation (Taste O / Knopf), Bedienung. Am gewaehlten Objekt erscheinen:
   * Pfeile fuer X, Y und Z: ziehen = Kopien in einer Reihe, sauber Kante an Kante.
   * drei Ringe um den Drehpunkt: ziehen = Kopien im Kreis (Winkel je Stueck kommt von selbst, bis zum vollen Kreis).
-  * der Drehpunkt (Kreuz im Kreis), anfangs in der Mitte: ziehen verschiebt ihn gerade entlang X oder Y; er rastet an Kante und Mitte.
+  * der Drehpunkt (Kreuz im Kreis), anfangs in der Mitte: ziehen verschiebt ihn gerade entlang X oder Y, immer auf dem
+    eingestellten Raster der Platte (seit 0.186.0, Nutzer); dazu die Mitte des Teils, mit Strg seine Kanten.
   * Shift gedrueckt: es entstehen keine Kopien, das Teil wird durchgehend erweitert (hc/dupl.py: Lin, Rot, Muster, sweep).
 Loslassen setzt ab (ein Schritt Rueckgaengig). Danach lassen sich Stueckzahl, Abstand, Winkel und Laenge im Feld neben dem Icon noch
 aendern - wie Blenders "Adjust Last Operation"; auch das bleibt derselbe Rueckgaengig-Schritt.
@@ -404,7 +405,7 @@ class DuplMixin:
             st['hover'] = h
             self.request_redraw()
             if h is not None:
-                self.hint({'piv': 'Drehpunkt: ziehen verschiebt ihn gerade entlang X oder Y (rastet an Kanten und Mitte)',
+                self.hint({'piv': 'Drehpunkt: ziehen verschiebt ihn entlang X oder Y auf dem Raster (mit Strg an die Kanten des Teils)',
                            'lin': 'Pfeil: ziehen = Kopien in einer Reihe · mit Shift = das Teil durchgehend verlängern',
                            'rot': 'Ring: ziehen = Kopien im Kreis um den Drehpunkt · mit Shift = das Teil durchgehend im Kreis erweitern'}[h[0]])
         if h is not None:
@@ -543,6 +544,7 @@ class DuplMixin:
         if sh != self.dupl['shift']:
             self.dupl['shift'] = sh
             self._dupl_panel_shift()
+        d['strg'] = bool(e.state & 0x4)
         if d['what'] == 'rot':                                   # Winkel weiterzaehlen (auch ueber 180 Grad hinaus)
             if d['edge']:
                 d['raw'] = ((e.x - d['x']) * d['tan'][0] + (e.y - d['y']) * d['tan'][1]) / d['tan'][2]
@@ -816,21 +818,20 @@ class DuplMixin:
         val = P0[i] + s - d['sx'][i]
         mn, mx = self._dupl_box()
         cen = 0.5 * (mn + mx)
-        best = None
-        for t, name in ((mn[i], 'Kante'), (mx[i], 'Kante'), (cen[i], 'Mitte')):
-            w = abs(val - t) * ppm
-            if w < 9.0 and (best is None or w < best[0]):
-                best = (w, float(t), name)
-        if best is not None:
-            val = best[1]
+        # Halte: die Rasterlinien der Platte (wie beim Verschieben von Teilen) und die Mitte des Teils, der naechste gilt. Kein Magnet mit
+        # Fangweite: der hielt den Punkt neben Mitte und Kanten fest, dort war das Raster nicht einstellbar. Strg: Kanten und Mitte
+        if d.get('strg'):
+            halt = ((float(mn[i]), 'Kante'), (float(cen[i]), 'Mitte'), (float(mx[i]), 'Kante'))
         else:
-            sn = float(self.snap or 0.0) or 0.1                  # Raster ab der Mitte: der Abstand wird eine glatte Zahl
-            val = cen[i] + round((val - cen[i]) / sn) * sn
+            sn = float(self.snap or 0.0) or 0.1
+            halt = ((float(cen[i]), 'Mitte'), (round(round(val / sn) * sn, 6), None))
+        val, name = min(halt, key=lambda h: abs(val - h[0]))
         P = np.array(P0)
         P[i] = val
         home = float(np.abs(P[:2] - cen[:2]).max()) < 1e-9
         self.dupl['piv'] = None if home else [float(v) for v in P]
-        d['text'] = '%s  %s mm' % (NAMES[i], _num(val - cen[i], 2)) + ('  ·  ' + T(best[2]) if best else '')
+        r = math.hypot(P[0] - cen[0], P[1] - cen[1])             # Stelle auf der Platte (wie Position X/Y) und Radius des Kreises
+        d['text'] = '%s  %s mm' % (NAMES[i], _num(val, 2)) + ('  ·  ' + T(name) if name else '') + ('  ·  ' + T('Abstand %s mm') % _num(r, 2) if r > 1e-6 else '')
         self.request_redraw()
 
     # ---- Loslassen und nachtraegliches Aendern
@@ -842,7 +843,7 @@ class DuplMixin:
         if not d.get('on'):
             st['hover'] = None
             if d['what'] == 'piv':
-                self.hint('Drehpunkt: ziehen verschiebt ihn gerade entlang X oder Y (rastet an Kanten und Mitte)')
+                self.hint('Drehpunkt: ziehen verschiebt ihn entlang X oder Y auf dem Raster (mit Strg an die Kanten des Teils)')
             self.request_redraw()
             return
         if d['what'] == 'piv':
@@ -1161,16 +1162,16 @@ class DuplMixin:
             return dict(gap=v)
         if k == 'step':
             if not 0.01 <= abs(v) <= 360.0:
-                self.nein('Duplikation: der Winkel muss zwischen 0,01° und 360° liegen')
+                self.nein('Duplikation: der Winkel muss zwischen 0.01° und 360° liegen')
                 return None
             return dict(step=abs(v), sign=sp['sign'] if v > 0 else -sp['sign'])
         if k == 'd':
             if v < 0.01:
-                self.nein('Duplikation: die Länge muss mindestens 0,01 mm sein')
+                self.nein('Duplikation: die Länge muss mindestens 0.01 mm sein')
                 return None
             return dict(d=v)
         if not 0.01 <= abs(v) <= 360.0:
-            self.nein('Duplikation: der Winkel muss zwischen 0,01° und 360° liegen')
+            self.nein('Duplikation: der Winkel muss zwischen 0.01° und 360° liegen')
             return None
         return dict(deg=v)
 

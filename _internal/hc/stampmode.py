@@ -42,7 +42,7 @@ def _part_name(key, n):
 
 def _mm(v):
     """wie eingetippt, ohne Nullen am Ende (0,12 bleibt 0,12)"""
-    return _num(v, 2).rstrip('0').rstrip(',')
+    return _num(v, 2).rstrip('0').rstrip('.')
 
 
 class StampMixin:
@@ -319,7 +319,7 @@ class StampMixin:
         t.check('Loch im Boden (Motivplatte herausdrücken)', st['hole'], lambda v: self._stamp_set('hole', v, rebuild=True))
         if st['hole']:
             t.slider('Loch-Ø', 2.0, 20.0, st['hole_d'], lambda v: self._stamp_set('hole_d', v), step=0.5, nd=2)
-            t.hint('Mittig im Boden, unten 0,4 mm gefast: Durch das Loch lässt sich die Motivplatte von unten herausdrücken. '
+            t.hint('Mittig im Boden, unten 0.4 mm gefast: Durch das Loch lässt sich die Motivplatte von unten herausdrücken. '
                    'Vor dem Gießen das Loch von unten mit Klebeband abkleben.')
         t.check('Füllkerbe innen', st['fill_mark'], lambda v: self._stamp_set('fill_mark', v))
         t.check('Füllmenge außen aufdrucken', st['fill_text'], lambda v: self._stamp_set('fill_text', v))
@@ -327,7 +327,7 @@ class StampMixin:
                  unit='g/cm³', nd=2)
         t.hint('Innen an beiden Stirnwänden sitzt die Füllkerbe: bis zu ihrer Unterkante gießen, dann den Stempel einhängen - '
                'seine Grate tauchen ein, und das Silikon steigt bis unter seine Platte. Außen auf der Längswand steht die '
-               'Füllmenge, 0,4 mm erhaben: Silikon in g aufgerundet + 4 g (Reste im Becher). Die Dichte bestimmt die Gramm.')
+               'Füllmenge, 0.4 mm erhaben: Silikon in g aufgerundet + 4 g (Reste im Becher). Die Dichte bestimmt die Gramm.')
         t.check('Rastkugeln (an jeder Wand eine)', st['balls'], lambda v: self._stamp_set('balls', v))
         t.slider('Kugel-Ø', 1.0, 4.0, st['ball_d'], lambda v: self._stamp_set('ball_d', v), step=0.1, nd=2)
         t.slider('Kugel steht vor', 0.1, 1.5, st['ball_out'], lambda v: self._stamp_set('ball_out', v), step=0.05, nd=2)
@@ -352,7 +352,7 @@ class StampMixin:
         for key, label in TOLS:
             t.slider(label, 0.0, 1.0, st[key], lambda v, key=key: self._stamp_set(key, v), step=0.01, nd=2)
         t.hint('Unterschied der Maße in mm: Das Teil ist um so viel kleiner als seine Öffnung (je Seite die Hälfte), auf '
-               '0,01 mm genau eintippbar.')
+               '0.01 mm genau eintippbar.')
         t.head('Stempelkissen (grau)')
         t.chips([(k, '%s × %s mm' % (_num(w, 0), _num(h, 0))) for k, w, h in sp.PADS], 3, {st['pad']},
                 lambda k: self._stamp_set('pad', k, rebuild=True),
@@ -376,7 +376,7 @@ class StampMixin:
         t.check('Höhe angleichen (alle Teile gleich tief)', st['same_h'], lambda v: self._stamp_set('same_h', v))
         t.check('Abdruck spiegelverkehrt', st['mirror'], lambda v: self._stamp_set('mirror', v))
         t.slider('Rand um das Motiv', 0.5, 20.0, st['margin'], lambda v: self._stamp_set('margin', v), step=0.5, nd=2)
-        t.hint('Das Motiv steht als Relief unter dem Unterteil, so hoch wie eingestellt (üblich sind 1,5 bis 2 mm). Ohne Haken '
+        t.hint('Das Motiv steht als Relief unter dem Unterteil, so hoch wie eingestellt (üblich sind 1.5 bis 2 mm). Ohne Haken '
                'liest sich der Abdruck wie das Motiv von oben in der Ansicht.')
         t.head('Unterteil (grün)')
         t.slider('Höhe des Unterteils', 10.0, 60.0, st['base_h'], lambda v: self._stamp_set('base_h', v), step=0.5, nd=1)
@@ -396,7 +396,7 @@ class StampMixin:
         t.slider('Steigung', 3.0, 6.0, st['pitch'], lambda v: self._stamp_set('pitch', v), step=0.5, nd=1)
         t.slider('Spiel im Gewinde', 0.0, 1.0, st['tol_thread'], lambda v: self._stamp_set('tol_thread', v), step=0.01, nd=2)
         t.hint('Grobes Gewinde: Flanken 45 Grad, Grat und Grund flach - druckt senkrecht ohne Stützen und ohne scharfe Kanten. '
-               'Spiel = Unterschied der Maße (je Seite die Hälfte), auf 0,01 mm genau eintippbar.')
+               'Spiel = Unterschied der Maße (je Seite die Hälfte), auf 0.01 mm genau eintippbar.')
         t.head('Stempelkissen (grau)')
         t.chips([(k, '%s × %s mm' % (_num(w, 0), _num(h, 0))) for k, w, h in sp.PADS], 3, {st['pad']},
                 lambda k: self._stamp_set('pad', k, rebuild=True),

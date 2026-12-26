@@ -1493,7 +1493,7 @@ def plan(M, st, memo=None):
     over = sum((math.pi * f['r'] ** 2 + 4.0 * f['r'] * f['l']) * (st['top'] - need) / 1000.0 for f in C['mouth'])
     if over >= 5.0:
         notes.append(('Über der Figur stehen %s mm Silikon in der Öffnung - %s mm reichen und sparen etwa %s ml („Über der Figur“)',
-                      (('%.1f' % st['top']).rstrip('0').rstrip('.').replace('.', ','), '%.0f' % need, '%.0f' % over)))
+                      (('%.1f' % st['top']).rstrip('0').rstrip('.'), '%.0f' % need, '%.0f' % over)))
     if C['narrow'][0] < NARROW:
         warn.append(('Engstelle: %s mm über der Platte sind nur %s mm² frei - dort läuft das Silikon langsam',
                      ('%.0f' % (C['narrow'][1] - zp), '%.0f' % C['narrow'][0])))

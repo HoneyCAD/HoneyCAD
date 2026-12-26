@@ -115,7 +115,7 @@ class HollowError(Exception):
 
 def _de(v):
     """Zahl deutsch, ohne ueberfluessige Nullen."""
-    return ('%.2f' % v).rstrip('0').rstrip('.').replace('.', ',')
+    return ('%.2f' % v).rstrip('0').rstrip('.')
 
 
 # ------------------------------------------------------------------ Hilfen
@@ -696,7 +696,7 @@ def _lid_core(M, o):
         if pivot:
             rh = _rect_of(holes) if hb is not None else None
             if rh is None or rh[0] - ro[0] < PIVOT_MIN_WALL - 1e-9 or ro[2] - rh[2] < PIVOT_MIN_WALL - 1e-9:
-                raise HollowError('Ein Drehdeckel braucht an den Enden der Scharnierseite gerade Seitenwände, mindestens 0,8 mm dick, für seine Stifte.')
+                raise HollowError('Ein Drehdeckel braucht an den Enden der Scharnierseite gerade Seitenwände, mindestens 0.8 mm dick, für seine Stifte.')
             ya, za = rh[3] - HINGE_GAP - rk, top - rk
             x0, x1 = rh[0] + HINGE_GAP, rh[2] - HINGE_GAP
             if x1 - x0 < 4 * rk or (rh[3] - rh[1]) < 4 * rk + 4.0:
@@ -1080,7 +1080,7 @@ def _lid_core(M, o):
             raise HollowError('Die Wände sind zu dünn für die Nuten: mit diesem Spalt müssen sie mindestens %.1f mm dick sein. '
                               'Nimm einen kleineren Spalt oder dickere Wände.' % (SLIDE_KEEP + SLIDE_MIN_HOLD + gap))
         if th < 1.0 - 1e-9:
-            raise HollowError('Der Deckel ist zu dünn für seine Nuten: mach ihn mindestens 1,0 mm dick.')
+            raise HollowError('Der Deckel ist zu dünn für seine Nuten: mach ihn mindestens 1.0 mm dick.')
         if frame + th > height - 1.0:
             raise HollowError('Die Kiste ist für diesen Deckel zu flach. Nimm einen dünneren Deckel oder einen niedrigeren Rahmen.')
         z0 = ztop - th
@@ -1278,7 +1278,7 @@ def _lid_core(M, o):
         d_in = _reach(holes, cx, cyo, 0, -1) if not holes.is_empty() else None
         fw = (d_out - d_in) if (d_out is not None and d_in is not None) else 0.0
         if fw < 1.2 or height < 5.8:
-            raise HollowError('In der Wand ist kein Platz für eine Griffmulde: sie braucht eine mindestens 1,2 mm dicke Wand und 5,8 mm Höhe unter der Deckelkante.')
+            raise HollowError('In der Wand ist kein Platz für eine Griffmulde: sie braucht eine mindestens 1.2 mm dicke Wand und 5.8 mm Höhe unter der Deckelkante.')
         if (ob[2] - ob[0]) < 14.0:
             raise HollowError('Die Seite für den Griff ist zu kurz: eine Griffmulde braucht 14 mm.')
         dep = fw - NOTCH_SKIN

@@ -114,7 +114,7 @@ def angle_text(d):
         sl = slope(d)
     except Exception:   # noqa
         return ''
-    step = _num(360.0 / max(1, int(d.get('teeth', 1))), 2).rstrip('0').rstrip(',')
+    step = _num(360.0 / max(1, int(d.get('teeth', 1))), 2).rstrip('0').rstrip('.')
     if d.get('profile') == 'saw':
         return T('Flache Flanke %s° zur Fläche am Rand. Eine Kopie, um 180° um X gedreht, greift hinein - alle %s°.') % (_num(sl, 1), step)
     return T('%s° zwischen den Flanken am Rand. Eine Kopie, um 180° um X gedreht, greift hinein - alle %s°.') % (_num(180.0 - 2.0 * sl, 1), step)

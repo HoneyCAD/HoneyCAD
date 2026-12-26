@@ -19,7 +19,7 @@ VIEWS = {'front': (-90.0, 0.0), 'back': (90.0, 0.0), 'left': (180.0, 0.0), 'righ
          'iso': (-50.0, 25.0), 'front_left': (-135.0, 10.0), 'front_right': (-45.0, 10.0), 'back_left': (135.0, 10.0), 'back_right': (45.0, 10.0)}
 KINDS = {'peg_on_part': 'part', 'peg_on_body': 'body', 'loose_pin': 'pin', 'filament': 'fil', 'none': 'none'}
 NAMES = {v: k for k, v in KINDS.items()}
-NOTES = {'thin': 'zu schmal für einen gedruckten Zapfen: Loch für 1,75-mm-Filament als Stift', 'small': 'Zapfen passt, Wand aber unter 1 mm',
+NOTES = {'thin': 'zu schmal für einen gedruckten Zapfen: Loch für 1.75-mm-Filament als Stift', 'small': 'Zapfen passt, Wand aber unter 1 mm',
          'flip': 'Zapfen sitzt auf der anderen Seite, weil dort kein Platz für das Loch ist', 'none': 'kein Platz für einen Verbinder: kleben',
          'stuck': 'könnte beim Zusammenstecken anstoßen'}
 GUIDE = ('Ablauf: 1) split_view mode="candidates" zeigt nummerierte natürliche Körperteile (Naht liegt in Falten, Rillen, Stoffkanten); aus mehreren '
@@ -978,12 +978,12 @@ def register(api):
     ret = {'type': 'boolean', 'description': 'Bild mitschicken'}
     vid = {'type': 'string', 'description': 'Ansicht, zu der die Bildpunkte gehören (Standard: die letzte)'}
     conn = {'type': {'type': 'string', 'enum': list(KINDS), 'description': 'peg_on_part = Zapfen am Teil, Loch im Körper (Standard); peg_on_body = umgekehrt; loose_pin = loser Stift; '
-                     'filament = Loch für 1,75-mm-Filament; none = nur kleben'},
+                     'filament = Loch für 1.75-mm-Filament; none = nur kleben'},
             'shape': {'type': 'string', 'enum': list(bd.SHAPES)},
-            'tolerance': {'type': 'number', 'description': 'Spiel rundum in mm (Standard 0,2; beliebig genau)'},
+            'tolerance': {'type': 'number', 'description': 'Spiel rundum in mm (Standard 0.2; beliebig genau)'},
             'thickness_percent': {'type': 'number', 'description': 'Dicke des Zapfens, 100 = passend gewählt'},
             'length_percent': {'type': 'number', 'description': 'Länge des Zapfens, 100 = passend gewählt'},
-            'inner_gap': {'type': 'number', 'description': 'Spiel zwischen den Schnittflächen in mm (Standard 0,15; gilt ab 0,4 mm hinter der Naht, außen liegt der schmale Rand an)'}}
+            'inner_gap': {'type': 'number', 'description': 'Spiel zwischen den Schnittflächen in mm (Standard 0.15; gilt ab 0.4 mm hinter der Naht, außen liegt der schmale Rand an)'}}
     add('split_start', 'beginnen: Figur in Körperteile zerlegen, die sich drucken und zusammenstecken lassen. Öffnet das Fenster (der Nutzer sieht zu), sucht natürliche Übergänge '
         '(5–30 s) und gibt Teile, Empfehlungen und eine Kurzanleitung zurück.',
         S({'id': dict(whole, description='ID des Objekts (list_objects)'), 'show_window': dict(yes, description='Fenster zeigen (Standard true)')}, ['id']), t_start, title='Separieren beginnen')

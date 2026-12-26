@@ -48,7 +48,7 @@ PLAIN = []                 # (fuer Tests) Rundungen, bei denen ein Band einfach 
 
 def _num(v, nd=1):
     s = ('%.' + str(nd) + 'f') % v
-    return (s.rstrip('0').rstrip('.') if '.' in s else s).replace('.', ',')
+    return (s.rstrip('0').rstrip('.') if '.' in s else s)
 
 
 # ------------------------------------------------------------------ Schriften und Umrisse
@@ -579,7 +579,7 @@ def build(d):
         notes.append(T('Einlassen auf %s mm begrenzt.') % _num(sink, 2))
     if mode == 'in' and t > Tk - 0.8:
         t = Tk - 0.8
-        notes.append(T('Die Schrift reicht höchstens bis 0,8 mm vor die Rückseite: %s mm tief.') % _num(t, 2))
+        notes.append(T('Die Schrift reicht höchstens bis 0.8 mm vor die Rückseite: %s mm tief.') % _num(t, 2))
     # ---- Magnete (Rueckseite)
     mag = _magnets(L, d, notes) if d['mag_on'] else None
     free = Tk - (t if mode == 'in' else sink)                    # Material hinter der Schrift
@@ -587,7 +587,7 @@ def build(d):
         raise MechError(T('Magnet (%s mm tief) und Schrift passen nicht hintereinander in den Großbuchstaben (%s mm dick). Mach ihn mindestens %s mm dick.')
                         % (_num(mag['depth'], 2), _num(Tk, 1), _num(Tk - free + mag['depth'] + 0.8, 1)))
     if mag and free - mag['depth'] < 0.79:
-        notes.append(T('Vor dem Magneten bleiben nur %s mm - ab 0,8 mm ist es sicher dicht.') % _num(free - mag['depth'], 2))
+        notes.append(T('Vor dem Magneten bleiben nur %s mm - ab 0.8 mm ist es sicher dicht.') % _num(free - mag['depth'], 2))
     # ---- Stifte
     pins, psize, plan, pin_len = [], 0.0, None, 0.0
     if mode == 'pins' and d['pins_on']:
@@ -710,7 +710,7 @@ def build(d):
             notes.append(T('Es passt kein Stift: Schrift kräftiger oder größer machen, oder die Teile kleben.'))
     lt = thin_share(S)
     if lt >= 3.0:
-        notes.append(T('Haarlinien unter %s mm druckt eine 0,4er Düse nicht sicher: „Striche kräftiger“ +%s mm hilft.') % (
+        notes.append(T('Haarlinien unter %s mm druckt eine 0.4er Düse nicht sicher: „Striche kräftiger“ +%s mm hilft.') % (
             _num(SAFE, 1), _num(bolder(S, SAFE / 2.0), 1)))
     # ---- Teile, Farben, Ablage
     cl, cs_ = d['color'], d['color2']

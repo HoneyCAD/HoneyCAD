@@ -453,20 +453,20 @@ def axis_tint(axis, base=None, t=None):
 
 
 def fmt(v):
-    """Zahl fuer die Anzeige: hoechstens drei Stellen, auf Deutsch mit Komma. Bis 0.176.0 stand hier immer ein Punkt - ein Modell von
-    1,405 mm hiess dann „1.405“ und las sich wie 1405 mm (Nutzer, Import von anubis_sekhmet.stl). Eingaben gehen mit beidem."""
+    """Zahl fuer die Anzeige: hoechstens drei Stellen, in jeder Sprache mit Punkt (Nutzer 2026-12-26; vorher auf Deutsch mit Komma).
+    Damit „1.405“ nie wie 1405 aussieht, trennt fmt_n Tausender mit einem Leerzeichen. Eingaben gehen mit Punkt und Komma."""
     s = ('%.3f' % v).rstrip('0').rstrip('.')
     s = '0' if s in ('-0', '') else s
-    return s.replace('.', ',') if i18n.LANG == 'de' else s
+    return s
 
 
 fmt_de = fmt
 
 
 def fmt_n(n):
-    """Ganze Zahl mit Tausendertrennung: 1.954.004 (Deutsch) bzw. 1,954,004"""
+    """Ganze Zahl mit Tausendertrennung: 1 954 004 (festes Leerzeichen; der Punkt ist das Dezimalzeichen)"""
     s = '{:,}'.format(int(n))
-    return s.replace(',', '.') if i18n.LANG == 'de' else s
+    return s.replace(',', '\u00a0')
 
 
 # Abschnitte des Eigenschaften-Felds: (Titel, Farbe, Zeichen) - dezente Toenung von Kopf und Rand
@@ -1850,8 +1850,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
                     'Hälfte nach außen (Löcher im Objekt werden kleiner). Bei einem Loch-Objekt wird das Loch größer.')
     TOL_TIP_MINUS = ('Objekt um die Toleranz verkleinern: jedes Maß wird um den Wert kleiner, die Oberfläche wandert rundum um die '
                      'Hälfte nach innen (Löcher im Objekt werden größer). Bei einem Loch-Objekt wird das Loch kleiner.')
-    TOL_TIP_FIELD = ('Toleranz in mm (genau auf 0,01 mm, z. B. 0,12 oder 0,15): um so viel ändert ein Druck auf + oder − jedes '
-                     'Maß. Pfeiltasten: ±0,01 mm')
+    TOL_TIP_FIELD = ('Toleranz in mm (genau auf 0.01 mm, z. B. 0.12 oder 0.15): um so viel ändert ein Druck auf + oder − jedes '
+                     'Maß. Pfeiltasten: ±0.01 mm')
     TOL_TIP_BLOCK = ('Block: angekreuzte Achsen bekommen beim Druck auf + oder − keine Toleranz (z. B. Z ankreuzen: nur Breite und '
                      'Tiefe ändern sich, die Höhe bleibt genau gleich)')
     TOL_TIP_RESET = 'Toleranz des gewählten Objekts ganz entfernen: es bekommt genau die Maße zurück, die es ohne Toleranz hatte'
@@ -1972,7 +1972,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             v = self._tol_parse(self.tol_var.get())
         except ValueError:
             if not quiet:
-                self.nein('Toleranz: bitte eine Zahl in mm eingeben, z. B. 0,12')
+                self.nein('Toleranz: bitte eine Zahl in mm eingeben, z. B. 0.12')
             self.tol_var.set(self._tol_text(old))
             return old
         v = round(v, 6)
@@ -1997,7 +1997,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
                     T('So feine Unterschiede kann kein 3D-Drucker drucken. Möglich ist alles ab %s mm.') % mi if v > 0 else
                     T('Möglich ist alles ab %s mm. Kleiner machen geht mit dem Knopf −.') % mi,
                     (T('Im Feld steht jetzt wieder %s mm, am Objekt hat sich nichts geändert.') % _of._de(old),
-                     'Damit Teile gut ineinander passen, haben sich 0,15 mm bewährt.'),
+                     'Damit Teile gut ineinander passen, haben sich 0.15 mm bewährt.'),
                     e.winfo_rootx(), e.winfo_rooty() + e.winfo_height() // 2)
 
     def _tol_nudge(self, direction):
@@ -3066,7 +3066,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         elif sv:
             n_ = len(newb)
             how = {'cyl': 'um die Achse', 'all': 'rundum', 'flat': 'Stempel'}.get(_sf.LAST.get('proj'), '')
-            self.surf_info.configure(text='%s Dreiecke, %s%s' % ('{:,}'.format(n_).replace(',', '.'), how,
+            self.surf_info.configure(text='%s Dreiecke, %s%s' % (fmt_n(n_), how,
                                                                (', %d Muster am Umfang' % _sf.LAST['count']) if _sf.LAST.get('proj') == 'cyl' and _sf.LAST.get('count') else ''))
             self.hint('Oberfl\u00e4che aufgebracht: %s (%.1f s)' % (_sf.PATTERNS[sv['pattern']][0], time.perf_counter() - t0))
         else:
@@ -4703,7 +4703,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
                            [k for k, _l, _t in IMPORT_REDUCE] else 'none')
         rb0 = 7
         if big:                                    # Aufloesung waehlen (seit 0.112.7)
-            tk.Label(win, text=T('Auflösung (die Datei hat %s Dreiecke)') % '{:,}'.format(ntri).replace(',', '.'), bg=PANEL, fg=FG,
+            tk.Label(win, text=T('Auflösung (die Datei hat %s Dreiecke)') % fmt_n(ntri), bg=PANEL, fg=FG,
                      font=FONT_B).grid(row=7, column=0, columnspan=3, padx=14, pady=(12, 2), sticky='w')
             rf = tk.Frame(win, bg=PANEL)
             rf.grid(row=8, column=0, columnspan=3, padx=14, sticky='w')
@@ -4728,11 +4728,11 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
                     return
                 i_ = r[1]
                 est.configure(text=T('%s Dreiecke statt %s (%d %%), gemessen höchstens %s mm Abweichung') % (
-                    '{:,}'.format(i_['tris']).replace(',', '.'), '{:,}'.format(ntri).replace(',', '.'),
+                    fmt_n(i_['tris']), fmt_n(ntri),
                     round(100.0 * i_['tris'] / max(1, ntri)), fmt_de(round(i_['dev'], 3))))
             tk.Label(win, text=T('Die Abweichung gilt für die oben eingestellte Größe. Ausgedünnt wird nur, wo die Form es erlaubt:\n'
                                  'an Kanten und feinen Details (Augen, Rinde, Schrift) bleiben die Punkte, glatte Flächen\n'
-                                 'bekommen größere Dreiecke. 0,1 mm sieht man beim FDM-Druck nicht.'), bg=PANEL, fg=MUTED,
+                                 'bekommen größere Dreiecke. 0.1 mm sieht man beim FDM-Druck nicht.'), bg=PANEL, fg=MUTED,
                      font=FONT, justify='left').grid(row=10, column=0, columnspan=3, padx=14, pady=(2, 0), sticky='w')
             Btn(win, T('Vorab ausrechnen'), calc, T('Dreiecke und gemessene Abweichung dieser Stufe zeigen (dauert bei großen Dateien '
                                                     'einige Sekunden)'), self, padx=8).grid(row=11, column=0, padx=14, pady=(6, 0),
@@ -7669,7 +7669,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
                 self.hint('Maximaler Rundungsradius: 5 mm')
             elif 0 < val < 0.1:
                 val = 0.1
-                self.hint('Kleinster Rundungsradius: 0,1 mm')
+                self.hint('Kleinster Rundungsradius: 0.1 mm')
             self.var['fillet'].set(fmt(val))
             if single and abs(val - (sc.round_state(sel[0]) or (0.0, 0))[0]) < 1e-9:
                 return

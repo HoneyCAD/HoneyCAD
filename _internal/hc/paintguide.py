@@ -511,7 +511,7 @@ def _legend(pg, used, paint_of, tv, where, multi, y, min_mm2):
         pg.text(x + 11.0, yy + 4.2, cp.PAINT_NUM[pid], 9.5, DARK, True)
         pg.text(x + 19.5, yy + 4.2, cp.PAINT_NAME[pid], 8, DARK)
         a = 100.0 * share.get(pid, 0) / total
-        info = ('%.0f %%' % a) if a >= 1 else ('%.1f %%' % a).replace('.', ',')
+        info = ('%.0f %%' % a) if a >= 1 else ('%.1f %%' % a)
         if multi:
             t = sorted(where.get(pid, ()), key=lambda t: (t[1], t[0]))
             info += '  ' + (', '.join(tile_name(i, j) for i, j in t) if t else '-')
@@ -520,4 +520,4 @@ def _legend(pg, used, paint_of, tv, where, multi, y, min_mm2):
             pg.rect(x + colw - 4.0 - 7.0 * (m + 1) + 1.5, yy + 1.2, 4.5, 3.2, cp.hex_rgb(h), (150, 150, 155), 0.15)
     yy = y + half * 7.2 + 3.0
     pg.text(MARGIN, yy, T('Linie und Punkt zeigen auf die Fläche, die diese Farbe bekommt. Flächen unter %s mm² haben keine Linie '
-            '(im Bild zu sehen). Kleine Kästchen rechts: Farbe im Modell.') % ('%g' % min_mm2).replace('.', ','), 7.0, (90, 90, 95))
+            '(im Bild zu sehen). Kleine Kästchen rechts: Farbe im Modell.') % ('%g' % min_mm2), 7.0, (90, 90, 95))

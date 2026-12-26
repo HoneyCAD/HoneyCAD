@@ -147,7 +147,7 @@ class ModelDialog(CymkDialog):
         self.info = dict(A=A, lb=lb, cols=cols, box=(mn, mxx))
         self.l_name.configure(text=self._title()[:60])
         self.l_info.configure(text=T('%s Dreiecke · %d Farben · %s × %s × %s mm') % (
-            ('{:,}'.format(len(A))).replace(',', '.'), len(cols), _fmt(mxx[0] - mn[0], 1), _fmt(mxx[1] - mn[1], 1), _fmt(mxx[2] - mn[2], 1)))
+            ('{:,}'.format(len(A))).replace(',', '\u00a0'), len(cols), _fmt(mxx[0] - mn[0], 1), _fmt(mxx[1] - mn[1], 1), _fmt(mxx[2] - mn[2], 1)))
         self.cam.yaw, self.cam.pitch = -90.0, 12.0
         self.cam.fit(list(mn), list(mxx))
         self.recompute()
@@ -191,7 +191,7 @@ class ModelDialog(CymkDialog):
         kg = lambda g: (_fmt(g / 1000.0, 1) + ' kg') if g >= 1000 else (_fmt(g, 0) + ' g')
         self.l_res.configure(text='\n'.join([
             T('%d Mischungen aus 5 Rollen · %d Schichten, im Mittel %s Rollen je Schicht') % (p.n_mix, p.layers, _fmt(p.per_layer, 1)),
-            T('Filamentwechsel (Schätzung): %s') % '{:,}'.format(p.swaps).replace(',', '.'),
+            T('Filamentwechsel (Schätzung): %s') % '{:,}'.format(p.swaps).replace(',', '\u00a0'),
             T('Farbabweichung dE: im Mittel %s, höchstens %s') % (_fmt(p.de_mean, 1), _fmt(p.de_max, 1))]))
         warn = [T('Mit einer Düse und AMS: etwa %s bis %s Spülabfall und grob %d Stunden nur für die Wechsel. Mit Werkzeugwechsler oder '
                   'Wechselkopf entfällt das Spülen fast ganz.') % (kg(p.swaps * g0), kg(p.swaps * g1), round(p.swaps * SEC_PER_SWAP / 3600.0))]

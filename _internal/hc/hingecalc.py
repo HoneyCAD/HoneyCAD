@@ -422,11 +422,11 @@ def living_hinge(d):
         H = _union(holes)
         M = M - _union([H, H.mirror((0.0, 1.0, 0.0))])
     layers = wt / 0.2
-    facts = [(T('Steg'), T('%s mm dick (%s Lagen bei 0,2 mm), %s mm lang') % (_de(wt), _de(layers, 1), _de(g, 1)))]
+    facts = [(T('Steg'), T('%s mm dick (%s Lagen bei 0.2 mm), %s mm lang') % (_de(wt), _de(layers, 1), _de(g, 1)))]
     if layers < 2.0 - 1e-9:
-        notes.append(T('Unter zwei Lagen reißt der Steg leicht - mindestens 0,4 mm bei 0,2-mm-Schichten.'))
+        notes.append(T('Unter zwei Lagen reißt der Steg leicht - mindestens 0.4 mm bei 0.2-mm-Schichten.'))
     if wt > 0.8 + 1e-9:
-        notes.append(T('Über 0,8 mm wird der Steg steif und bricht beim Biegen eher - 0,4 bis 0,6 mm sind üblich.'))
+        notes.append(T('Über 0.8 mm wird der Steg steif und bricht beim Biegen eher - 0.4 bis 0.6 mm sind üblich.'))
     return dict(parts=[dict(mesh=M, flat=M, color=d['color'], name=T(LABEL['hg_living']))], facts=facts, notes=notes, pieces=(M,),
                 k=dict(L=L))
 

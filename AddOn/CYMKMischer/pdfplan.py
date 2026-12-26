@@ -219,11 +219,11 @@ def _ranges(zs):
 
 
 def _de(v):
-    return ('%.1f' % v).replace('.', ',')
+    return ('%.1f' % v)
 
 
 def _mm(v, d=2):
-    return ('%.*f' % (d, v)).replace('.', ',')
+    return ('%.*f' % (d, v))
 
 
 def build(data, tr=None):

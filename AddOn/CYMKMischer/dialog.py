@@ -31,7 +31,7 @@ class _Stale(Exception):
 
 
 def _fmt(v, d=2):
-    return ('%.*f' % (d, v)).rstrip('0').rstrip('.').replace('.', ',') if d else '%d' % v
+    return ('%.*f' % (d, v)).rstrip('0').rstrip('.') if d else '%d' % v
 
 
 def _num(s):
@@ -495,7 +495,7 @@ class CymkDialog:
     def _td_edited(self, role):
         v = _num(self.v_td[role].get())
         if v is None or not (0.05 <= v <= 100):
-            self.stat.configure(text=T('TD bitte zwischen 0,05 und 100 eingeben.'))
+            self.stat.configure(text=T('TD bitte zwischen 0.05 und 100 eingeben.'))
             return
         self.st['edits'].setdefault(role, {})['td'] = v
         self._changed()
@@ -722,7 +722,7 @@ class CymkDialog:
         xa = sw + 4
         xp = xa + fnt.measure('→') + 4
         xn = xp + sw + 8
-        xd = xn + nw + 6 + fnt.measure('00,0')
+        xd = xn + nw + 6 + fnt.measure('00.0')
         xc = xd + 10
         cw = max(6, sw // 2 - 1)
         line = '#3a3a3a'

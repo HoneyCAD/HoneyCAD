@@ -481,7 +481,7 @@ def decor(d, TH, Z, R0, dR0, info=None):
                     info['pattern'] = (n, 0, cell, cell * float(d['p_stretch']))
             M = np.ones_like(P)
             if cell < 1.6:
-                notes.append(T('Das Muster ist feiner als 1,6 mm - so feine Rippen verlaufen beim Drucken. Weniger Wiederholungen wählen.'))
+                notes.append(T('Das Muster ist feiner als 1.6 mm - so feine Rippen verlaufen beim Drucken. Weniger Wiederholungen wählen.'))
         elif kind == 'image':
             A = image_edit(d)
             if A is None:

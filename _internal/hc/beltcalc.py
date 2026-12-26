@@ -29,13 +29,13 @@ PROFILES = {
     'HTD3M': dict(name='HTD 3M', p=3.0, h=1.17, H=2.4, u=0.381, kind='htd', R=0.87, w=1.78, r=0.28),
     'HTD5M': dict(name='HTD 5M', p=5.0, h=2.06, H=3.8, u=0.5715, kind='htd', R=1.49, w=3.05, r=0.43),
     'HTD8M': dict(name='HTD 8M', p=8.0, h=3.36, H=6.0, u=0.6858, kind='htd', R=2.50, w=5.15, r=0.75),
-    'T2.5': dict(name='T2,5', p=2.5, h=0.7, H=1.3, u=0.30, kind='trap', tip=1.0, ang=40.0, r=0.2),
+    'T2.5': dict(name='T2.5', p=2.5, h=0.7, H=1.3, u=0.30, kind='trap', tip=1.0, ang=40.0, r=0.2),
     'T5': dict(name='T5', p=5.0, h=1.2, H=2.2, u=0.415, kind='trap', tip=1.8, ang=40.0, r=0.4),
     'T10': dict(name='T10', p=10.0, h=2.5, H=4.5, u=0.93, kind='trap', tip=3.5, ang=40.0, r=0.6),
     'AT5': dict(name='AT5', p=5.0, h=1.2, H=2.7, u=0.615, kind='trap', tip=2.5, ang=50.0, r=0.4),
-    'MXL': dict(name='MXL (2,032 mm)', p=2.032, h=0.51, H=1.2, u=0.254, kind='trap', root=1.14, ang=40.0, r=0.13),
-    'XL': dict(name='XL (5,08 mm)', p=5.08, h=1.27, H=2.3, u=0.254, kind='trap', root=2.57, ang=50.0, r=0.38),
-    'L': dict(name='L (9,525 mm)', p=9.525, h=1.91, H=3.5, u=0.381, kind='trap', root=4.65, ang=40.0, r=0.51),
+    'MXL': dict(name='MXL (2.032 mm)', p=2.032, h=0.51, H=1.2, u=0.254, kind='trap', root=1.14, ang=40.0, r=0.13),
+    'XL': dict(name='XL (5.08 mm)', p=5.08, h=1.27, H=2.3, u=0.254, kind='trap', root=2.57, ang=50.0, r=0.38),
+    'L': dict(name='L (9.525 mm)', p=9.525, h=1.91, H=3.5, u=0.381, kind='trap', root=4.65, ang=40.0, r=0.51),
 }
 ORDER = ['GT2', 'GT3', 'GT5', 'HTD3M', 'HTD5M', 'HTD8M', 'T2.5', 'T5', 'T10', 'AT5', 'MXL', 'XL', 'L']
 

@@ -339,7 +339,7 @@ def _select(p, st, i):
         q = st['stroke']
         r = float(q.get('size', 1.0)) / 2.0
         if not 0.02 <= r <= 500:
-            raise ValueError('stroke.size: Durchmesser in mm zwischen 0,04 und 1000.')
+            raise ValueError('stroke.size: Durchmesser in mm zwischen 0.04 und 1000.')
         if q.get('points3d'):
             hits = []
             for a in q['points3d']:
@@ -751,7 +751,7 @@ def register(api):
         S({'steps': {'type': 'array', 'items': step, 'minItems': 1, 'maxItems': 200}, 'return_view': {'type': 'boolean'},
            'view_mode': {'type': 'string', 'enum': ['regions', 'paint', 'print', 'relief', 'plain']}}, ['steps']), t_paint, title='Malen')
     add('paint_regions', 'Colorierer: Teilflächen auflisten und die Erkennung einstellen. level = Grad, ab dem eine Rille trennt (3–60, Standard 8; '
-        'kleiner = mehr Flächen), gap = mm, so breite Lücken in einer Rille gelten als geschlossen (Standard 0,6). Nummern ändern sich mit level/gap.',
+        'kleiner = mehr Flächen), gap = mm, so breite Lücken in einer Rille gelten als geschlossen (Standard 0.6). Nummern ändern sich mit level/gap.',
         S({'level': num, 'gap': num, 'min_area': {'type': 'number', 'description': 'nur Flächen ab so vielen mm²'},
            'limit': {'type': 'integer', 'minimum': 1, 'maximum': 1000}}), t_regions, title='Teilflächen')
     add('paint_colors', 'Colorierer: benannte Farben und – mit dem Add-on „CYMK Mischer“ – wie eine Farbe aus 5 Rollen gedruckt aussieht (Rezept, '
@@ -759,7 +759,7 @@ def register(api):
         S({'check': {'type': 'array', 'items': {'type': 'string'}, 'maxItems': 100}}), t_colors, write=False, title='Farben prüfen')
     add('paint_undo', 'Colorierer: Schritte der laufenden Bemalung zurücknehmen (redo=true: wiederholen).',
         S({'steps': {'type': 'integer', 'minimum': 1, 'maximum': 60}, 'redo': {'type': 'boolean'}}), t_undo, title='Malschritt zurücknehmen')
-    add('paint_tidy', 'Colorierer: Farbflecken unter min_area mm² (Standard 0,3) an die Nachbarfarbe geben. Vorher rücken Farbgrenzen in die Mitte der '
+    add('paint_tidy', 'Colorierer: Farbflecken unter min_area mm² (Standard 0.3) an die Nachbarfarbe geben. Vorher rücken Farbgrenzen in die Mitte der '
         'Rille, in der sie liegen (borders=false: nicht); smooth = mm (z. B. 0.3) glättet dazu ausgefranste Farbränder auf ebenen Stellen.',
         S({'min_area': num, 'smooth': num, 'borders': {'type': 'boolean'}}), t_tidy,
         title='Flecken aufräumen')

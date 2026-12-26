@@ -35,7 +35,7 @@ AX_NAMES = 'XYZ'
 SILICONE_TITLE = 'Silikon entfernen – was hilft, was nicht'
 SILICONE_INFO = (
     ('Was nicht hilft',
-     'Aceton, Isopropanol (auch 99,9 %), Spülmittel und Wasser lösen Silikon kaum: Es ist unpolar und löst sich vor allem in '
+     'Aceton, Isopropanol (auch 99.9 %), Spülmittel und Wasser lösen Silikon kaum: Es ist unpolar und löst sich vor allem in '
      'Benzin-artigen Lösemitteln.'),
     ('Flüssig, bevor es aushärtet',
      'Nicht verschmieren: mit Spatel oder Küchenpapier aufnehmen, Reste trocken abwischen (fusselfreies Werkstatt-Papier). '
@@ -259,7 +259,7 @@ class MoldMixin:
             k, ext, sp = P['k'], hi - lo, P['d']['wall_clr']
             a, b = [i for i in range(3) if i != k]
             s += '\n' + T('Außenwand %s mm dick, innen %s × %s mm (Spiel %s mm je Seite), %s mm hoch') % (
-                _num(P['d']['wall_t'], 2).rstrip('0').rstrip(','), _num(ext[a] + 2 * sp, 2), _num(ext[b] + 2 * sp, 2), _num(sp, 2),
+                _num(P['d']['wall_t'], 2).rstrip('0').rstrip('.'), _num(ext[a] + 2 * sp, 2), _num(ext[b] + 2 * sp, 2), _num(sp, 2),
                 _num(ext[k], 1))
         for txt, args in P['notes']:
             s += '\n' + T(txt) % args
@@ -398,7 +398,7 @@ class MoldMixin:
             t.slider('Wanddicke', 1.0, 20.0, st['wall_t'], lambda v: self._mold_set('wall_t', v), step=0.5, nd=2)
             t.slider('Spiel je Seite', 0.0, 1.0, st['wall_clr'], lambda v: self._mold_set('wall_clr', v), step=0.01, nd=2)
         t.hint('Ein Rohr, das über die zusammengesetzte Form geschoben wird: Es hält die Teile zusammen und deckt die Fugen ab. '
-               'Innen ist es um das Spiel je Seite größer als der Block (0,15 mm sitzt stramm - geht es zu schwer, mehr Spiel). '
+               'Innen ist es um das Spiel je Seite größer als der Block (0.15 mm sitzt stramm - geht es zu schwer, mehr Spiel). '
                'Fasen an beiden Enden helfen beim Aufschieben, die Kanten des Blocks bekommen eine kleine Fase. Über den '
                'Gießlöchern hat die Wand Löcher: so aufschieben, dass sie übereinanderliegen. Sie druckt stehend ohne Stützen.')
         t.head('Gießlöcher')
@@ -423,7 +423,7 @@ class MoldMixin:
         t.slider('Dichte des Gießmaterials', 0.5, 3.0, st['density'], lambda v: self._mold_set('density', v), step=0.01,
                  unit='g/cm³', nd=2)
         t.hint('Die Füllmenge (unter der Vorschau) ist der Hohlraum der Figur plus die Gießlöcher bis zur Außenseite - so viel '
-               'braucht die geschlossene Form. Dichte aus dem Datenblatt eintragen (Silikon meist um 1,1 g/cm³), dann stimmt '
+               'braucht die geschlossene Form. Dichte aus dem Datenblatt eintragen (Silikon meist um 1.1 g/cm³), dann stimmt '
                'auch das Gewicht für die Waage. Reste in Becher und Rührstab sind nicht eingerechnet.')
         t.head('Ablage')
         t.hint('Alle Teile liegen danach mit der offenen Seite nach oben nebeneinander rechts neben dem Objekt (Außenwand und '

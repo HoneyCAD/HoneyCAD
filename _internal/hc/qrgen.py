@@ -341,7 +341,7 @@ def qr(d):
     w = s * n
     notes = []
     if s < MODULE_MIN - 1e-9:
-        notes.append(T('Module unter 0,8 mm lassen sich schwer lesbar drucken - eine Faustregel, keine Garantie. Mach den Code breiter, '
+        notes.append(T('Module unter 0.8 mm lassen sich schwer lesbar drucken - eine Faustregel, keine Garantie. Mach den Code breiter, '
                        'kürze den Text oder senke die Fehlerkorrektur.'))
     st = d['qr_style']
     code = _rects(M, s, -w / 2.0, -w / 2.0)
@@ -365,7 +365,7 @@ def qr(d):
     if st == 'engraved':
         dep = d['depth']
         if dep > t - 0.2 + 1e-9:
-            raise MechError(T('Die Gravur muss mindestens 0,2 mm flacher sein als die Platte.'))
+            raise MechError(T('Die Gravur muss mindestens 0.2 mm flacher sein als die Platte.'))
         P = mf.Manifold.extrude(plate, t) - mf.Manifold.extrude(code, dep + 1.0).translate((0.0, 0.0, t - dep))
         return dict(parts=[dict(mesh=P, color=d['color'], name=T('QR-Platte'))], facts=facts, notes=notes, matrix=M, module=s)
     P = mf.Manifold.extrude(plate, t)

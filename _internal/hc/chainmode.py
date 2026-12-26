@@ -346,13 +346,13 @@ class ChainMixin:
                           padx=10, pady=4, font=('Segoe UI', 9, 'bold'), highlightthickness=1, highlightbackground=ui.LINE)
         t.w_info.pack(side='right')
         t.hint({'hex': 'So wie es hier liegt, wird es gedruckt: Platten auf dem Druckbett, Bügel und Stern nach oben, ohne Stützen. '
-                       'Schichthöhe 0,2 mm oder feiner.',
+                       'Schichthöhe 0.2 mm oder feiner.',
                 'tri': 'So wie es hier liegt, wird es gedruckt: Platten auf dem Druckbett, Bögen nach oben, ohne Stützen. '
-                       'Schichthöhe 0,2 mm oder feiner.',
+                       'Schichthöhe 0.2 mm oder feiner.',
                 'bogen': 'So wie es hier liegt, wird es gedruckt: Platten auf dem Druckbett, Bögen nach oben, ohne Stützen. '
-                         'Schichthöhe 0,2 mm oder feiner.',
+                         'Schichthöhe 0.2 mm oder feiner.',
                 'dragon': 'So wie es hier liegt, wird es gedruckt, ohne Stützen: die Ringe auf dem Druckbett, die Schuppen wachsen schräg '
-                          'nach oben. Feine Schichten (0,12 bis 0,16 mm) machen die Unterseite der Schuppen sauberer.',
+                          'nach oben. Feine Schichten (0.12 bis 0.16 mm) machen die Unterseite der Schuppen sauberer.',
                 'rings': 'So wie es hier liegt, wird es gedruckt, ohne Stützen: die unteren Stege auf dem Druckbett, die oberen als kurze Brücken.'}[st])
         t.error('')
         t.fit()

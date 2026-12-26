@@ -784,7 +784,7 @@ class McpTools:
             P = np.asarray(self._vec(pivot, 'pivot') if pivot is not None else 0.5 * (mn + mx), dtype=np.float64)
             step = float(angle_step) if angle_step is not None else 360.0 / count
             if not 0.01 <= abs(step) <= 360.0:
-                raise ToolError('angle_step muss zwischen 0,01 und 360 Grad liegen')
+                raise ToolError('angle_step muss zwischen 0.01 und 360 Grad liegen')
             new, res = dupl.copies_rot(objs, P, a, step, count - 1), {'step_degrees': round(step, 4), 'pivot': self._r(P)}
         self.app.push_undo()
         self.app.objs.extend(new)

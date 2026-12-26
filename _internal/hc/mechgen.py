@@ -59,7 +59,7 @@ HAND = [('r', 'Rechts'), ('l', 'Links')]
 PLANET_HAND_HINT = ('Steigungsrichtung der Sonne (bei Pfeil: ihrer unteren Hälfte). Planeten und Hohlrad bekommen von selbst die '
                     'Gegenrichtung, damit alles ineinandergreift.')
 TOOTH = [('spur', 'Gerade'), ('helical', 'Schräg'), ('herring', 'Pfeil')]
-ALPHA = [(14.5, '14,5°'), (20.0, '20°'), (25.0, '25°'), (30.0, '30°')]
+ALPHA = [(14.5, '14.5°'), (20.0, '20°'), (25.0, '25°'), (30.0, '30°')]
 LAYOUT = [('mesh', 'Zusammengebaut'), ('print', 'Nebeneinander zum Drucken')]
 
 COMMON = dict(tol=0.15, fine=1)
@@ -142,8 +142,8 @@ PRINT = {
     'rack': 'So wie es hier liegt, wird es gedruckt: Zahnstange und Ritzel liegen flach, die Zähne stehen senkrecht - ohne Stützen.',
     'belt': 'Der Riemen wird hochkant gedruckt (die Zähne stehen senkrecht). TPU 95A oder weicher; 100 % Füllung.',
     'pulley': 'Die Scheibe liegt auf ihrer Bordscheibe; die schrägen Borde drucken ohne Stützen.',
-    'screw': 'Die Schraube steht auf dem Kopf (Gewinde nach oben) und druckt ohne Stützen. Feine Schichten (0,1 bis 0,16 mm) machen das Gewinde sauber; kleine Gewinde unter M5 werden gedruckt schnell schwach.',
-    'nut': 'Die Mutter liegt flach und druckt ohne Stützen. Feine Schichten (0,1 bis 0,16 mm) machen das Gewinde sauber.',
+    'screw': 'Die Schraube steht auf dem Kopf (Gewinde nach oben) und druckt ohne Stützen. Feine Schichten (0.1 bis 0.16 mm) machen das Gewinde sauber; kleine Gewinde unter M5 werden gedruckt schnell schwach.',
+    'nut': 'Die Mutter liegt flach und druckt ohne Stützen. Feine Schichten (0.1 bis 0.16 mm) machen das Gewinde sauber.',
     'spr_comp': 'Stehend drucken, auf dem Endring. Die Windungen hängen frei über: mit Stützen drucken. Rechteckiger Draht wird gleichmäßiger als runder. PETG oder Nylon; PLA bricht und setzt sich schnell.',
     'spr_cone': 'Stehend drucken, mit der weiten Seite nach unten. Die Windungen hängen frei über: mit Stützen drucken. PETG oder Nylon.',
     'spr_ext': 'Liegend mit Stützen drucken - so laufen die Schichten durch die Ösen und sie reißen nicht ab. PETG oder Nylon.',
@@ -153,12 +153,12 @@ PRINT = {
     'spr_wave': 'So wie sie hier liegt, wird sie gedruckt. Mit Endringen liegt sie flach auf. Die Wellen müssen steil genug sein (ab etwa 40°), sonst hängen sie durch. PETG oder TPU.',
     'spr_meander': 'So wie sie hier liegt, wird sie gedruckt - ohne Stützen. Wände statt Füllung wählen, damit die Stege massiv werden.',
     'spr_planar': 'So wie sie hier liegt, wird sie gedruckt - ohne Stützen, 100 % Füllung. Dünne Scheiben federn weit; der Ring wird festgeschraubt, die Nabe bewegt sich.',
-    'vase': 'Stehend drucken, ohne Stützen. „Hohl“ druckt wie jedes Teil (Wand ab 1,2 mm wird dicht). „Massiv“ ist für den Vasenmodus des Slicers (Spiralisieren): eine einzige Bahn, sehr schnell und ohne Naht - dann den Boden im Slicer einstellen. Ein Relief bis etwa 1,5 mm druckt sauber; „Druckbar halten“ schrägt seine Unterseiten an.',
+    'vase': 'Stehend drucken, ohne Stützen. „Hohl“ druckt wie jedes Teil (Wand ab 1.2 mm wird dicht). „Massiv“ ist für den Vasenmodus des Slicers (Spiralisieren): eine einzige Bahn, sehr schnell und ohne Naht - dann den Boden im Slicer einstellen. Ein Relief bis etwa 1.5 mm druckt sauber; „Druckbar halten“ schrägt seine Unterseiten an.',
 }
 TOL_HINT = {
-    'gear': 'So viel Luft bleibt im Eingriff zwischen zwei Zahnflanken. 0,15 mm passt für einen gut eingestellten Drucker; mehr, wenn die Räder klemmen oder in einem Stück gedruckt verkleben.',
-    'belt': 'So viel größer als der Riemenzahn wird die Lücke der Scheibe ringsum. 0,15 mm passt für gekaufte Riemen auf gedruckten Scheiben.',
-    'thread': 'So viel Luft bleibt zwischen Schraube und Mutter rundum, auch an den Flanken. 0,15 mm passt für gekaufte Gegenstücke aus Metall; für zwei gedruckte Teile 0,2 bis 0,3 mm.',
+    'gear': 'So viel Luft bleibt im Eingriff zwischen zwei Zahnflanken. 0.15 mm passt für einen gut eingestellten Drucker; mehr, wenn die Räder klemmen oder in einem Stück gedruckt verkleben.',
+    'belt': 'So viel größer als der Riemenzahn wird die Lücke der Scheibe ringsum. 0.15 mm passt für gekaufte Riemen auf gedruckten Scheiben.',
+    'thread': 'So viel Luft bleibt zwischen Schraube und Mutter rundum, auch an den Flanken. 0.15 mm passt für gekaufte Gegenstücke aus Metall; für zwei gedruckte Teile 0.2 bis 0.3 mm.',
 }
 
 
@@ -193,7 +193,7 @@ _PROF = [(k, bc.PROFILES[k]['name']) for k in bc.ORDER]
 _PUL = [_ch('flanges', [(0, 'Keine'), (1, 'Eine'), (2, 'Beide')], 3),
         _sl('flange_h', 'Bordhöhe über dem Riemen', 0.5, 6.0, 0.5, when=lambda d: d.get('flanges', 0) > 0),
         _sl('flange_t', 'Borddicke', 0.6, 4.0, 0.2, when=lambda d: d.get('flanges', 0) > 0)]
-_THREAD = [_ch('size', [(n, n) for n in tc.ORDER], 5, rebuild=True),
+_THREAD = [_ch('size', [(n, n.replace(',', '.')) for n in tc.ORDER], 5, rebuild=True),
            _nt('Die Normgröße setzt alle Maße darunter; jedes lässt sich danach einzeln ändern.'),
            _sl('d', 'Gewinde-Durchmesser', 2.0, 40.0, 0.5),
            _sl('pitch', 'Steigung (Abstand der Gänge)', 0.35, 8.0, 0.05, nd=2),
@@ -324,7 +324,7 @@ FIELDS = {
         _hd('Feder'),
         _sl('dm', 'Mittlerer Durchmesser', 4.0, 120.0, 0.5), _sl('turns', 'Federnde Windungen', 1.0, 40.0, 0.5, unit=''),
         _sl('gap', 'Luft zwischen Windungen', 0.2, 5.0, 0.05, nd=2),
-        _nt('Gekaufte Zugfedern liegen Windung an Windung. Gedruckt würden sie verschmelzen - deshalb bleibt etwas Luft (ab 0,4 mm sicher).'),
+        _nt('Gekaufte Zugfedern liegen Windung an Windung. Gedruckt würden sie verschmelzen - deshalb bleibt etwas Luft (ab 0.4 mm sicher).'),
     ] + _WIRE + [
         _hd('Enden'), _ch('eye', [('loop', 'Ösen'), ('hook', 'Haken'), ('none', 'Nur Endringe')], 3, rebuild=True),
         _sl('eye_d', 'Innendurchmesser der Öse', 2.0, 60.0, 0.5, when=lambda d: d.get('eye') != 'none'),
@@ -535,7 +535,7 @@ PRINT.update({
     'qr': 'Flach drucken. Erhaben: Platte hell, Code dunkel - beim Mehrfarbdruck den Code als eigenes Teil abtrennen („Objekte separieren“) oder ab der Codehöhe einen Filamentwechsel einstellen. Graviert: die Vertiefung ausmalen oder per Filamentwechsel füllen. Danach mit dem Handy testen.',
 })
 TOL_KIND['hirth'] = 'hirth'
-TOL_HINT['hirth'] = ('So viel Luft bleibt senkrecht zu den Flanken zwischen den beiden Scheiben. 0,1 bis 0,2 mm: sie sitzen ohne Wackeln, '
+TOL_HINT['hirth'] = ('So viel Luft bleibt senkrecht zu den Flanken zwischen den beiden Scheiben. 0.1 bis 0.2 mm: sie sitzen ohne Wackeln, '
                      'wenn eine Schraube sie zusammenzieht.')
 _HZ_SAW = lambda d: d.get('profile') == 'saw'          # noqa: E731
 _QS = lambda *v: (lambda d: d.get('qr_style') in v)    # noqa: E731
@@ -587,21 +587,21 @@ PRINT.update({
     'boss': 'Aufrecht drucken (Loch oben), ohne Stützen. Gewindeeinsätze mit dem Lötkolben gerade einschmelzen (bei PLA etwa '
             '220 °C). Mutter: von unten einlegen, bevor das Teil montiert wird.',
     'valve': 'Flache Kappe mit dem Deckel nach unten drucken (die Öffnung zeigt nach oben, das Gewinde steht senkrecht), gewölbte '
-             'auf der Öffnung. Feines Gewinde: 0,1 bis 0,12 mm Schichthöhe. Erst eine Kappe zur Probe drucken und am Ventil '
+             'auf der Öffnung. Feines Gewinde: 0.1 bis 0.12 mm Schichthöhe. Erst eine Kappe zur Probe drucken und am Ventil '
              'ausprobieren.',
 })
 TOL_KIND['boss'] = 'boss'
 TOL_HINT['boss'] = ('So viel größer werden gedrucktes Gewinde, Kernloch, Durchgangsloch und Mutterfalle (im Durchmesser). Die '
                     'Bohrung für Gewindeeinsätze bleibt beim Tabellenmaß - der Einsatz braucht Übermaß.')
 TOL_KIND['valve'] = 'valve'
-TOL_HINT['valve'] = ('So viel größer als das Ventilgewinde wird das Gewinde der Kappe gedruckt (im Durchmesser). Vorgabe 0,15 mm '
+TOL_HINT['valve'] = ('So viel größer als das Ventilgewinde wird das Gewinde der Kappe gedruckt (im Durchmesser). Vorgabe 0.15 mm '
                      'wie bei den anderen Gewinden; klemmt die Probe, mehr Spiel geben.')
 _BF = lambda *v: (lambda d: d.get('fix') in v)        # noqa: E731
 _RB = lambda d: int(d.get('ribs') or 0) > 0           # noqa: E731
 _PL = lambda d: bool(d.get('plate'))                  # noqa: E731
 _VO = lambda d: d.get('valve') == 'own'               # noqa: E731
 FIELDS.update({
-    'boss': [_hd('Schraube'), _ch('size', [(n, n) for n in bsc.ORDER], 4, rebuild=True),
+    'boss': [_hd('Schraube'), _ch('size', [(n, n.replace(',', '.')) for n in bsc.ORDER], 4, rebuild=True),
              _hd('Befestigung'), _ch('fix', list(bsc.FIXES), 3, rebuild=True),
              _nt('Gewinde gedruckt: die Schraube greift direkt (ab M3, besser ab M4). Gewindeeinsatz: Messinghülse mit dem '
                  'Lötkolben einschmelzen - hält am besten. Kernloch: die Schraube schneidet sich ihr Gewinde selbst. Mutter: '
@@ -669,7 +669,7 @@ FIELDS['stir'] = [
     _sl('end_s', 'Schlüsselweite', 3.0, 20.0, 0.05, nd=2, when=lambda d: d.get('end_form') != 'round'),
     _sl('end_s', 'Durchmesser', 3.0, 20.0, 0.05, nd=2, when=lambda d: d.get('end_form') == 'round'),
     _sl('end_l', 'Länge des Endstücks', 8.0, 80.0, 1.0),
-    _nt('Sechskant hält im üblichen Bohrfutter mit drei Backen am besten (6,35 mm = 1/4 Zoll, 8 oder 10 mm). Rund kann durchrutschen, '
+    _nt('Sechskant hält im üblichen Bohrfutter mit drei Backen am besten (6.35 mm = 1/4 Zoll, 8 oder 10 mm). Rund kann durchrutschen, '
         'ein Quadrat greifen drei Backen nur schlecht - es passt besser in ein Futter mit vier Backen.'),
     _hd('Aufteilung'), _ch('build', stc.BUILD, 2, rebuild=True),
     _ck('foot', 'Standscheibe unter dem Endstück', when=lambda d: _SR_ONE(d) and not _SR_FLAT(d)),
@@ -741,7 +741,7 @@ HELP.update({
     'hg_living': 'Filmscharnier: zwei Platten, verbunden durch einen dünnen Steg, der sich biegt - ein Teil, ohne Spalt, für Klappdeckel und Dosen. Braucht zähes Material (PETG, PP, TPU, Nylon); PLA bricht schnell.',
 })
 PRINT.update({
-    'hg_cone': 'So wie es liegt drucken: flach (180°), ohne Stützen. Geht es nach dem Druck schwer, ein paar Mal hin und her bewegen; klebt es zusammen, das Spiel erhöhen (0,4 bis 0,5 mm).',
+    'hg_cone': 'So wie es liegt drucken: flach (180°), ohne Stützen. Geht es nach dem Druck schwer, ein paar Mal hin und her bewegen; klebt es zusammen, das Spiel erhöhen (0.4 bis 0.5 mm).',
     'hg_pin': 'Flach drucken, ohne Stützen - die Löcher haben ein spitzes Dach, damit nichts durchhängt. Eigener Stift oder Schraube kommen nach dem Druck hinein.',
     'hg_lift': '„Nebeneinander zum Drucken“ stellt beide Teile auf: der Stift wächst gerade nach oben (stabil und rund), die Hülse steht auf ihrer Stirnseite.',
     'hg_detent': 'Beide Teile flach drucken, ohne Stützen, dann das Blatt mit dem Stift in die Klammern drücken. Die mittlere Klammer federt bei jedem Klick - PETG oder ein zähes PLA nehmen.',
@@ -749,7 +749,7 @@ PRINT.update({
     'hg_living': 'Flach drucken, der Steg liegt unten. Im Slicer die Linien quer zur Biegelinie legen (z. B. 90°) und den Steg mindestens zwei Lagen dick - dann hält er viele Biegungen.',
 })
 TOL_KIND.update({k: 'hinge' for k in hgc.STYLES})
-TOL_HINT['hinge'] = ('Der Spalt rund um alles, was sich bewegt (Knöchel, Stift, Kegel). 0,3 bis 0,4 mm passt für mitgedruckte Scharniere '
+TOL_HINT['hinge'] = ('Der Spalt rund um alles, was sich bewegt (Knöchel, Stift, Kegel). 0.3 bis 0.4 mm passt für mitgedruckte Scharniere '
                      'auf den meisten Druckern; mehr, wenn sie zusammenkleben, weniger, wenn sie wackeln.')
 _HG_SIZE = [_hd('Größe'), _sl('length', 'Länge (Achse)', 10.0, 400.0, 0.5), _sl('leaf_w', 'Blattbreite (je Seite)', 4.0, 120.0, 0.5),
             _sl('leaf_t', 'Blattstärke', 0.8, 10.0, 0.1), _sl('corner_r', 'Eckenradius', 0.0, 20.0, 0.5)]
@@ -764,7 +764,7 @@ _HG_HOLES = [_hd('Schraubenlöcher'), _sl('holes', 'Löcher je Blatt', 0, 8, 1, 
              _sl('hole_d', 'Lochdurchmesser', 1.5, 10.0, 0.1, when=lambda d: d.get('holes', 0) > 0),
              _ch('sink', list(hgc.SINKS), 2, when=lambda d: d.get('holes', 0) > 0),
              _nt('Angesenkt: für Senkkopfschrauben, auf der Seite, die beim Zuklappen zum anderen Blatt zeigt. Lochdurchmesser für M3: '
-                 '3,4 mm, für M4: 4,5 mm.', when=lambda d: d.get('holes', 0) > 0)]
+                 '3.4 mm, für M4: 4.5 mm.', when=lambda d: d.get('holes', 0) > 0)]
 _HG_PIN = [_sl('pin_d', 'Stiftdurchmesser', 1.0, 15.0, 0.05, nd=2)]
 FIELDS.update({
     'hg_cone': _HG_SIZE + _HG_KN + _HG_LEAF + [_sl('cone_d', 'Kegeldurchmesser (0 = so groß wie es passt)', 0.0, 30.0, 0.1)] + _HG_ANG + _HG_HOLES,
@@ -772,7 +772,7 @@ FIELDS.update({
         _hd('Stift'), _ch('pin_mode', list(hgc.PIN_MODES), 3, rebuild=True),
         _sl('pin_d', 'Stiftdurchmesser', 1.0, 15.0, 0.05, nd=2, when=lambda d: d.get('pin_mode') != 'screw'),
         _ch('screw', [('M3', 'M3'), ('M4', 'M4'), ('M5', 'M5')], 3, when=lambda d: d.get('pin_mode') == 'screw'),
-        _nt('Mitgedruckt: der Stift gehört zu Blatt 1 und läuft mit Spiel durch Blatt 2. Eigener Stift: z. B. 1,75-mm-Filament oder ein Nagel - '
+        _nt('Mitgedruckt: der Stift gehört zu Blatt 1 und läuft mit Spiel durch Blatt 2. Eigener Stift: z. B. 1.75-mm-Filament oder ein Nagel - '
             'sitzt in Blatt 1 fest, in Blatt 2 mit Spiel. Schraube: Zylinderkopf in der Senkung, Mutter in der Falle; je fester '
             'angezogen, desto mehr Reibung - das Scharnier hält dann jede Stellung.')] + _HG_ANG + _HG_HOLES,
     'hg_lift': _HG_SIZE + [_hd('Knöchel und Stift'), _sl('knuckle_d', 'Knöcheldurchmesser', 2.0, 40.0, 0.1)] + _HG_PIN + _HG_ANG
@@ -789,7 +789,7 @@ FIELDS.update({
     'hg_living': [_hd('Größe'), _sl('length', 'Länge (Achse)', 10.0, 400.0, 0.5), _sl('leaf_w', 'Plattenbreite (je Seite)', 4.0, 120.0, 0.5),
                   _sl('leaf_t', 'Plattenstärke', 1.0, 10.0, 0.1), _sl('corner_r', 'Eckenradius', 0.0, 20.0, 0.5),
                   _hd('Steg'), _sl('web_t', 'Stegdicke', 0.2, 1.5, 0.05, nd=2), _sl('web_l', 'Steglänge', 0.5, 8.0, 0.1),
-                  _nt('Üblich sind 0,4 bis 0,6 mm (mindestens zwei Lagen). Dünner bricht er, dicker wird er steif. Ein längerer Steg '
+                  _nt('Üblich sind 0.4 bis 0.6 mm (mindestens zwei Lagen). Dünner bricht er, dicker wird er steif. Ein längerer Steg '
                       'biegt sich sanfter.')] + _HG_HOLES,
 })
 
@@ -906,8 +906,8 @@ FIELDS.update({
         _hd('Verstärkung'), _ch('brace', [('none', 'Normal'), ('truss', 'Verstärkt')], 2),
         _nt('Hier bricht zuerst die Ecke der Klammer unter dem Brett. „Verstärkt“ macht Steg und unteren Schenkel der Klammer sowie den Rücken des Hakens dicker. Für eine Stütze ist unter dem Brett kein Platz.')]
     + _HK_END,
-    'hk_peg': [_hd('Lochwand'), _ch('system', [('euro', 'Euro 38'), ('inch', 'Zoll 25,4'), ('own', 'Eigene')], 3, rebuild=True),
-               _nt('Euro: Werkstatt-Lochwand aus Blech mit quadratischen Löchern 10 × 10 mm im Abstand 38 mm. Zoll: Platten mit runden Löchern (1/4 Zoll) im Abstand 25,4 mm.'),
+    'hk_peg': [_hd('Lochwand'), _ch('system', [('euro', 'Euro 38'), ('inch', 'Zoll 25.4'), ('own', 'Eigene')], 3, rebuild=True),
+               _nt('Euro: Werkstatt-Lochwand aus Blech mit quadratischen Löchern 10 × 10 mm im Abstand 38 mm. Zoll: Platten mit runden Löchern (1/4 Zoll) im Abstand 25.4 mm.'),
                _sl('pitch', 'Lochabstand', 10.0, 80.0, 0.1), _sl('hole', 'Lochgröße', 3.0, 20.0, 0.1),
                _ch('hole_form', [('square', 'Viereckige Löcher'), ('round', 'Runde Löcher')], 2),
                _sl('board_t', 'Dicke der Lochwand', 0.5, 12.0, 0.1), _sl('lock', 'Zapfen hinter der Platte', 2.0, 15.0, 0.5),
@@ -974,10 +974,10 @@ PRINT['holescrew'] = ('Der Kopf zeigt nach oben. Für einen versenkten Kopf die 
                       'bündig mit der Oberfläche abschließt (oder „Freiraum über dem Kopf“ nutzen). Waagerechte Löcher drucken etwas '
                       'kleiner - dort eher mehr Toleranz geben.')
 TOL_KIND['holescrew'] = 'hole'
-TOL_HINT['hole'] = ('So viel größer als die Schraube wird das Loch im Durchmesser - am Schaft, am Kopf und an der Mutter. 0,15 mm passt '
+TOL_HINT['hole'] = ('So viel größer als die Schraube wird das Loch im Durchmesser - am Schaft, am Kopf und an der Mutter. 0.15 mm passt '
                     'für einen gut eingestellten Drucker; klemmt die Schraube, mehr geben. Wird für die nächste Loch-Schraube gemerkt.')
 FIELDS['holescrew'] = [
-    _hd('Schraube'), _ch('size', [(n, n) for n in sh.ORDER], 5, rebuild=True),
+    _hd('Schraube'), _ch('size', [(n, n.replace(',', '.')) for n in sh.ORDER], 5, rebuild=True),
     _nt('Die Normgröße setzt alle Maße darunter; jedes lässt sich danach einzeln ändern.'),
     _sl('d', 'Schraubendurchmesser', 1.0, 40.0, 0.1),
     _sl('length', 'Länge (unter dem Kopf; Senkkopf: mit Kopf)', 1.0, 300.0, 0.5),
@@ -991,7 +991,7 @@ FIELDS['holescrew'] = [
     _sl('nut_s', 'Mutter: Schlüsselweite', 1.0, 80.0, 0.1, when=_HS_NUT),
     _sl('nut_h', 'Mutter: Höhe', 0.3, 40.0, 0.1, when=_HS_NUT),
     _sl('nut_down', 'Freiraum unter der Mutter', 0.0, 100.0, 0.5, when=_HS_NUT),
-    _nt('Sechskant am unteren Ende (Schlüsselweite + Toleranz, 0,3 mm höher als die Mutter): die Mutter wird von unten eingelegt und '
+    _nt('Sechskant am unteren Ende (Schlüsselweite + Toleranz, 0.3 mm höher als die Mutter): die Mutter wird von unten eingelegt und '
         'dreht nicht mit. Mit Freiraum sitzt sie tiefer im Teil.', when=_HS_NUT),
 ]
 
@@ -1002,7 +1002,7 @@ DEF['braille'] = dict(text='Braille', lang='de', de_caps='normal', fr_digits='an
                       plate=True, plate_t=2.0, margin=4.0, corner_r=2.0, color='#2b2b2b', **br.SIZES['sign'])
 HELP['braille'] = ('Blindenschrift (Braille) aus Text: sieben Sprachen nach ihren amtlichen Regeln, 6-Punkt-Schrift ohne Kürzungen. Die '
                    'Punkte sitzen als runde Kuppen in Normgröße auf einer hellen Platte - für Schilder, Türen, Schalter und Dosen.')
-PRINT['braille'] = ('Flach mit den Punkten nach oben drucken, mit feiner Schichthöhe (etwa 0,1 mm), damit die Kuppen rund werden. '
+PRINT['braille'] = ('Flach mit den Punkten nach oben drucken, mit feiner Schichthöhe (etwa 0.1 mm), damit die Kuppen rund werden. '
                     'Mehrfarbig: Platte hell, Punkte dunkel - die Punkte als eigenes Teil abtrennen („Objekte separieren“) oder ab der '
                     'Plattenhöhe die Farbe wechseln. Wichtige Schilder vor dem Anbringen von jemandem prüfen lassen, der Braille liest.')
 FIELDS['braille'] = [
@@ -1015,8 +1015,8 @@ FIELDS['braille'] = [
     _hd('Zeilen'), _sl('max_cells', 'Zeichen je Zeile (0 = nur Zeilenwechsel)', 0, 60, 1, nd=0, unit=''),
     _ch('align', [('left', 'Linksbündig'), ('center', 'Mittig')], 2),
     _hd('Größe der Punkte'), _ch('size_std', [('sign', 'Schild'), ('paper', 'Papier'), ('own', 'Eigene Maße')], 3, rebuild=True),
-    _nt('Schild: Punkte Ø 1,5 mm, 0,7 mm hoch, Abstand 2,5 mm, Zeichen 6,2 mm, Zeilen 10 mm - in den Bereichen der US-Norm ADA '
-        '(Tabelle 703.3.1) und der australischen Braille-Behörde für Schilder. Papier: 0,5 mm hoch, Zeichen 6 mm (Braille-Autorität '
+    _nt('Schild: Punkte Ø 1.5 mm, 0.7 mm hoch, Abstand 2.5 mm, Zeichen 6.2 mm, Zeilen 10 mm - in den Bereichen der US-Norm ADA '
+        '(Tabelle 703.3.1) und der australischen Braille-Behörde für Schilder. Papier: 0.5 mm hoch, Zeichen 6 mm (Braille-Autorität '
         'Niederlande/Flandern, UKAAF). Alle Abstände von Mitte zu Mitte.'),
     _sl('dot_d', 'Punktdurchmesser', 1.0, 2.5, 0.05, nd=2), _sl('dot_h', 'Punkthöhe', 0.2, 1.5, 0.05, nd=2),
     _sl('dot_a', 'Punktabstand in der Zelle', 2.0, 3.5, 0.05, nd=2), _sl('cell_b', 'Abstand der Zeichen', 5.0, 9.0, 0.05, nd=2),
@@ -1060,7 +1060,7 @@ FIELDS['bigletter'] = [
     _sl('s_size', 'Größe (Höhe der Großbuchstaben)', 4.0, 200.0, 0.5),
     _sl('s_gap', 'Buchstabenabstand (− zusammen, + auseinander)', -50.0, 100.0, 0.1, nd=2), _sl('s_thick', 'Dicke', 0.6, 40.0, 0.1), dict(t='color', k='color2', label='Farbe'),
     _sl('s_bold', 'Striche kräftiger (je Seite)', 0.0, 3.0, 0.05, nd=2), _ck('bold_auto', 'Zu dünne Striche von selbst verstärken'),
-    _nt('Nur so viel, wie der Druck braucht: keine Haarlinie unter 0,8 mm, und mit Stiften genug Strichbreite für jedes Loch.'),
+    _nt('Nur so viel, wie der Druck braucht: keine Haarlinie unter 0.8 mm, und mit Stiften genug Strichbreite für jedes Loch.'),
     _hd('Verbindung'),
     _ch('join', [('on', 'Auf dem Buchstaben'), ('in', 'Im Buchstaben, bündig'), ('pins', 'Getrennt, zum Zusammenstecken')], 1, rebuild=True),
     _nt(lambda d: T(_BL_JOIN_HINT[d['join']])),
@@ -1073,7 +1073,7 @@ FIELDS['bigletter'] = [
     _ch('pin_mode', [('auto', 'Größe von selbst'), ('own', 'Eigene Größe')], 2, rebuild=True, when=_BL_PIN),
     _sl('pin_s', 'Schlüsselweite der Stifte', 0.8, 12.0, 0.05, nd=2, when=lambda d: _BL_PIN(d) and d.get('pin_mode') == 'own'),
     _sl('pin_max', 'Höchstens je Buchstabe', 1, 5, 1, nd=0, unit='', when=_BL_PIN),
-    _sl('pin_wall', 'Wand um das Loch (0,8 = 2 Linien)', 0.8, 5.0, 0.05, nd=2, when=_BL_PIN),
+    _sl('pin_wall', 'Wand um das Loch (0.8 = 2 Linien)', 0.8, 5.0, 0.05, nd=2, when=_BL_PIN),
     _sl('pin_in', 'Lochtiefe im Großbuchstaben', 1.5, 40.0, 0.1, when=_BL_PIN),
     _hd('Lage der Schrift'), _ch('pos', [('best', 'Bester Halt (von selbst)'), ('free', 'Von Hand')], 2, rebuild=True),
     _sl('dx', 'Nach rechts / links', -250.0, 250.0, 0.5, when=lambda d: d.get('pos') == 'free'),
@@ -1095,7 +1095,7 @@ FIELDS['bigletter'] = [
     _sl('mag_n', 'Anzahl', 1, 12, 1, nd=0, unit='', when=_BL_MAG),
 ]
 TOL_KIND['bigletter'] = 'pin'
-TOL_HINT['pin'] = ('Um so viel ist das Loch weiter als der Stift (Schlüsselweite) und die Vertiefung für die Schrift weiter als die Schrift. 0,15 mm passt für '
+TOL_HINT['pin'] = ('Um so viel ist das Loch weiter als der Stift (Schlüsselweite) und die Vertiefung für die Schrift weiter als die Schrift. 0.15 mm passt für '
                    'einen gut eingestellten Drucker; mehr, wenn sich die Stifte nicht eindrücken lassen.')
 
 
@@ -1150,7 +1150,7 @@ DEF['relief'] = dict(kind='pos', img='', img_name='', width=100.0, look='form', 
 SLOW = {'relief'}                               # rechnet laenger: Vorschau im Hintergrund, das Teil danach aus demselben Ergebnis (hc.mechmode)
 HELP['relief'] = ('Aus einem Bild wird ein Relief zum Gießen. Die Figur steht räumlich heraus, alles dahinter bleibt flach. „Positive Form“ gießt du direkt mit Gips aus, mit der '
                   '„Negativen Form“ machst du dir zuerst eine biegsame Form aus Silikon.')
-PRINT['relief'] = ('Liegend drucken, ohne Stützen, mit 0,08 bis 0,12 mm Schichthöhe: So werden die Stufen im Relief fein. Zum Gießen auf „Info“ '
+PRINT['relief'] = ('Liegend drucken, ohne Stützen, mit 0.08 bis 0.12 mm Schichthöhe: So werden die Stufen im Relief fein. Zum Gießen auf „Info“ '
                    'klicken. Form und Keil trennt „Objekte separieren“.')
 _RL = lambda *k: (lambda d: d.get('kind') in k)     # noqa: E731
 _RL_FORM = _RL('pos', 'neg')
@@ -1175,7 +1175,7 @@ FIELDS['relief'] = [
     _sl('depth', 'Tiefe (Reliefhöhe)', 0.4, 15.0, 0.1, nd=2, when=_RL_LOOK('tone')),
     _sl('ink', 'Details herausheben', 0.0, 6.0, 0.1, nd=2, when=_RL_LOOK('form', 'scene')),
     _sl('faint', 'Schwache Details verstärken', 0.0, 100.0, 5.0, nd=0, unit='%', when=_RL_LOOK('form', 'scene')),
-    _nt('Viele kleine Einzelheiten im Bild? 8 bis 10 mm Höhe und 1,5 bis 2,5 mm Details zeigen dann mehr als eine hohe Figur.',
+    _nt('Viele kleine Einzelheiten im Bild? 8 bis 10 mm Höhe und 1.5 bis 2.5 mm Details zeigen dann mehr als eine hohe Figur.',
         when=_RL_LOOK('form', 'scene')),
     _sl('puff', 'Wölbung', 0.0, 200.0, 5.0, nd=0, unit='%', when=_RL_LOOK('form', 'scene')),
     _nt('0 % = so, wie die KI es schätzt. Mehr hebt Rundungen wie Nase, Wangen und Arme stärker heraus und macht große Stufen kleiner.',
@@ -1221,7 +1221,7 @@ FIELDS['relief'] = [
     _nt('Innen läuft eine kleine Stufe rundherum: höchstens bis dorthin gießen, dann hat die Platte genau ihre eingestellte Dicke. 0 = ohne Stufe, bis zum Rand.',
         when=_RL_FORM),
     _ck('fill_text', 'Füllmenge außen aufdrucken', when=_RL_FORM),
-    _nt('Steht vorn auf der Seite, 0,4 mm erhaben, mit etwas Reserve für Reste im Becher.', when=_RL('pos')),
+    _nt('Steht vorn auf der Seite, 0.4 mm erhaben, mit etwas Reserve für Reste im Becher.', when=_RL('pos')),
     _nt('Außen steht das Silikon in Gramm. Innen steht, wie viel später in die Silikonform kommt: Die Zahl drückt sich in ihre Seite ein.', when=_RL('neg')),
     _sl('density', 'Dichte des Silikons', 0.5, 3.0, 0.01, nd=2, unit='g/cm³', when=_RL('neg')),
     _hd('Aus der Form lösen'),
@@ -1276,6 +1276,8 @@ def norm(defn):
                 v = lo + round((v - lo) / step) * step
             o[f['k']] = int(round(v)) if f['nd'] == 0 and f['unit'] == '' else float(v)
         elif f['t'] == 'chips':
+            if f['k'] == 'size' and isinstance(o['size'], str):     # Schraubengroesse: M2.5 gilt wie der gespeicherte Name M2,5
+                o['size'] = o['size'].replace('.', ',')
             if o[f['k']] not in [i[0] for i in f['items']]:
                 o[f['k']] = default(st)[f['k']]
         elif f['t'] == 'check':

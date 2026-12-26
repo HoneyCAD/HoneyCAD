@@ -220,7 +220,7 @@ EN = {
     'Höhe über Plane: %.1f mm': 'Height above plane: %.1f mm', '%+g°   (Raster %g° - weiter weg = feiner)': '%+g°   (step %g° - further away = finer)',
     '%+.1f° (frei)': '%+.1f° (free)', 'Drehung um %s: %s': 'Rotation about %s: %s',
     'Negative Werte werden ignoriert': 'Negative values are ignored', 'Maximaler Rundungsradius: 5 mm': 'Maximum rounding radius: 5 mm',
-    'Kleinster Rundungsradius: 0,1 mm': 'Smallest rounding radius: 0.1 mm',
+    'Kleinster Rundungsradius: 0.1 mm': 'Smallest rounding radius: 0.1 mm',
     'Bewegung wiederholt': 'Movement repeated', 'Dupliziert - verschieben/drehen, dann Strg+D wiederholt die Bewegung':
         'Duplicated - move/rotate, then Ctrl+D repeats the movement',
     'Zum Gruppieren/Zusammenfügen mindestens 2 Objekte auswählen': 'Select at least 2 objects to group/merge',

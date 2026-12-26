@@ -200,17 +200,17 @@ def nozzle_note(w):
     def pct(dz):
         return max(1, int(math.ceil((dz / max(w, 1e-3) - 1.0) * 100.0 - 1e-6)))
     if w >= 5.0 - 1e-9:
-        return ('Düse: 0,4 mm reicht (feinste Stellen über 5 mm)', (), False)
+        return ('Düse: 0.4 mm reicht (feinste Stellen über 5 mm)', (), False)
     if w >= d4 - 1e-9:
-        return ('Düse: 0,4 mm reicht (feinste Stellen etwa %s mm)', (_num(w),), False)
+        return ('Düse: 0.4 mm reicht (feinste Stellen etwa %s mm)', (_num(w),), False)
     if w >= NOZ_TIGHT * d4:
-        return ('Feinste Stellen etwa %s mm: mit einer 0,4-mm-Düse knapp - eine 0,2-mm-Düse druckt sie sauber, oder das Motiv %d %% '
+        return ('Feinste Stellen etwa %s mm: mit einer 0.4-mm-Düse knapp - eine 0.2-mm-Düse druckt sie sauber, oder das Motiv %d %% '
                 'größer machen', (_num(w), pct(d4)), False)
     if w >= NOZ_TIGHT * d2:
-        return ('Feinste Stellen etwa %s mm: braucht eine 0,2-mm-Düse - oder das Motiv mindestens %d %% größer machen (dann reicht '
-                'eine 0,4-mm-Düse)', (_num(w), pct(d4)), True)
-    return ('Feinste Stellen etwa %s mm: zu fein, auch für eine 0,2-mm-Düse - das Motiv mindestens %d %% größer machen (0,2 mm) '
-            'bzw. %d %% (0,4 mm)', (_num(w), pct(d2), pct(d4)), True)
+        return ('Feinste Stellen etwa %s mm: braucht eine 0.2-mm-Düse - oder das Motiv mindestens %d %% größer machen (dann reicht '
+                'eine 0.4-mm-Düse)', (_num(w), pct(d4)), True)
+    return ('Feinste Stellen etwa %s mm: zu fein, auch für eine 0.2-mm-Düse - das Motiv mindestens %d %% größer machen (0.2 mm) '
+            'bzw. %d %% (0.4 mm)', (_num(w), pct(d2), pct(d4)), True)
 
 
 def plan(parts, st):
@@ -254,7 +254,7 @@ def plan(parts, st):
             notes.append(('Resin-Drucke vor dem Gießen ganz nachhärten (rundum belichten) oder mit Acryl versiegeln (sprühen, '
                           'pinseln oder tauchen) - sonst kann Platin-Silikon an ihnen klebrig bleiben', ()))
     if bad and d['kind'] == 'full':
-        notes.append(('Falls in TPU: dafür wird eine 0,2-mm-Düse nicht empfohlen (verstopft leicht) - dann lieber das Motiv größer '
+        notes.append(('Falls in TPU: dafür wird eine 0.2-mm-Düse nicht empfohlen (verstopft leicht) - dann lieber das Motiv größer '
                       'machen oder PLA/PETG nehmen', ()))
     mw, mh = float(hi[0] - lo[0]), float(hi[1] - lo[1])
     Lx = max(MIN_INNER, mw + 2.0 * d['margin'])
@@ -353,8 +353,8 @@ def _plan_full(d, motif, warn, notes, mw, mh, Lx, Ly, c, w_fine):
 
 
 def _num(v, nd=2):
-    s = ('%.*f' % (nd, v)).replace('.', ',')
-    return s.rstrip('0').rstrip(',') if ',' in s else s
+    s = ('%.*f' % (nd, v))
+    return s.rstrip('0').rstrip('.') if '.' in s else s
 
 
 def _pin_xs(n, a, U, w):

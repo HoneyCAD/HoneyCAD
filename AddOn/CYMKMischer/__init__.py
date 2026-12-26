@@ -72,7 +72,7 @@ TEXTS = {
     'Faustregel': 'rule of thumb',
     '%s–%s, Vorschlag %s': '%s–%s, suggested %s',
     'Platz %d': 'Slot %d',
-    'TD bitte zwischen 0,05 und 100 eingeben.': 'Please enter a TD between 0.05 and 100.',
+    'TD bitte zwischen 0.05 und 100 eingeben.': 'Please enter a TD between 0.05 and 100.',
     'Das Objekt lässt sich nicht verwenden: %s': 'This object cannot be used: %s',
     'Objekt': 'Object',
     '%d Farbbereiche · %s × %s × %s mm': '%d colour areas · %s × %s × %s mm',

@@ -77,18 +77,11 @@ def _tick(frac, text):
 
 
 def _de(v, nd=2):
-    """Zahl mit mindestens zwei Nachkommastellen (0,12; 0,125) - auf Deutsch mit Komma, auf Englisch mit Punkt."""
+    """Zahl mit mindestens zwei Nachkommastellen (0.12; 0.125), in jeder Sprache mit Punkt."""
     s = ('%.6f' % v).rstrip('0')
     if '.' in s and len(s.split('.')[1]) < nd:
         s = '%.*f' % (nd, v)
-    s = s.rstrip('.')
-    try:
-        from . import i18n
-        if i18n.LANG != 'de':
-            return s
-    except Exception:  # noqa
-        pass
-    return s.replace('.', ',')
+    return s.rstrip('.')
 
 
 # ------------------------------------------------------------------ numba: Selbstschnitte, naechstes Dreieck

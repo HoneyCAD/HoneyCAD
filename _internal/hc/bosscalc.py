@@ -48,6 +48,11 @@ FIXES = (('thread', 'Gewinde gedruckt'), ('insert', 'Gewindeeinsatz'), ('core', 
 RIBS = ((0, 'Keine'), (3, 'Drei'), (4, 'Vier'), (6, 'Sechs'))
 
 
+def _gr(d):
+    """Groesse fuer die Anzeige: M2.5 (gespeichert ist der Name M2,5)"""
+    return str(d['size']).replace(',', '.')
+
+
 def hole_spec(d):
     """-> dict(r = Lochradius oben, depth = Tiefe ab Oberkante (None = durch), wall = empfohlene Wand, text = Kennwert,
     nut = (s, m) oder None, thread = True fuer das gedruckte Gewinde)"""
@@ -57,14 +62,14 @@ def hole_spec(d):
     if fix == 'thread':
         dep = d['depth'] or auto
         return dict(r=dn / 2.0 + tol / 2.0, depth=dep, wall=max(1.2, 0.4 * dn), nut=None, thread=True,
-                    text=T('gedrucktes Gewinde %s × %s, %s mm tief') % (d['size'], _num(S['pitch'], 2), _num(dep, 1)))
+                    text=T('gedrucktes Gewinde %s × %s, %s mm tief') % (_gr(d), _num(S['pitch'], 2), _num(dep, 1)))
     if fix == 'insert':
         ins = S['ins']
         D = d['ins_d'] or (ins[0] if ins else 0.0)
         L = d['ins_l'] or (ins[1] if ins else 0.0)
         if not D or not L:
             raise MechError(T('Für %s sind keine Maße für Gewindeeinsätze hinterlegt - Bohrung und Tiefe aus dem Datenblatt '
-                              'deines Einsatzes eintragen.') % d['size'])
+                              'deines Einsatzes eintragen.') % _gr(d))
         src = T(' (ruthex)') if ins and not d['ins_d'] and not d['ins_l'] else ''
         return dict(r=D / 2.0, depth=L, wall=ins[2] if ins else max(1.6, 0.3 * D), nut=None, thread=False,
                     text=T('Bohrung für den Einsatz Ø %s × %s mm%s') % (_num(D, 2), _num(L, 1), src))
@@ -76,7 +81,7 @@ def hole_spec(d):
         s = d['nut_s'] or S['nut_s']
         m = d['nut_h'] or S['nut_m']
         if not s or not m:
-            raise MechError(T('Für %s ist keine Mutter hinterlegt - Schlüsselweite und Höhe deiner Mutter eintragen.') % d['size'])
+            raise MechError(T('Für %s ist keine Mutter hinterlegt - Schlüsselweite und Höhe deiner Mutter eintragen.') % _gr(d))
         return dict(r=S['clr_m'] / 2.0 + tol / 2.0, depth=None, wall=1.2, nut=(s + tol, m + 0.3), thread=False,
                     text=T('Mutter SW %s × %s mm von unten, Durchgang Ø %s mm') % (_num(s, 1), _num(m, 1), _num(S['clr_m'], 1)))
     return dict(r=S['clr_m'] / 2.0 + tol / 2.0, depth=None, wall=max(1.2, 0.4 * dn), nut=None, thread=False,
@@ -146,7 +151,7 @@ def boss(d):
         try:
             tap, r_out, r_in = tc.thread_body(dn, S['pitch'], 1, 'iso', d['tol'] / 2.0, L + 1.0, 1, fine, outside=True)
         except MechError:
-            raise MechError(T('Für %s lässt sich kein Gewinde drucken - nimm ein Kernloch, eine Mutter oder ein Durchgangsloch.') % d['size'])
+            raise MechError(T('Für %s lässt sich kein Gewinde drucken - nimm ein Kernloch, eine Mutter oder ein Durchgangsloch.') % _gr(d))
         cuts.append(tap.translate((0.0, 0.0, z_lo + L / 2.0)))
         cs = min(r_out - r_in + 0.2, 0.3 * (top - z_lo))          # Einfuehrfase oben
         cuts.append(mf.Manifold.cylinder(cs + 0.01, r_in, r_out + 0.2, seg).translate((0.0, 0.0, top - cs)))
@@ -168,7 +173,7 @@ def boss(d):
     if H['thread'] and dn < 3.0 - 1e-9:
         notes.append(T('Gedruckte Gewinde unter M3 halten kaum - nimm einen Gewindeeinsatz oder ein Kernloch.'))
     elif H['thread'] and S['pitch'] < 0.75:
-        notes.append(T('Feines Gewinde (Steigung %s mm): mit 0,1 bis 0,12 mm Schichthöhe drucken.') % _num(S['pitch'], 2))
+        notes.append(T('Feines Gewinde (Steigung %s mm): mit 0.1 bis 0.12 mm Schichthöhe drucken.') % _num(S['pitch'], 2))
     if d['fix'] == 'core':
         notes.append(T('Die Schraube schneidet sich ihr Gewinde selbst - am besten eine Kunststoff- oder Blechschraube; eine '
                        'metrische Schraube hält in PLA/PETG für wenige Male Ein- und Ausschrauben.'))
@@ -176,6 +181,6 @@ def boss(d):
         notes.append(T('Das Loch ist tiefer als der Dom hoch ist - es geht ganz durch.'))
     if h > 3.0 * od + 1e-6:
         notes.append(T('Sehr schlanker Dom (höher als 3 × sein Durchmesser) - Rippen geben Halt.'))
-    facts = [(T('Schraube'), T('%s × %s (Regelgewinde)') % (d['size'], _num(S['pitch'], 2))), (T('Loch'), H['text']),
+    facts = [(T('Schraube'), T('%s × %s (Regelgewinde)') % (_gr(d), _num(S['pitch'], 2))), (T('Loch'), H['text']),
              (T('Dom'), T('Ø %s × %s mm, Wand %s mm') % (_num(od, 1), _num(h, 1), _num(wall, 1)))]
     return dict(parts=[dict(mesh=P, color=d['color'], name=T('Schraubdom'))], facts=facts, notes=notes)

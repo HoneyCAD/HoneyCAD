@@ -1018,7 +1018,7 @@ def build(defn=None, check=True):
     res['fine_used'] = fine
     if fine < d['fine']:
         res['notes'].append(T('Für so viele Glieder wurde die Feinheit auf „%s“ gesenkt (%s Dreiecke).')
-                            % (T(dict(FINES)[fine]), '{:,}'.format(res['mesh'].num_tri()).replace(',', '.')))
+                            % (T(dict(FINES)[fine]), '{:,}'.format(res['mesh'].num_tri()).replace(',', '\u00a0')))
     _LAST.clear()
     _LAST.update(key=key, res=res)
     return res
@@ -1034,7 +1034,7 @@ def _build(d, check):
         if not fits(d):
             need = min_size(d)
             raise ChainError(T('Die Glieder sind für diese Stegdicke und Toleranz zu klein. Mindestens %s mm (oder Stege dünner / '
-                               'Toleranz kleiner wählen).') % (('%g' % need).replace('.', ',') if need else '?'))
+                               'Toleranz kleiner wählen).') % (('%g' % need) if need else '?'))
     cells = cells_of(d)
     nb = _neighbours(cells)
     cells, nb, dropped = _largest(cells, nb)
@@ -1067,7 +1067,7 @@ def _build(d, check):
     if st == 'dragon' and check:
         lift = _LIFT.get(tuple(d[k] for k in ('size', 'tol', 'bar', 'plate', 'tilt')), 0.0)
         if lift > 0.05:
-            notes.append(T('Schuppen um %s mm angehoben, damit sie von den Ringen der Nachbarn frei bleiben.') % ('%.1f' % lift).replace('.', ','))
+            notes.append(T('Schuppen um %s mm angehoben, damit sie von den Ringen der Nachbarn frei bleiben.') % ('%.1f' % lift))
     return dict(mesh=M, count=len(cells), links=links, size=size, notes=notes, defn=d, dropped=dropped, eyes=eyes, gap=gap,
                 height=size[2], bodies=bodies)
 
@@ -1120,7 +1120,7 @@ MATERIALS = [
     ('PLA+ / PLA zäh', 'Druckt wie PLA.', 'Wie PLA, etwas nachgiebiger.',
      'Deutlich zäher als PLA: Stege brechen später. Gut für Schmuck, Fidget und Kostümteile.',
      'Wärme wie PLA.'),
-    ('PETG', 'Zieht Fäden und klebt leichter zusammen: Toleranz 0,1-0,2 mm größer wählen, gut kühlen.',
+    ('PETG', 'Zieht Fäden und klebt leichter zusammen: Toleranz 0.1-0.2 mm größer wählen, gut kühlen.',
      'Etwas weicher, federt statt zu brechen.',
      'Zäh und reißfest - die haltbarste einfache Wahl für tragbare Teile und Dauerbelastung.',
      'Formstabil bis etwa 70-75 °C, wetterfest.'),
@@ -1128,7 +1128,7 @@ MATERIALS = [
      'sind aber gutmütig). Brücken hängen eher durch: Stege nicht zu lang.',
      'Steif, leicht.', 'Zäh, schlagfest; ASA zusätzlich UV-beständig für draußen.',
      'Formstabil bis etwa 95 °C.'),
-    ('TPU (weich)', 'Schwierig: Fäden, weiche Brücken. Toleranz mindestens 0,6-0,8 mm, langsam drucken.',
+    ('TPU (weich)', 'Schwierig: Fäden, weiche Brücken. Toleranz mindestens 0.6-0.8 mm, langsam drucken.',
      'Jedes Glied gibt selbst nach: fühlt sich wie Stoff oder Gummi an.',
      'Reißt praktisch nicht, Stege dehnen sich. Sehr angenehm zu tragen (Cosplay).',
      'Bleibt weich, verformt sich unter Dauerlast.'),
@@ -1137,17 +1137,17 @@ MATERIALS = [
      'Am belastbarsten und abriebfest - für echte Dauerbelastung.',
      'Nimmt Feuchtigkeit auf und wird dann weicher.'),
     ('Harz (Resin)', 'Sehr feine Glieder möglich; hier liegen die Platten nicht auf dem Bett: schräg stellen und stützen, '
-     'Toleranz 0,3-0,4 mm, gut auswaschen (sonst verkleben die Gelenke).',
+     'Toleranz 0.3-0.4 mm, gut auswaschen (sonst verkleben die Gelenke).',
      'Standardharz ist hart und formtreu.',
      'Standardharz ist spröde: Stege brechen leicht. Zähes ("ABS-like", "tough") oder flexibles Harz nehmen.',
      'Altert im Sonnenlicht, wird mit der Zeit spröder.'),
 ]
 MATERIAL_HEAD = ('Material', 'Druck', 'Verformung', 'Belastbarkeit', 'Wärme / Alterung')
 MATERIAL_NOTES = [
-    'Die Angaben sind Erfahrungswerte für dünne Stege (1-1,5 mm), keine Messwerte. Ein kleines Probestück (3 × 3 Glieder) '
+    'Die Angaben sind Erfahrungswerte für dünne Stege (1-1.5 mm), keine Messwerte. Ein kleines Probestück (3 × 3 Glieder) '
     'vor dem großen Druck zeigt, ob Toleranz und Material zusammenpassen.',
     'Die Stege reißen zuerst zwischen den Schichten. Dickere Stege, etwas höhere Düsentemperatur und weniger Lüfter '
-    'machen sie haltbarer; eine kleinere Schichthöhe (0,12-0,16 mm) macht die geneigten Bögen sauberer.',
+    'machen sie haltbarer; eine kleinere Schichthöhe (0.12-0.16 mm) macht die geneigten Bögen sauberer.',
     'Kleben nach dem Druck Glieder zusammen: Geflecht einmal kräftig in alle Richtungen walken. Hilft das nicht, die Toleranz '
-    'um 0,1 mm erhöhen und die Fase der ersten Schicht eingeschaltet lassen.',
+    'um 0.1 mm erhöhen und die Fase der ersten Schicht eingeschaltet lassen.',
 ]

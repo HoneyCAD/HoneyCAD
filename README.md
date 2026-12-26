@@ -61,7 +61,7 @@ Farbplatte zum Ausprobieren:
 ### Teile, die zusammenpassen: die Toleranz
 Gedruckte Teile brauchen etwas Spiel, sonst klemmen sie. In HoneyCAD musst du dafür nichts umrechnen:
 
-- **An jedem Objekt:** Wert in 0,01-mm-Schritten eintragen, dann mit **+** oder **−** größer oder kleiner machen. Das wirkt rundum
+- **An jedem Objekt:** Wert in 0.01-mm-Schritten eintragen, dann mit **+** oder **−** größer oder kleiner machen. Das wirkt rundum
   auf jede Fläche, auch bei Text, Figuren und Gruppen. Einzelne Richtungen kannst du sperren, etwa damit die Höhe gleich bleibt, und
   **Zurücksetzen** nimmt alles wieder genau zurück.
 - **Im SVG-Generator:** ein Haken genügt, und alle Teile bekommen ringsum dieselbe Fuge. Aussparungen für Magnete haben ihr eigenes Spiel.

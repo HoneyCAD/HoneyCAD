@@ -28,7 +28,7 @@ NBSP = chr(160)                                                  # geschuetztes 
 
 
 def _num(v, nd=2):
-    return ('%.*f' % (nd, v)).replace('.', ',')
+    return ('%.*f' % (nd, v))
 
 
 _GC = dict(n=0, was=True)
@@ -1680,7 +1680,7 @@ class HollowMixin:
                 t.slider('Magnethöhe', 0.5, 10.0, st['magnet_h'], put('magnet_h'), step=0.5, nd=1)
                 t.slider('Spiel um den Magneten', 0.0, 0.5, st['magnet_gap'], put('magnet_gap'), step=0.01)
                 t.hint('Taschen in den Ecken von Körper und Deckel, dazu ein Pfeiler in jeder Ecke des Hohlraums. '
-                       '0,1 mm Spiel zum Einpressen, mehr zum Einkleben.')
+                       '0.1 mm Spiel zum Einpressen, mehr zum Einkleben.')
             if typ != 'flat' and not pivot:
                 t.w_bumps = t.check('Rastnoppen', st['bumps'], lambda v: self._lid_set('bumps', v))
                 if st['bumps']:
@@ -1697,8 +1697,8 @@ class HollowMixin:
                     t.w_hside = t.chips(list(hw.HINGE_SIDES), 4, {st['hinge_side']}, lambda k: self._lid_set('hinge_side', k))
                     t.slider('Stiftdurchmesser', 1.0, 8.0, st['hinge_pin'], put('hinge_pin'), step=0.05)
                     t.hint('Knöchel abwechselnd an Körper und Deckel, durch alle ein Loch für den Stift. '
-                           '1,75 mm passt für ein Stück Filament.' if st['hinge_style'] != 'pivot' else
-                           'Je ein Stift von außen durch die Seitenwände in die Enden des Deckels. 1,75 mm passt für ein Stück Filament.')
+                           '1.75 mm passt für ein Stück Filament.' if st['hinge_style'] != 'pivot' else
+                           'Je ein Stift von außen durch die Seitenwände in die Enden des Deckels. 1.75 mm passt für ein Stück Filament.')
                 if not pivot:
                     t.w_latch = t.slider('Verschlüsse', 0, 4, st['latches'], lambda v: self._lid_latches(v), step=1, unit='', nd=0)
                 if st['latches'] and not pivot:
@@ -1720,7 +1720,7 @@ class HollowMixin:
                 t.hint('Eine Lasche so dick wie die Platte, 6 mm über ihre Kante hinaus, zum Aufziehen des Deckels.')
             elif cl['handle'] == 'notch':
                 t.hint('Eine Mulde in der Wand des Körpers knapp unter der Deckelkante, damit ein Finger den Deckel anheben '
-                       'kann; 0,8 mm der Wand bleiben immer stehen.')
+                       'kann; 0.8 mm der Wand bleiben immer stehen.')
         t.error('')
         t.fit()
         t.preview_request()

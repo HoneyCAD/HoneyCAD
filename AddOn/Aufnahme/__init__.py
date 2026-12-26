@@ -610,7 +610,7 @@ def mb_text(v):
     v = int(v or 0)
     if not v:
         return tr('unbegrenzt')
-    return ('%g GB' % (v / 1000.0)).replace('.', ',') if v % 1000 == 0 or v >= 10000 else '%d MB' % v
+    return ('%g GB' % (v / 1000.0)) if v % 1000 == 0 or v >= 10000 else '%d MB' % v
 
 
 def open_settings():

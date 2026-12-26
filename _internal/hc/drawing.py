@@ -15,7 +15,7 @@ import zlib
 
 import numpy as np
 
-from . import version
+from . import i18n, version
 
 SHEETS = {'A4': (297.0, 210.0), 'A3': (420.0, 297.0)}          # Querformat, mm
 SCALES = [100, 50, 20, 10, 5, 2, 1, 0.5, 0.2, 0.1, 0.05, 0.02, 0.01, 0.005, 0.002, 0.001]
@@ -695,7 +695,7 @@ def title_block(sh, name, scale_txt, dims_txt, content, page, pages, comma=True,
     cell(bx, by + 20.0, 'Benennung', name, c2 - bx, bold=True, big=4.2)
     cell(c2, by + 20.0, 'Maßstab', scale_txt, x1 - c2, bold=True, big=4.2)
     cell(bx, by + 10.0, 'Maße B × T × H (mm)', dims_txt, c1 - bx, big=3.0)
-    cell(c1, by + 10.0, 'Datum', datetime.date.today().strftime('%d.%m.%Y' if comma else '%Y-%m-%d'), c2 - c1)
+    cell(c1, by + 10.0, 'Datum', datetime.date.today().strftime('%d.%m.%Y' if i18n.LANG == 'de' else '%Y-%m-%d'), c2 - c1)
     cell(c2, by + 10.0, 'Projektion', tr('Methode 1'), x1 - c2 - 14.0, big=2.8)
     cell(bx, by, 'Inhalt', content + ((' · ' + source) if source else ''), c2 - bx, big=2.8)
     sh.text(c2 + 1.5, by + 7.2, '%s · HoneyCAD %s' % (tr('Blatt'), version.VERSION), 2.0, gray=0.4)

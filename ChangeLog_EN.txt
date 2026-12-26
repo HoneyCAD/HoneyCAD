@@ -2,6 +2,12 @@ HoneyCAD - Changes
 ==================
 (Latest version first. Only new features and important changes, each described briefly. German version: ChangeLog_DE.txt)
 
+0.186.0 - 2026-12-26
+- Numbers now use a point everywhere (2.5 mm), in the German interface, in drawings and in painting guides too. Large numbers are
+  separated by a space (1 954 004). When typing, both point and comma work.
+- Duplication (key O): while you drag it, the pivot always snaps to the grid you have set, and to the middle of the part. With Ctrl it
+  jumps to the edges. Its position and the distance to the middle are shown next to it.
+
 0.185.3 - 2026-12-26
 - English interface: leftover German texts are now translated, for example when hollowing, in the surface patterns, in the history and in
   the menus. New parts now show their English name in the name field as well.

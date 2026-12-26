@@ -88,7 +88,7 @@ def norm(v):
 
 
 def _n1(x):
-    return ('%.1f' % x).replace('.', ',')
+    return ('%.1f' % x)
 
 
 def get(params):
@@ -550,7 +550,7 @@ def face_holes(A, f, s):
     note = ''
     if s.get('_wrap_h') and abs(s['_wrap_h'][0] - h) > 0.01:
         note = ('Am Zylinder (Ø %s mm) rundum %d Löcher ohne Naht: Lochgröße dort %s statt %s mm, die Stege bleiben genau.',
-                (_n1(2 * R), s['_wrap_h'][1], ('%.2f' % s['_wrap_h'][0]).replace('.', ','), ('%.2f' % h).replace('.', ',')))
+                (_n1(2 * R), s['_wrap_h'][1], ('%.2f' % s['_wrap_h'][0]), ('%.2f' % h)))
     if solid and wrap is not None:
         holes = [hh for hh in holes if hh['c'][0] < -1e-6]        # nur die eine Haelfte - die andere ist der Austritt
     for hh in holes[:MAX_HOLES]:

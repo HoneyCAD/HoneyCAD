@@ -562,4 +562,4 @@ def pin_placed(p, o):
 
 
 def _de(v):
-    return ('%.2f' % v).rstrip('0').rstrip('.').replace('.', ',')
+    return ('%.2f' % v).rstrip('0').rstrip('.')

@@ -1795,17 +1795,11 @@ def _T(s):
 
 
 def _num_text(v):
-    """Zahl für Feld und Meldungen: ganze Werte ohne Nachkommastellen, sonst genau (repr); auf Deutsch mit Komma."""
+    """Zahl für Feld und Meldungen: ganze Werte ohne Nachkommastellen, sonst genau (repr), mit Punkt."""
     try:
         s = str(int(v)) if isinstance(v, int) or (isinstance(v, float) and v.is_integer() and abs(v) < 1e15) else repr(float(v))
     except Exception:  # noqa
         return str(v)
-    try:
-        from . import i18n
-        if getattr(i18n, 'LANG', 'de') == 'de':
-            s = s.replace('.', ',')
-    except Exception:  # noqa
-        pass
     return s
 
 

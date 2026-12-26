@@ -96,7 +96,7 @@ class ColorPlateTool:
             a = 100.0 * self.tv['area'][h] / total            # Anteil an der Draufsicht steht auf dem Modellfarb-Feld
             r_, g_, b_ = cp.hex_rgb(h)
             tk.Label(fr, bg=h, fg='#1b1d23' if 0.2126 * r_ + 0.7152 * g_ + 0.0722 * b_ > 110 else '#f0f0f0', width=5,
-                     relief='solid', bd=1, font=('Segoe UI', 8), text=('%s %%' % _num(a, 0 if a >= 1 else 1)) if a >= 0.05 else '<0,1 %').pack(side='left')
+                     relief='solid', bd=1, font=('Segoe UI', 8), text=('%s %%' % _num(a, 0 if a >= 1 else 1)) if a >= 0.05 else '<0.1 %').pack(side='left')
             sw = tk.Label(fr, bg=ui.PANEL, width=2, relief='solid', bd=1, font=('Segoe UI', 8))
             sw.pack(side='left', padx=(2, 3))
             D = cp.distances([h])[0]

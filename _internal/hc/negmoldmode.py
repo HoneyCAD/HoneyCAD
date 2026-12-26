@@ -541,7 +541,7 @@ class NegMoldMixin:
         st = P['d']
 
         def mm(v):                                               # wie eingetippt, ohne Nullen am Ende (1,25 bleibt 1,25)
-            return _num(v, 2).rstrip('0').rstrip(',')
+            return _num(v, 2).rstrip('0').rstrip('.')
         fb = P['floor'].bounds()
         dx, dy = fb[2] - fb[0], fb[3] - fb[1]
         if P['deg']:
@@ -744,7 +744,7 @@ class NegMoldMixin:
         t.head('Fließkanäle')
         t.chips([('auto', 'Automatisch'), ('on', 'Immer'), ('off', 'Keine')], 3, {st['chan']},
                 lambda k: self._negmold_set('chan', k, rebuild=True),
-                hints={'auto': 'Fließkanäle nur bei dünner Haut (unter 4,5 mm)', 'on': 'Immer Fließkanäle',
+                hints={'auto': 'Fließkanäle nur bei dünner Haut (unter 4.5 mm)', 'on': 'Immer Fließkanäle',
                        'off': 'Keine Fließkanäle'})
         if st['chan'] != 'off':
             t.slider('Kanal-Breite', 3.0, 15.0, st['chan_w'], lambda v: self._negmold_set('chan_w', v), step=0.5, nd=1)
@@ -804,7 +804,7 @@ class NegMoldMixin:
                  lambda v: self._negmold_set('n_clamps', v), step=1, unit='', nd=0)
         t.hint('Klemmen je Seite und Klammern je Längsseite: 0 = automatisch (Klemmen etwa alle 20 mm, Klammern ringsum '
                'höchstens 60 mm auseinander, die äußeren nahe den Ecken). Die Klemmen von der Seite auf die Leisten schieben, '
-               'bis sie fest sitzen: Die Leisten werden nach innen dicker (Keil, 3,4 Grad) - die Klemme zieht die Hälften '
+               'bis sie fest sitzen: Die Leisten werden nach innen dicker (Keil, 3.4 Grad) - die Klemme zieht die Hälften '
                'zusammen und hält von selbst, die Einkerbungen halten sie in der Höhe. Oben an der Stützrippe sitzt auf '
                'jeder Seite eine Klemme über der Fuge: von oben aufsetzen und hinunterdrücken, bis sie bündig mit der '
                'Oberkante ist - so bleibt die Fuge auch oben dicht. Statt der Klemmen gehen auch Foldback-Klammern (ab '
@@ -848,7 +848,7 @@ class NegMoldMixin:
                 t.hint(i18n.T(str(ex)))
             t.hint('Draufsicht: grau die Figur, dunkler ihre Standfläche in Noppenhöhe. Klick auf eine freie Stelle setzt eine '
                    'Noppe, ziehen verschiebt sie, Rechtsklick oder Entf nimmt sie weg, Pfeiltasten schieben die gewählte um '
-                   '0,1 mm (mit Umschalt 1 mm). Gelb = steht nicht ganz unter der Figur (zu wenig Wand um das Loch).')
+                   '0.1 mm (mit Umschalt 1 mm). Gelb = steht nicht ganz unter der Figur (zu wenig Wand um das Loch).')
 
             def knob_size(key, v):
                 self._negmold_set(key, v)
@@ -882,7 +882,7 @@ class NegMoldMixin:
         t.slider('Dichte des Silikons', 0.5, 3.0, st['density'], lambda v: self._negmold_set('density', v), step=0.01,
                  unit='g/cm³', nd=2)
         t.check('Füllmenge auf die Rippe schreiben', st['fill_text'], lambda v: self._negmold_set('fill_text', v))
-        t.hint('Auf die Stützrippe von Hälfte 1 kommt die Füllmenge als Schrift, 0,4 mm erhaben (stehend ohne Stützen druckbar): '
+        t.hint('Auf die Stützrippe von Hälfte 1 kommt die Füllmenge als Schrift, 0.4 mm erhaben (stehend ohne Stützen druckbar): '
                'Silikon in g aufgerundet + 10 g. Die Dichte oben bestimmt die Gramm.')
         t.hint('Die Form ist oben offen. Über jeder Kuppe, unter der sich Luft fangen würde, geht ein Hals bis zum Rand - so '
                'kommt die Luft hinaus. Fugen vorher mit Vaseline abdichten, die Figur dünn mit Silikon einpinseln, dann '
@@ -898,7 +898,7 @@ class NegMoldMixin:
             if key == 'tol_base' and not st['socket']:
                 label = TOL_KNOB
             t.slider(label, 0.0, 1.0, st[key], lambda v, key=key: tol(key, v), step=0.01, nd=2)
-        t.hint('Spiel je Seite in mm, auf 0,01 mm genau eintippbar.')
+        t.hint('Spiel je Seite in mm, auf 0.01 mm genau eintippbar.')
         t.head('Ablage')
         t.chips([('print', 'Druckfertig'), ('assembled', 'Zusammengebaut')], 2, {st['layout']},
                 lambda v: self._negmold_set('layout', v, rebuild=True),

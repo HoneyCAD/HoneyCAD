@@ -74,7 +74,7 @@ SETS = [
     dict(key='bambu_pla', label='Bambu Lab PLA Basic', short='PLA Basic', mat='PLA', fil=dict(
         C=('PLA Basic Cyan (10603)', '#0086d6', 3.5, 'Hex Bambu; TD HueForge-Bibliothek', False),
         M=('PLA Basic Magenta (10202)', '#cd007b', 3.0, 'Hex und TD HueForge-Bibliothek (Bambu selbst: #ec008c)', False),
-        Y=('PLA Basic Yellow (10400)', '#f4ee2a', 6.0, 'Hex Bambu; TD HueForge-Bibliothek (Community 6 bei 33 Stimmen; TD1S-Messung 5,0)', False),
+        Y=('PLA Basic Yellow (10400)', '#f4ee2a', 6.0, 'Hex Bambu; TD HueForge-Bibliothek (Community 6 bei 33 Stimmen; TD1S-Messung 5.0)', False),
         W=('PLA Basic Jade White (10100)', '#ffffff', 5.0, 'Hex Bambu; TD HueForge-Bibliothek', False),
         K=('PLA Basic Black (10101)', '#000000', 0.6, 'Hex Bambu; TD HueForge-Bibliothek', False)),
         alts=dict(
@@ -100,7 +100,7 @@ SETS = [
         alts=dict(
             Y=[('PETG Basic Sunflower Yellow (30404)', '#ffb81c', 4.4, 'Hex Bambu; TD unbekannt – Schätzwert nach PLA Basic Sunflower Yellow', True)])),
     dict(key='sunlu_pla', label='SUNLU PLA', mat='PLA', fil=dict(
-        C=('SUNLU PLA Cyan', '#00a3e0', 0.6, 'Hex SUNLU; TD 3dfilamentprofiles: 0,6 und 1,6 je 2 Stimmen', True),
+        C=('SUNLU PLA Cyan', '#00a3e0', 0.6, 'Hex SUNLU; TD 3dfilamentprofiles: 0.6 und 1.6 je 2 Stimmen', True),
         M=('SUNLU PLA Magenta', '#c52e79', 3.4, 'Hex SUNLU; TD 3dfilamentprofiles (5 Stimmen)', False),
         Y=('SUNLU PLA Yellow', '#fff13f', 11.0, 'Hex SUNLU; TD 3dfilamentprofiles (8 Stimmen)', False),
         W=('SUNLU PLA White', '#ffffff', 7.1, 'Hex SUNLU; TD gemessen (filamentcolors.xyz)', False),
@@ -117,7 +117,7 @@ SETS = [
     # magenta“; bei Amazon, nicht im SUNLU-Shop) ist kein Prozess-Magenta: im Testdruck (Frieren) blass und durchscheinend - aus dem
     # Foto zurückgerechnet #e49dc0 / TD 17 (mittleres dE 5,5; Katalog-Hex #ee68ca ungemessen, TD nirgends belegt)
     dict(key='sunlu_petg', label='SUNLU PETG', mat='PETG', fil=dict(
-        C=('SUNLU PETG Cyan', '#00a3e0', 1.2, 'Hex SUNLU; TD 3dfilamentprofiles: 1,2 (3 Stimmen), 6,1 (1)', True),
+        C=('SUNLU PETG Cyan', '#00a3e0', 1.2, 'Hex SUNLU; TD 3dfilamentprofiles: 1.2 (3 Stimmen), 6.1 (1)', True),
         M=('SUNLU PETG Magenta', '#c52e79', 3.8, 'Hex SUNLU; TD 3dfilamentprofiles (4 Stimmen)', True),
         Y=('SUNLU PETG Yellow', '#fff13f', 6.0, 'Hex SUNLU; TD 3dfilamentprofiles (7 Stimmen)', False),
         W=('SUNLU PETG White', '#ffffff', 7.6, 'Hex SUNLU; TD gemessen (filamentcolors.xyz; HueForge 10, Community 8)', False),
@@ -780,7 +780,7 @@ def warnings(p, regions, tl):
     if bad:
         out.append(('warn', 'Schwer erreichbar (Abweichung über 15): %s', _names(bad)))
     if p.raise_n:
-        out.append(('info', 'Für die Farbschichten wurde das Objekt um %s mm erhöht.', ('%.2f' % p.raise_mm).replace('.', ',')))
+        out.append(('info', 'Für die Farbschichten wurde das Objekt um %s mm erhöht.', ('%.2f' % p.raise_mm)))
     mats = []
     for f in p.fils:
         if f.get('mat') and f['mat'] not in mats:

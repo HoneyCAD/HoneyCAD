@@ -848,7 +848,7 @@ class CutterEditor:
     # ---------------------------------------------------------------- Passstifte
     def _pin_fmt(self, key):
         v = self.pin_opts[key]
-        return str(int(v)) if key == 'count' else ('%.2f' % v).rstrip('0').rstrip('.').replace('.', ',')
+        return str(int(v)) if key == 'count' else ('%.2f' % v).rstrip('0').rstrip('.')
 
     def _pin_entry(self, key):
         var, _ent = self.v_pin[key]
@@ -1126,7 +1126,7 @@ class CutterEditor:
     def _refresh(self):
         from .hollowmode import _num
         n = ct.tri_count(self.parts)
-        self.l_tris.configure(text=T('Facetten: %s Dreiecke') % ('{:,}'.format(n).replace(',', '.')))
+        self.l_tris.configure(text=T('Facetten: %s Dreiecke') % ('{:,}'.format(n).replace(',', '\u00a0')))
         self.l_warn.configure(text=T('Viele Facetten - Drehen und Schneiden werden langsamer. „− Weniger Facetten“ dünnt aus.')
                               if n >= ct.WARN_TRIS else '')
         if self.editing:

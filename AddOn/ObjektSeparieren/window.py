@@ -20,9 +20,9 @@ TOOLS = (('part', 'Körperteil', 'k', 'Findet Arm, Bein, Kopf … samt dem natü
          ('brush', 'Pinsel', 'p', 'Auswahl von Hand malen. Umschalt = wegnehmen, Strg + Mausrad = Größe.'),
          ('line', 'Linie', 'l', 'Mit gedrückter linker Taste eine Linie quer über ein Teil ziehen: dort wird gerade geschnitten. Umschalt = waagerecht oder senkrecht.'))
 KINDS = (('part', 'Zapfen am Teil, Loch im Körper'), ('body', 'Zapfen am Körper, Loch im Teil'), ('pin', 'Loser Stift, Loch in beiden'),
-         ('fil', 'Stück Filament (1,75 mm) als Stift'), ('none', 'Ohne Verbinder (nur kleben)'))
+         ('fil', 'Stück Filament (1.75 mm) als Stift'), ('none', 'Ohne Verbinder (nur kleben)'))
 SHAPES = (('square', 'Vierkant'), ('round', 'Rund'), ('hex', 'Sechskant'))
-NOTES = {'thin': 'Für einen gedruckten Zapfen ist es hier zu schmal: Beide Seiten bekommen ein Loch für ein Stück Filament (1,75 mm).',
+NOTES = {'thin': 'Für einen gedruckten Zapfen ist es hier zu schmal: Beide Seiten bekommen ein Loch für ein Stück Filament (1.75 mm).',
          'small': 'Der Zapfen passt, die Wand darum ist aber dünner als 1 mm.',
          'flip': 'Hier sitzt der Zapfen auf der anderen Seite, weil dort zu wenig Platz für das Loch ist.',
          'none': 'Hier ist kein Platz für einen Verbinder: bitte kleben.',
@@ -35,7 +35,7 @@ SHARE = 0.9                  # Anteil des Bildschirms
 def fmt(v, nd=2):
     from hc import i18n
     s = ('%%.%df' % nd % v).rstrip('0').rstrip('.') if nd else '%d' % round(v)
-    return s.replace('.', ',') if i18n.LANG == 'de' else s
+    return s
 
 
 def num(s):

@@ -39,7 +39,7 @@ class MechError(ValueError):
 
 
 def _num(v, nd=2):
-    return (('%.' + str(nd) + 'f') % v).replace('.', ',')
+    return (('%.' + str(nd) + 'f') % v)
 
 
 # ---------------------------------------------------------------- Hilfen

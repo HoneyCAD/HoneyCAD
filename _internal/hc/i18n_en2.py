@@ -232,7 +232,7 @@ EN2 = {
         'A round opening in the plate of the lid with a flap in it, flush with the top. A thin strap at the back of the flap is its hinge: the lid stays on and the flap never gets lost.',
     'Magnete in den Ecken': 'Magnets in the corners', 'Magnetdurchmesser': 'Magnet diameter', 'Magnethöhe': 'Magnet height',
     'Spiel um den Magneten': 'Clearance around the magnet',
-    'Taschen in den Ecken von Körper und Deckel, dazu ein Pfeiler in jeder Ecke des Hohlraums. 0,1 mm Spiel zum Einpressen, mehr zum Einkleben.':
+    'Taschen in den Ecken von Körper und Deckel, dazu ein Pfeiler in jeder Ecke des Hohlraums. 0.1 mm Spiel zum Einpressen, mehr zum Einkleben.':
         'Pockets in the corners of body and lid, plus a pillar in each corner of the cavity. 0.1 mm clearance for pressing in, more for gluing.',
     'Rastnoppen': 'Snap knobs', 'Scharnier': 'Hinge', 'Griff': 'Handle', '%s, nur der Deckel': '%s, lid only', ', nur der Deckel': ', lid only',
     'Lippentiefe': 'Lip depth', 'Tiefe von Lippe und Rand': 'Depth of lip and rim', 'Lippenwand': 'Lip wall', 'Wand von Lippe und Rand': 'Wall of lip and rim',
@@ -253,12 +253,12 @@ EN2 = {
     'Der Körper bekommt oben außen ein Gewinde, der Deckel dasselbe innen im Rand. ': 'The body gets a thread outside at the top, the lid the same inside its rim. ',
     'Der Körper bekommt innen in der Öffnung ein Gewinde, der Deckel dasselbe an einem Zapfen unter der Platte. ':
         'The body gets a thread inside the opening, the lid the same on a plug under the plate. ',
-    'Knöchel abwechselnd an Körper und Deckel, durch alle ein Loch für den Stift. 1,75 mm passt für ein Stück Filament.':
+    'Knöchel abwechselnd an Körper und Deckel, durch alle ein Loch für den Stift. 1.75 mm passt für ein Stück Filament.':
         'Knuckles alternating on body and lid, a hole for the pin through all of them. 1.75 mm fits a piece of filament.',
-    'Je ein Stift von außen durch die Seitenwände in die Enden des Deckels. 1,75 mm passt für ein Stück Filament.':
+    'Je ein Stift von außen durch die Seitenwände in die Enden des Deckels. 1.75 mm passt für ein Stück Filament.':
         'One pin each from outside through the side walls into the ends of the lid. 1.75 mm fits a piece of filament.',
     'Auch hinten Verschlüsse': 'Latches at the back too',
-    'Eine Mulde in der Wand des Körpers knapp unter der Deckelkante, damit ein Finger den Deckel anheben kann; 0,8 mm der Wand bleiben immer stehen.':
+    'Eine Mulde in der Wand des Körpers knapp unter der Deckelkante, damit ein Finger den Deckel anheben kann; 0.8 mm der Wand bleiben immer stehen.':
         'A recess in the wall of the body just below the lid edge, so a finger can lift the lid; 0.8 mm of the wall always remains.',
     'Keiner': 'None', 'Grifflasche': 'Pull tab', 'Griffmulde': 'Finger recess',
     'Stramm': 'Tight', 'Normal': 'Normal', 'Locker': 'Loose',
@@ -347,7 +347,7 @@ EN2 = {
         'Flip cap: opening %s mm, the flap hangs at the back on a %s mm thin strap; lift it with a fingernail in the groove. Best PETG or PP (PLA breaks after a few bends).',
     'Ein Schiebedeckel braucht eine Kiste: von oben gesehen müssen die Wände gerade verlaufen und bis unter die Nuten senkrecht stehen. Für einen runden Körper nimm einen Schraubdeckel oder einen Bajonettdeckel.':
         'A sliding lid needs a box: seen from above the walls must run straight and stand vertical to below the grooves. For a round body take a screw lid or a bayonet lid.',
-    'Der Deckel ist zu dünn für seine Nuten: mach ihn mindestens 1,0 mm dick.': 'The lid is too thin for its grooves: make it at least 1.0 mm thick.',
+    'Der Deckel ist zu dünn für seine Nuten: mach ihn mindestens 1.0 mm dick.': 'The lid is too thin for its grooves: make it at least 1.0 mm thick.',
     'Die Kiste ist für diesen Deckel zu flach. Nimm einen dünneren Deckel oder einen niedrigeren Rahmen.': 'The box is too shallow for this lid. Take a thinner lid or a lower frame.',
     'Eine Noppe unter dem Ende des Deckels rastet hinter der Wand an der Einschubseite ein.': 'A knob under the end of the lid snaps in behind the wall on the insertion side.',
     'Der Deckel wird von der Einschubseite eingeschoben%s.': 'The lid is pushed in from the insertion side%s.',
@@ -359,7 +359,7 @@ EN2 = {
     '%d Verschluss-Clip%s neben dem Deckel und %s auf der Seite gedruckt.': '%d latch clip%s beside the lid and %s printed on the side.',
     ' liegt': ' lies', 's liegen': 's lie', 'wird': 'is', 'werden': 'are',
     'Für Rastnoppen ist kein Platz: die Wand des Körpers ist für die Rastmulden zu dünn.': 'There is no room for snap knobs: the wall of the body is too thin for their recesses.',
-    'In der Wand ist kein Platz für eine Griffmulde: sie braucht eine mindestens 1,2 mm dicke Wand und 5,8 mm Höhe unter der Deckelkante.':
+    'In der Wand ist kein Platz für eine Griffmulde: sie braucht eine mindestens 1.2 mm dicke Wand und 5.8 mm Höhe unter der Deckelkante.':
         'There is no room in the wall for a finger recess: it needs a wall at least 1.2 mm thick and 5.8 mm of height below the lid edge.',
     'Die Seite für den Griff ist zu kurz: eine Griffmulde braucht 14 mm.': 'The side for the handle is too short: a finger recess needs 14 mm.',
     'Dieser Körper hat %s keine ebene Fläche, die geöffnet werden kann. Kugeln und freie Formen können so nicht ausgehöhlt werden.':
@@ -369,7 +369,7 @@ EN2 = {
         'A bayonet lid holds with its lugs: magnets, hinge, latches, snap knobs and handle do not work with it.',
     'Ein Schraubdeckel hält mit seinem Gewinde: Magnete, Scharnier, Verschlüsse, Rastnoppen und Griff gehen damit nicht.':
         'A screw lid holds with its thread: magnets, hinge, latches, snap knobs and handle do not work with it.',
-    'Ein Drehdeckel braucht an den Enden der Scharnierseite gerade Seitenwände, mindestens 0,8 mm dick, für seine Stifte.':
+    'Ein Drehdeckel braucht an den Enden der Scharnierseite gerade Seitenwände, mindestens 0.8 mm dick, für seine Stifte.':
         'A pivot lid needs straight side walls at the ends of the hinge side, at least 0.8 mm thick, for its pins.',
     'Die Öffnung ist für einen Drehdeckel zu klein. Nimm einen dünneren Stift oder das Scharnier außen.': 'The opening is too small for a pivot lid. Take a thinner pin or the outside hinge.',
     'Der Körper ist für das Scharnier zu niedrig. Nimm einen dünneren Stift oder einen höheren Körper.': 'The body is too low for the hinge. Take a thinner pin or a taller body.',
@@ -611,7 +611,7 @@ EN2.update({
         'The shape is made of whole links; the exact number is shown below the preview.',
     'Größe eines Glieds': 'Size of one link', 'Kleinste Größe mit dieser Stegdicke und Toleranz: %s mm.': 'Smallest size with this bar thickness and tolerance: %s mm.',
     'Toleranz (Spiel)': 'Tolerance (play)',
-    'So viel Luft bleibt überall zwischen zwei Gliedern. 0,3 bis 0,5 mm für einen gut eingestellten Drucker; mehr, wenn Glieder verkleben oder das Material Fäden zieht (PETG, TPU).':
+    'So viel Luft bleibt überall zwischen zwei Gliedern. 0.3 bis 0.5 mm für einen gut eingestellten Drucker; mehr, wenn Glieder verkleben oder das Material Fäden zieht (PETG, TPU).':
         'This much air remains everywhere between two links. 0.3 to 0.5 mm for a well-tuned printer; more if links fuse or the material strings (PETG, TPU).',
     'Stegdicke der Bügel': 'Bar thickness of the loops', 'Stegdicke der Ringe': 'Bar thickness of the rings', 'Dicke der Schuppe': 'Thickness of the scale',
     'Plattendicke': 'Plate thickness', 'Höhe der Stege': 'Height of the bars', 'Neigung der Schuppen': 'Tilt of the scales',
@@ -629,9 +629,9 @@ EN2.update({
     'ⓘ  Material-Info': 'ⓘ  Material info',
     'Womit ist bei PLA, PETG, ABS, TPU, Nylon und Harz zu rechnen: Druck, Verformung, Belastbarkeit':
         'What to expect from PLA, PETG, ABS, TPU, nylon and resin: printing, deformation, load capacity',
-    'So wie es hier liegt, wird es gedruckt: Platten auf dem Druckbett, ohne Stützen. Alle Glieder stecken lose in EINEM Körper. Schichthöhe 0,2 mm oder feiner.':
+    'So wie es hier liegt, wird es gedruckt: Platten auf dem Druckbett, ohne Stützen. Alle Glieder stecken lose in EINEM Körper. Schichthöhe 0.2 mm oder feiner.':
         'It is printed just as it lies here: plates on the print bed, no supports. All links sit loosely in ONE body. Layer height 0.2 mm or finer.',
-    'So wie es hier liegt, wird es gedruckt, ohne Stützen: die Ringe auf dem Druckbett, die Schuppen wachsen schräg nach oben. Feine Schichten (0,12 bis 0,16 mm) machen die Unterseite der Schuppen sauberer.':
+    'So wie es hier liegt, wird es gedruckt, ohne Stützen: die Ringe auf dem Druckbett, die Schuppen wachsen schräg nach oben. Feine Schichten (0.12 bis 0.16 mm) machen die Unterseite der Schuppen sauberer.':
         'It is printed just as it lies here, without supports: the rings on the print bed, the scales grow upwards at an angle. Fine layers (0.12 to 0.16 mm) make the underside of the scales cleaner.',
     'So wie es hier liegt, wird es gedruckt, ohne Stützen: die unteren Stege auf dem Druckbett, die oberen als kurze Brücken.':
         'It is printed just as it lies here, without supports: the lower bars on the print bed, the upper ones as short bridges.',
@@ -658,7 +658,7 @@ EN2.update({
     'Druckt wie PLA.': 'Prints like PLA.', 'Wie PLA, etwas nachgiebiger.': 'Like PLA, slightly more compliant.',
     'Deutlich zäher als PLA: Stege brechen später. Gut für Schmuck, Fidget und Kostümteile.': 'Clearly tougher than PLA: bars break later. Good for jewellery, fidgets and costume parts.',
     'Wärme wie PLA.': 'Heat as PLA.',
-    'Zieht Fäden und klebt leichter zusammen: Toleranz 0,1-0,2 mm größer wählen, gut kühlen.': 'Strings and fuses more easily: choose 0.1-0.2 mm more tolerance, cool well.',
+    'Zieht Fäden und klebt leichter zusammen: Toleranz 0.1-0.2 mm größer wählen, gut kühlen.': 'Strings and fuses more easily: choose 0.1-0.2 mm more tolerance, cool well.',
     'Etwas weicher, federt statt zu brechen.': 'Slightly softer, springs back instead of breaking.',
     'Zäh und reißfest - die haltbarste einfache Wahl für tragbare Teile und Dauerbelastung.': 'Tough and tear-resistant - the most durable simple choice for wearable parts and continuous load.',
     'Formstabil bis etwa 70-75 °C, wetterfest.': 'Dimensionally stable up to about 70-75 °C, weatherproof.',
@@ -666,7 +666,7 @@ EN2.update({
         'Needs an enclosed chamber; the first layer tends to warp (large areas of many small plates are forgiving, though). Bridges sag more: keep bars short.',
     'Steif, leicht.': 'Stiff, light.', 'Zäh, schlagfest; ASA zusätzlich UV-beständig für draußen.': 'Tough, impact-resistant; ASA also UV-resistant for outdoors.',
     'Formstabil bis etwa 95 °C.': 'Dimensionally stable up to about 95 °C.',
-    'Schwierig: Fäden, weiche Brücken. Toleranz mindestens 0,6-0,8 mm, langsam drucken.': 'Difficult: stringing, soft bridges. Tolerance at least 0.6-0.8 mm, print slowly.',
+    'Schwierig: Fäden, weiche Brücken. Toleranz mindestens 0.6-0.8 mm, langsam drucken.': 'Difficult: stringing, soft bridges. Tolerance at least 0.6-0.8 mm, print slowly.',
     'Jedes Glied gibt selbst nach: fühlt sich wie Stoff oder Gummi an.': 'Each link itself gives way: feels like cloth or rubber.',
     'Reißt praktisch nicht, Stege dehnen sich. Sehr angenehm zu tragen (Cosplay).': 'Practically does not tear, bars stretch. Very comfortable to wear (cosplay).',
     'Bleibt weich, verformt sich unter Dauerlast.': 'Stays soft, deforms under continuous load.',
@@ -674,17 +674,17 @@ EN2.update({
     'Zäh-elastisch, gleitet gut: die Glieder laufen leicht.': 'Tough and elastic, slides well: the links run easily.',
     'Am belastbarsten und abriebfest - für echte Dauerbelastung.': 'Highest load capacity and abrasion-resistant - for real continuous load.',
     'Nimmt Feuchtigkeit auf und wird dann weicher.': 'Absorbs moisture and then becomes softer.',
-    'Sehr feine Glieder möglich; hier liegen die Platten nicht auf dem Bett: schräg stellen und stützen, Toleranz 0,3-0,4 mm, gut auswaschen (sonst verkleben die Gelenke).':
+    'Sehr feine Glieder möglich; hier liegen die Platten nicht auf dem Bett: schräg stellen und stützen, Toleranz 0.3-0.4 mm, gut auswaschen (sonst verkleben die Gelenke).':
         'Very fine links possible; here the plates do not lie on the bed: tilt and support, tolerance 0.3-0.4 mm, wash out well (otherwise the joints fuse).',
     'Standardharz ist hart und formtreu.': 'Standard resin is hard and true to shape.',
     'Standardharz ist spröde: Stege brechen leicht. Zähes ("ABS-like", "tough") oder flexibles Harz nehmen.':
         'Standard resin is brittle: bars break easily. Use tough ("ABS-like", "tough") or flexible resin.',
     'Altert im Sonnenlicht, wird mit der Zeit spröder.': 'Ages in sunlight, becomes more brittle over time.',
-    'Die Angaben sind Erfahrungswerte für dünne Stege (1-1,5 mm), keine Messwerte. Ein kleines Probestück (3 × 3 Glieder) vor dem großen Druck zeigt, ob Toleranz und Material zusammenpassen.':
+    'Die Angaben sind Erfahrungswerte für dünne Stege (1-1.5 mm), keine Messwerte. Ein kleines Probestück (3 × 3 Glieder) vor dem großen Druck zeigt, ob Toleranz und Material zusammenpassen.':
         'These are rules of thumb for thin bars (1-1.5 mm), not measurements. A small test piece (3 × 3 links) before the big print shows whether tolerance and material match.',
-    'Die Stege reißen zuerst zwischen den Schichten. Dickere Stege, etwas höhere Düsentemperatur und weniger Lüfter machen sie haltbarer; eine kleinere Schichthöhe (0,12-0,16 mm) macht die geneigten Beine sauberer.':
+    'Die Stege reißen zuerst zwischen den Schichten. Dickere Stege, etwas höhere Düsentemperatur und weniger Lüfter machen sie haltbarer; eine kleinere Schichthöhe (0.12-0.16 mm) macht die geneigten Beine sauberer.':
         'The bars tear between the layers first. Thicker bars, a slightly higher nozzle temperature and less fan make them more durable; a smaller layer height (0.12-0.16 mm) makes the tilted legs cleaner.',
-    'Kleben nach dem Druck Glieder zusammen: Geflecht einmal kräftig in alle Richtungen walken. Hilft das nicht, die Toleranz um 0,1 mm erhöhen und die Fase der ersten Schicht eingeschaltet lassen.':
+    'Kleben nach dem Druck Glieder zusammen: Geflecht einmal kräftig in alle Richtungen walken. Hilft das nicht, die Toleranz um 0.1 mm erhöhen und die Fase der ersten Schicht eingeschaltet lassen.':
         'If links stick together after printing: flex the fabric firmly in all directions once. If that does not help, raise the tolerance by 0.1 mm and keep the first-layer inset switched on.',
 })
 
@@ -708,7 +708,7 @@ EN2.update({
     'Rastermaß': 'Pitch', 'Seitenlänge': 'Side length', 'Sichtseite': 'Visible side',
     'Seitenlänge eines Dreiecks. ': 'Side length of a triangle. ', 'Abstand von Glied zu Glied. ': 'Distance from link to link. ',
     'Kleinstes Maß mit dieser Dicke und Toleranz: %s mm.': 'Smallest size with this thickness and tolerance: %s mm.',
-    'So viel Luft bleibt mindestens zwischen zwei Gliedern (am gebauten Glied gemessen). 0,2 bis 0,3 mm für einen gut eingestellten Drucker; mehr, wenn Glieder verkleben oder das Material Fäden zieht (PETG, TPU). Mehr Toleranz macht die Glieder größer.':
+    'So viel Luft bleibt mindestens zwischen zwei Gliedern (am gebauten Glied gemessen). 0.2 bis 0.3 mm für einen gut eingestellten Drucker; mehr, wenn Glieder verkleben oder das Material Fäden zieht (PETG, TPU). Mehr Toleranz macht die Glieder größer.':
         'At least this much air remains between two links (measured on the built link). 0.2 to 0.3 mm for a well-tuned printer; more if links fuse or the material strings (PETG, TPU). More tolerance makes the links larger.',
     'Rohrdicke der Bögen': 'Tube thickness of the arcs', 'Breite des Rings': 'Width of the ring', 'Stegbreite der Ringe': 'Bar width of the rings',
     'Dicke der Schuppe (Mitte)': 'Thickness of the scale (centre)',
@@ -716,13 +716,13 @@ EN2.update({
         'The reference has 20°. Steeper: the scales stand out more and overlap more clearly.',
     'Ösen an den freien Kanten: mehrere gedruckte Stücke lassen sich dort mit Faden, Schnur, Draht oder kleinen Ringen verbinden. Ein Faden lässt sich auch direkt durch die Bögen am Rand ziehen.':
         'Eyelets on the free edges: several printed pieces can be joined there with thread, cord, wire or small rings. A thread can also be pulled directly through the arcs on the edge.',
-    'So wie es hier liegt, wird es gedruckt: Platten auf dem Druckbett, Bögen und Ring nach oben, ohne Stützen. Schichthöhe 0,2 mm oder feiner.':
+    'So wie es hier liegt, wird es gedruckt: Platten auf dem Druckbett, Bögen und Ring nach oben, ohne Stützen. Schichthöhe 0.2 mm oder feiner.':
         'It is printed just as it lies here: plates on the print bed, arcs and ring upwards, no supports. Layer height 0.2 mm or finer.',
     'So wie es hier liegt, wird es gedruckt: Platten auf dem Druckbett, Bögen nach oben, ohne Stützen. Nach Fotos der Vorlage gebaut - ein kleines Probestück lohnt sich.':
         'It is printed just as it lies here: plates on the print bed, arcs upwards, no supports. Built from photos of the reference - a small test piece is worthwhile.',
     'So wie es hier liegt, wird es gedruckt: Platten auf dem Druckbett, Laschen und Ring nach oben, ohne Stützen.':
         'It is printed just as it lies here: plates on the print bed, flaps and ring upwards, no supports.',
-    'Die Stege reißen zuerst zwischen den Schichten. Dickere Stege, etwas höhere Düsentemperatur und weniger Lüfter machen sie haltbarer; eine kleinere Schichthöhe (0,12-0,16 mm) macht die geneigten Bögen sauberer.':
+    'Die Stege reißen zuerst zwischen den Schichten. Dickere Stege, etwas höhere Düsentemperatur und weniger Lüfter machen sie haltbarer; eine kleinere Schichthöhe (0.12-0.16 mm) macht die geneigten Bögen sauberer.':
         'The bars tear between the layers first. Thicker bars, a slightly higher nozzle temperature and less fan make them more durable; a smaller layer height (0.12-0.16 mm) makes the tilted arcs cleaner.',
 })
 
@@ -740,11 +740,11 @@ EN2.update({
     'Rohrdicke': 'Tube thickness', 'Dicke von Steg und Strebe': 'Thickness of bar and strut',
     'So viel Luft bleibt mindestens zwischen zwei Gliedern (am gebauten Glied gemessen). Die Vorgabe ist das Spiel der Vorlage; mehr, wenn Glieder verkleben oder das Material Fäden zieht (PETG, TPU). Mehr Toleranz macht die Glieder größer.':
         'At least this much air remains between two links (measured on the built link). The default is the play of the reference; more if links fuse or the material strings (PETG, TPU). More tolerance makes the links larger.',
-    'So wie es hier liegt, wird es gedruckt: Platten auf dem Druckbett, Bügel und Ring nach oben, ohne Stützen. Schichthöhe 0,2 mm oder feiner.':
+    'So wie es hier liegt, wird es gedruckt: Platten auf dem Druckbett, Bügel und Ring nach oben, ohne Stützen. Schichthöhe 0.2 mm oder feiner.':
         'It is printed just as it lies here: plates on the print bed, hoops and ring upwards, no supports. Layer height 0.2 mm or finer.',
     'So wie es hier liegt, wird es gedruckt: Platten auf dem Druckbett, Arme nach oben, ohne Stützen.':
         'It is printed just as it lies here: plates on the print bed, arms upwards, no supports.',
-    'So wie es hier liegt, wird es gedruckt: Platten auf dem Druckbett, Laschen und Rahmen nach oben, ohne Stützen. Die Streben sind wie in der Vorlage nur 0,7 mm stark - mit „Dicke von Steg und Strebe“ werden sie kräftiger.':
+    'So wie es hier liegt, wird es gedruckt: Platten auf dem Druckbett, Laschen und Rahmen nach oben, ohne Stützen. Die Streben sind wie in der Vorlage nur 0.7 mm stark - mit „Dicke von Steg und Strebe“ werden sie kräftiger.':
         'It is printed just as it lies here: plates on the print bed, flaps and frame upwards, no supports. As in the reference the struts are only 0.7 mm thick - "Thickness of bar and strut" makes them stronger.',
 })
 
@@ -849,10 +849,9 @@ EN2.update({
     'Planetenrad': 'Planet gear',
     'Das Ritzel ließ sich nicht aufbauen (das Tellerrad erreicht es nicht).':
         'The pinion could not be built (the ring gear does not reach it).',
-    'MXL (2,032 mm)': 'MXL (2.032 mm)',
-    'XL (5,08 mm)': 'XL (5.08 mm)',
-    'L (9,525 mm)': 'L (9.525 mm)',
-    'T2,5': 'T2.5',
+    'MXL (2.032 mm)': 'MXL (2.032 mm)',
+    'XL (5.08 mm)': 'XL (5.08 mm)',
+    'L (9.525 mm)': 'L (9.525 mm)',
     'Zu wenige Zähne für dieses Riemenprofil.': 'Too few teeth for this belt profile.',
     'Bei dieser Toleranz bleibt zwischen den Lücken der Scheibe kein Steg - Toleranz kleiner oder mehr Zähne wählen.':
         'With this tolerance no land remains between the pulley grooves - choose a smaller tolerance or more teeth.',
@@ -923,15 +922,15 @@ EN2.update({
         'The belt is printed on edge (the teeth stand upright). TPU 95A or softer; 100 % infill.',
     'Die Scheibe liegt auf ihrer Bordscheibe; die schrägen Borde drucken ohne Stützen.':
         'The pulley lies on its flange; the sloped flanges print without supports.',
-    'Die Schraube steht auf dem Kopf (Gewinde nach oben) und druckt ohne Stützen. Feine Schichten (0,1 bis 0,16 mm) machen das Gewinde sauber; kleine Gewinde unter M5 werden gedruckt schnell schwach.':
+    'Die Schraube steht auf dem Kopf (Gewinde nach oben) und druckt ohne Stützen. Feine Schichten (0.1 bis 0.16 mm) machen das Gewinde sauber; kleine Gewinde unter M5 werden gedruckt schnell schwach.':
         'The screw stands on its head (thread up) and prints without supports. Fine layers (0.1 to 0.16 mm) make the thread clean; small threads below M5 quickly become weak when printed.',
-    'Die Mutter liegt flach und druckt ohne Stützen. Feine Schichten (0,1 bis 0,16 mm) machen das Gewinde sauber.':
+    'Die Mutter liegt flach und druckt ohne Stützen. Feine Schichten (0.1 bis 0.16 mm) machen das Gewinde sauber.':
         'The nut lies flat and prints without supports. Fine layers (0.1 to 0.16 mm) make the thread clean.',
-    'So viel Luft bleibt im Eingriff zwischen zwei Zahnflanken. 0,15 mm passt für einen gut eingestellten Drucker; mehr, wenn die Räder klemmen oder in einem Stück gedruckt verkleben.':
+    'So viel Luft bleibt im Eingriff zwischen zwei Zahnflanken. 0.15 mm passt für einen gut eingestellten Drucker; mehr, wenn die Räder klemmen oder in einem Stück gedruckt verkleben.':
         'This much air remains between two tooth flanks in mesh. 0.15 mm suits a well-tuned printer; more if the gears bind or fuse when printed in one piece.',
-    'So viel größer als der Riemenzahn wird die Lücke der Scheibe ringsum. 0,15 mm passt für gekaufte Riemen auf gedruckten Scheiben.':
+    'So viel größer als der Riemenzahn wird die Lücke der Scheibe ringsum. 0.15 mm passt für gekaufte Riemen auf gedruckten Scheiben.':
         'The pulley groove becomes this much larger than the belt tooth all round. 0.15 mm suits bought belts on printed pulleys.',
-    'So viel Luft bleibt zwischen Schraube und Mutter rundum, auch an den Flanken. 0,15 mm passt für gekaufte Gegenstücke aus Metall; für zwei gedruckte Teile 0,2 bis 0,3 mm.':
+    'So viel Luft bleibt zwischen Schraube und Mutter rundum, auch an den Flanken. 0.15 mm passt für gekaufte Gegenstücke aus Metall; für zwei gedruckte Teile 0.2 bis 0.3 mm.':
         'This much air remains between screw and nut all round, on the flanks too. 0.15 mm suits bought metal counterparts; for two printed parts 0.2 to 0.3 mm.',
     'Planetengetriebe': 'Planetary gear set',
     'Schnecke mit Schneckenrad': 'Worm with worm wheel',
@@ -1100,7 +1099,7 @@ EN2.update({
     'Steigung / Luft dazwischen': 'Pitch / gap between coils',
     'Federrate (Richtwert)': 'Spring rate (guide value)',
     'Federweg bis Block': 'Travel to solid height',
-    'Unter 0,4 mm Luft verkleben die Windungen beim Drucken leicht.':
+    'Unter 0.4 mm Luft verkleben die Windungen beim Drucken leicht.':
         'With less than 0.4 mm gap the coils easily fuse during printing.',
     'Schlanke Feder: sie knickt beim Zusammendrücken seitlich aus - auf einem Dorn oder in einer Hülse führen.':
         'Slender spring: it buckles sideways when compressed - guide it on a pin or in a sleeve.',
@@ -1121,7 +1120,7 @@ EN2.update({
         'The bars touch - choose a larger gap between the bars.',
     'Federrate (Richtwert, in Längsrichtung)': 'Spring rate (guide value, lengthwise)',
     'Druck: Stege berühren sich nach etwa': 'Compression: bars touch after about',
-    'Unter 0,4 mm Luft verkleben die Stege beim Drucken leicht.':
+    'Unter 0.4 mm Luft verkleben die Stege beim Drucken leicht.':
         'With less than 0.4 mm gap the bars easily fuse during printing.',
     'Zwischen Nabe und Ring ist kein Platz für die Arme - Ring schmaler, Nabe kleiner oder außen größer wählen.':
         'There is no room for the arms between hub and ring - choose a narrower ring, a smaller hub or a larger outside diameter.',
@@ -1130,11 +1129,11 @@ EN2.update({
     'Luft zwischen den Armen': 'Gap between the arms',
     'Federrate (Richtwert, senkrecht zur Scheibe)':
         'Spring rate (guide value, perpendicular to the disc)',
-    'Unter 0,4 mm Luft verkleben die Arme beim Drucken leicht.':
+    'Unter 0.4 mm Luft verkleben die Arme beim Drucken leicht.':
         'With less than 0.4 mm gap the arms easily fuse during printing.',
     'Der Ring ist für diesen Durchmesser zu breit - innen bleibt kein Loch.':
         'The ring is too wide for this diameter - no hole remains inside.',
-    'Die Wellenhöhe muss größer sein als die Dicke (mindestens Dicke + 0,3 mm).':
+    'Die Wellenhöhe muss größer sein als die Dicke (mindestens Dicke + 0.3 mm).':
         'The wave height must be larger than the thickness (at least thickness + 0.3 mm).',
     'Höhe entspannt': 'Free height',
     'Federweg bis flach': 'Travel until flat',
@@ -1268,7 +1267,7 @@ EN2.update({
     'Gangrichtung': 'Coil direction',
     'Innendurchmesser der Öse': 'Inside diameter of the eye',
     'Federnde Windungen': 'Active coils',
-    'Gekaufte Zugfedern liegen Windung an Windung. Gedruckt würden sie verschmelzen - deshalb bleibt etwas Luft (ab 0,4 mm sicher).':
+    'Gekaufte Zugfedern liegen Windung an Windung. Gedruckt würden sie verschmelzen - deshalb bleibt etwas Luft (ab 0.4 mm sicher).':
         'Bought extension springs lie coil against coil. Printed, they would fuse - so a small gap remains (0.4 mm or more is safe).',
     'Volle Windungen': 'Full coils',
     'Winkel der Schenkel': 'Angle of the legs',
@@ -1348,7 +1347,7 @@ EN2.update({
     'Die Wand neigt sich bis %s° nach außen - über etwa 50° hängt sie beim Drucken durch.':
         'The wall leans outwards by up to %s° - beyond about 50° it sags during printing.',
     'Das Bild ließ sich nicht lesen (%s).': 'The image could not be read (%s).',
-    'Das Muster ist feiner als 1,6 mm - so feine Rippen verlaufen beim Drucken. Weniger Wiederholungen wählen.':
+    'Das Muster ist feiner als 1.6 mm - so feine Rippen verlaufen beim Drucken. Weniger Wiederholungen wählen.':
         'The pattern is finer than 1.6 mm - ribs this fine blur during printing. Choose fewer repeats.',
     '%s cm³, etwa %s g PLA': '%s cm³, about %s g PLA',
     'Noch kein Bild gewählt - „Bild wählen …“.': 'No image chosen yet - "Choose image …".',
@@ -1378,7 +1377,7 @@ EN2.update({
     'Alle Dateien': 'All files',
     'Vase aus einer Grundform (Fuß, Bauch, Hals, Öffnung), mit rundem, eckigem oder gewelltem Querschnitt. Die Außenwand trägt auf Wunsch ein Muster, ein Bild als Relief (hell = hoch) oder einzelne Ornamente.':
         'Vase from a basic shape (foot, belly, neck, opening), with a round, polygonal or wavy cross-section. On request the outer wall carries a pattern, an image as relief (bright = high) or individual ornaments.',
-    'Stehend drucken, ohne Stützen. „Hohl“ druckt wie jedes Teil (Wand ab 1,2 mm wird dicht). „Massiv“ ist für den Vasenmodus des Slicers (Spiralisieren): eine einzige Bahn, sehr schnell und ohne Naht - dann den Boden im Slicer einstellen. Ein Relief bis etwa 1,5 mm druckt sauber; „Druckbar halten“ schrägt seine Unterseiten an.':
+    'Stehend drucken, ohne Stützen. „Hohl“ druckt wie jedes Teil (Wand ab 1.2 mm wird dicht). „Massiv“ ist für den Vasenmodus des Slicers (Spiralisieren): eine einzige Bahn, sehr schnell und ohne Naht - dann den Boden im Slicer einstellen. Ein Relief bis etwa 1.5 mm druckt sauber; „Druckbar halten“ schrägt seine Unterseiten an.':
         'Print upright, without supports. "Hollow" prints like any part (a wall of 1.2 mm or more becomes watertight). "Solid" is for the slicer\'s vase mode (spiralize): a single pass, very fast and without a seam - then set the bottom in the slicer. A relief of up to about 1.5 mm prints cleanly; "Keep printable" bevels its undersides.',
     'Stelle rundum (0 = vorn)': 'Position around (0 = front)',
     'Höhe an der Vase': 'Height on the vase',
@@ -1519,7 +1518,7 @@ for _k, _v in {
     'Zylinderkopf': 'Cheese head', 'Ohne Senkung': 'No recess', 'Klemmen': 'Clamp', 'Klemmnase': 'Clamping nose', 'Klemme': 'Clip', 'Öse': 'Eye',
     'Lose aufschieben': 'Slide on loosely', 'Schraube von unten': 'Screw from below', 'Schraube von oben': 'Screw from above',
     'Nur einhängen': 'Hang only', 'Offen einhängen': 'Hang open', 'Eine Schraube': 'One screw', 'Zwei Schrauben': 'Two screws',
-    'Euro 10 × 10 / 38': 'Euro 10 × 10 / 38', 'Zoll 1/4 / 25,4': 'Inch 1/4 / 25.4', 'Eigene Maße': 'Own dimensions',
+    'Euro 10 × 10 / 38': 'Euro 10 × 10 / 38', 'Zoll 1/4 / 25.4': 'Inch 1/4 / 25.4', 'Eigene Maße': 'Own dimensions',
     'Viereckige Löcher': 'Square holes', 'Runde Löcher': 'Round holes', 'Liegend (so drucken)': 'Lying (print like this)',
     'Stehend (wie er hängt)': 'Upright (as it hangs)',
     'Stütze': 'Support', 'Verstärkung': 'Reinforcement', 'Befestigung': 'Mounting', 'Wandplatte': 'Wall plate', 'Deckenplatte': 'Ceiling plate',
@@ -1639,9 +1638,9 @@ for _k, _v in {
     'Höhe der Stütze': 'Height of the support', 'Länge der Stütze': 'Length of the support', 'Platte unter dem Arm': 'Plate below the arm',
     'Haken unter der Türkante': 'Hook below the door edge', 'Haken unter oberem Loch': 'Hook below the upper hole',
     'Zapfen hinter der Platte': 'Peg behind the board', 'Klemmung (Öffnung enger)': 'Clamping (opening narrower)', 'Ohne': 'None',
-    'Einhängen': 'Hang on', 'Lose': 'Loose', 'Euro 38': 'Euro 38', 'Zoll 25,4': 'Inch 25.4', 'Eigene': 'Own', 'Offen': 'Open',
+    'Einhängen': 'Hang on', 'Lose': 'Loose', 'Euro 38': 'Euro 38', 'Zoll 25.4': 'Inch 25.4', 'Eigene': 'Own', 'Offen': 'Open',
     'Liegend (Druck)': 'Lying (print)', 'Stehend (hängend)': 'Upright (hanging)',
-    'Euro: Werkstatt-Lochwand aus Blech mit quadratischen Löchern 10 × 10 mm im Abstand 38 mm. Zoll: Platten mit runden Löchern (1/4 Zoll) im Abstand 25,4 mm.':
+    'Euro: Werkstatt-Lochwand aus Blech mit quadratischen Löchern 10 × 10 mm im Abstand 38 mm. Zoll: Platten mit runden Löchern (1/4 Zoll) im Abstand 25.4 mm.':
         'Euro: workshop pegboard of sheet metal with square holes 10 × 10 mm at 38 mm spacing. Inch: boards with round holes (1/4 inch) at 25.4 mm spacing.',
     'Der Haken sitzt zu hoch - „Haken unter der Türkante“ vergrößern.': 'The hook sits too high - increase "Hook below the door edge".',
     'Der Haken sitzt zu hoch - „Haken unter oberem Loch“ vergrößern.': 'The hook sits too high - increase "Hook below the upper hole".',
@@ -2100,7 +2099,7 @@ for _k, _v in {
     'Eine Hälfte ist leer - Lage des Schnitts ändern.': 'One half is empty - change the position of the cut.',
     'Die Gussform ließ sich nicht sauber rechnen.': 'The mold could not be calculated cleanly.',
     # 0.116.2 Schnitt verschiebbar, Sechskant-Passstifte, Toleranz des Gewindes
-    'So viel größer als das Ventilgewinde wird das Gewinde der Kappe gedruckt (im Durchmesser). Vorgabe 0,15 mm wie bei den anderen Gewinden; klemmt die Probe, mehr Spiel geben.':
+    'So viel größer als das Ventilgewinde wird das Gewinde der Kappe gedruckt (im Durchmesser). Vorgabe 0.15 mm wie bei den anderen Gewinden; klemmt die Probe, mehr Spiel geben.':
         "The cap's thread is printed this much larger than the valve thread (in diameter). Default 0.15 mm as with the other threads; if the test piece binds, give more clearance.",
     'Toleranz des Gewindes (Spiel)':
         'Thread tolerance (clearance)',
@@ -2143,11 +2142,11 @@ for _k, _v in {
         'Clearance around the cap (for gluing)',
     'Gedruckt':
         'Printed',
-    'Filament 1,75 mm':
+    'Filament 1.75 mm':
         'Filament 1.75 mm',
     'Durchmesser der Passstifte':
         'Diameter of the dowel pins',
-    'Passstifte richten die Hälften beim Kleben aus: gedruckte Stifte liegen bei den Teilen; für Filament-Stifte Stücke von 1,75-mm-Filament abschneiden (Länge unter der Vorschau).':
+    'Passstifte richten die Hälften beim Kleben aus: gedruckte Stifte liegen bei den Teilen; für Filament-Stifte Stücke von 1.75-mm-Filament abschneiden (Länge unter der Vorschau).':
         'Dowel pins align the halves when gluing: printed pins come with the parts; for filament pins cut pieces of 1.75 mm filament (length below the preview).',
     '%s (mit Ventilkappe)':
         '%s (with valve cap)',
@@ -2165,7 +2164,7 @@ for _k, _v in {
         'Thread directly in the figure: %s mm long, cavity %s mm deep',
     'Für Passstifte ist auf der Schnittfläche kein Platz.':
         'There is no room for dowel pins on the cut face.',
-    'Passstifte: %d Stück 1,75-mm-Filament, je %s mm lang abschneiden':
+    'Passstifte: %d Stück 1.75-mm-Filament, je %s mm lang abschneiden':
         'Dowel pins: %d pieces of 1.75 mm filament, cut each %s mm long',
     'Passstifte: %d × Ø %s mm, %s mm lang (Löcher je %s mm tief)':
         'Dowel pins: %d × Ø %s mm, %s mm long (holes %s mm deep each)',
@@ -2244,9 +2243,9 @@ for _k, _v in {
         'Valve cap',
     'Ventilkappe mit echtem Gewinde für Autoventil (Schrader), Dunlop- oder Presta-Ventil. Für eine Figur als Kappe: Objekt wählen und die Kachel „Figur als Ventilkappe“ anklicken.':
         'Valve cap with a real thread for a car valve (Schrader), Dunlop or Presta valve. For a figure as a cap: select the object and click the tile “Figure as valve cap”.',
-    'Flache Kappe mit dem Deckel nach unten drucken (die Öffnung zeigt nach oben, das Gewinde steht senkrecht), gewölbte auf der Öffnung. Feines Gewinde: 0,1 bis 0,12 mm Schichthöhe. Erst eine Kappe zur Probe drucken und am Ventil ausprobieren.':
+    'Flache Kappe mit dem Deckel nach unten drucken (die Öffnung zeigt nach oben, das Gewinde steht senkrecht), gewölbte auf der Öffnung. Feines Gewinde: 0.1 bis 0.12 mm Schichthöhe. Erst eine Kappe zur Probe drucken und am Ventil ausprobieren.':
         'Print a flat cap with its top facing down (the opening points up, the thread stands vertically), a domed one on its opening. Fine thread: 0.1 to 0.12 mm layer height. Print one cap as a test first and try it on the valve.',
-    'So viel größer als das Ventilgewinde wird das Gewinde der Kappe gedruckt (im Durchmesser). 0,3 mm passt meist; klemmt die Probe, mehr Spiel geben.':
+    'So viel größer als das Ventilgewinde wird das Gewinde der Kappe gedruckt (im Durchmesser). 0.3 mm passt meist; klemmt die Probe, mehr Spiel geben.':
         "The cap's thread is printed this much larger than the valve thread (in diameter). 0.3 mm usually fits; if the test piece binds, give more clearance.",
     'Ventil':
         'Valve',
@@ -2350,7 +2349,7 @@ for _k, _v in {
         'No nut is stored for %s - enter width across flats and height of your nut.',
     'Mutter SW %s × %s mm von unten, Durchgang Ø %s mm':
         'Nut AF %s × %s mm from below, through hole Ø %s mm',
-    'Feines Gewinde (Steigung %s mm): mit 0,1 bis 0,12 mm Schichthöhe drucken.':
+    'Feines Gewinde (Steigung %s mm): mit 0.1 bis 0.12 mm Schichthöhe drucken.':
         'Fine thread (pitch %s mm): print with 0.1 to 0.12 mm layer height.',
     'Für %s lässt sich kein Gewinde drucken - nimm ein Kernloch, eine Mutter oder ein Durchgangsloch.':
         'A thread cannot be printed for %s - use a pilot hole, a nut or a through hole.',
@@ -2368,7 +2367,7 @@ for _k, _v in {
         'minor Ø %s · pitch Ø %s · major Ø %s mm',
     'Presta ohne Gewinde am Schaft: die Kappe sitzt auf der Spitze (5V2) - an deinem Ventil nachprüfen.':
         'Presta without thread on the stem: the cap sits on the tip (5V2) - check on your valve.',
-    'Weniger als 0,15 mm Spiel: gedruckte Feingewinde klemmen leicht - erst eine Kappe zur Probe drucken.':
+    'Weniger als 0.15 mm Spiel: gedruckte Feingewinde klemmen leicht - erst eine Kappe zur Probe drucken.':
         'Less than 0.15 mm clearance: printed fine threads tend to bind - print one cap as a test first.',
     'Eigenes Gewinde: Durchmesser und Steigung am Ventil messen (Gewindelehre oder Messschieber).':
         'Custom thread: measure diameter and pitch on the valve (thread gauge or caliper).',
@@ -2446,7 +2445,7 @@ for _k, _v in {
         'Hirth coupling: face teeth that converge towards the centre - two identical discs mesh, centre themselves and transmit torque. For joints that lock in steps, couplings and adjusters.',
     'Mit den Zähnen nach oben drucken, ohne Stützen. Beide Scheiben sind gleich - einfach zweimal drucken; das Gegenstück wird umgedreht aufgesetzt. Eine Schraube durch die Bohrung hält sie zusammen.':
         'Print with the teeth facing up, without supports. Both discs are identical - simply print twice; the counterpart is placed on top upside down. A screw through the bore holds them together.',
-    'So viel Luft bleibt senkrecht zu den Flanken zwischen den beiden Scheiben. 0,1 bis 0,2 mm: sie sitzen ohne Wackeln, wenn eine Schraube sie zusammenzieht.':
+    'So viel Luft bleibt senkrecht zu den Flanken zwischen den beiden Scheiben. 0.1 bis 0.2 mm: sie sitzen ohne Wackeln, wenn eine Schraube sie zusammenzieht.':
         'This much air remains perpendicular to the flanks between the two discs. 0.1 to 0.2 mm: they sit without wobbling when a screw pulls them together.',
     'Symmetrisch':
         'Symmetric',
@@ -2500,7 +2499,7 @@ for _k, _v in {
         'Corner radius of the plate',
     'Gib einen Text für den Code ein.':
         'Enter a text for the code.',
-    'Module unter 0,8 mm lassen sich schwer lesbar drucken - eine Faustregel, keine Garantie. Mach den Code breiter, kürze den Text oder senke die Fehlerkorrektur.':
+    'Module unter 0.8 mm lassen sich schwer lesbar drucken - eine Faustregel, keine Garantie. Mach den Code breiter, kürze den Text oder senke die Fehlerkorrektur.':
         'Modules below 0.8 mm are hard to print legibly - a rule of thumb, not a guarantee. Make the code wider, shorten the text or lower the error correction.',
     'Module':
         'Modules',
@@ -2518,7 +2517,7 @@ for _k, _v in {
         'still readable when %d %% of the code is damaged',
     '%s × %s × %s mm, Rand %s mm':
         '%s × %s × %s mm, margin %s mm',
-    'Die Gravur muss mindestens 0,2 mm flacher sein als die Platte.':
+    'Die Gravur muss mindestens 0.2 mm flacher sein als die Platte.':
         'The engraving must be at least 0.2 mm shallower than the plate.',
     'QR-Platte':
         'QR plate',
@@ -2622,9 +2621,9 @@ for _k, _v in {
         'The web is too thick for the plates - make the web thinner or the plates thicker.',
     'Steg':
         'Web',
-    'Unter zwei Lagen reißt der Steg leicht - mindestens 0,4 mm bei 0,2-mm-Schichten.':
+    'Unter zwei Lagen reißt der Steg leicht - mindestens 0.4 mm bei 0.2-mm-Schichten.':
         'Below two layers the web tears easily - at least 0.4 mm with 0.2 mm layers.',
-    'Über 0,8 mm wird der Steg steif und bricht beim Biegen eher - 0,4 bis 0,6 mm sind üblich.':
+    'Über 0.8 mm wird der Steg steif und bricht beim Biegen eher - 0.4 bis 0.6 mm sind üblich.':
         'Above 0.8 mm the web gets stiff and tends to break when bent - 0.4 to 0.6 mm is usual.',
     'Die Knöchel sind zu klein: zugeklappt brauchen die Blätter %s mm, der Knöchel hat %s mm. Knöchel größer oder Blätter dünner machen.':
         'The knuckles are too small: closed, the leaves need %s mm, the knuckle has %s mm. Make the knuckles bigger or the leaves thinner.',
@@ -2654,7 +2653,7 @@ for _k, _v in {
         'Clips',
     'Die Platten sind zu schmal - mindestens %s mm.':
         'The plates are too narrow - at least %s mm.',
-    '%s mm dick (%s Lagen bei 0,2 mm), %s mm lang':
+    '%s mm dick (%s Lagen bei 0.2 mm), %s mm lang':
         '%s mm thick (%s layers at 0.2 mm), %s mm long',
     'Die Knöchel sind zu klein für %s - mindestens Ø %s mm.':
         'The knuckles are too small for %s - at least Ø %s mm.',
@@ -2688,7 +2687,7 @@ for _k, _v in {
         'Countersunk',
     'Knöchelscharnier ohne Stift: jeder zweite Knöchel trägt an beiden Seiten einen Kegel, der in einer Mulde des Nachbarn sitzt. Druckt in einem Stück liegend - ohne Brücke, ohne Stützen - und bewegt sich gleich.':
         'Knuckle hinge without a pin: every second knuckle carries a cone on both sides that sits in a recess of its neighbour. Prints in one piece lying flat - no bridge, no supports - and moves right away.',
-    'So wie es liegt drucken: flach (180°), ohne Stützen. Geht es nach dem Druck schwer, ein paar Mal hin und her bewegen; klebt es zusammen, das Spiel erhöhen (0,4 bis 0,5 mm).':
+    'So wie es liegt drucken: flach (180°), ohne Stützen. Geht es nach dem Druck schwer, ein paar Mal hin und her bewegen; klebt es zusammen, das Spiel erhöhen (0.4 bis 0.5 mm).':
         'Print it as it lies: flat (180°), without supports. If it moves stiffly after printing, move it back and forth a few times; if it is stuck, increase the clearance (0.4 to 0.5 mm).',
     'Länge (Achse)':
         'Length (axis)',
@@ -2710,13 +2709,13 @@ for _k, _v in {
         'Screw holes',
     'Löcher je Blatt':
         'Holes per leaf',
-    'Angesenkt: für Senkkopfschrauben, auf der Seite, die beim Zuklappen zum anderen Blatt zeigt. Lochdurchmesser für M3: 3,4 mm, für M4: 4,5 mm.':
+    'Angesenkt: für Senkkopfschrauben, auf der Seite, die beim Zuklappen zum anderen Blatt zeigt. Lochdurchmesser für M3: 3.4 mm, für M4: 4.5 mm.':
         'Countersunk: for countersunk screws, on the side that faces the other leaf when closed. Hole diameter for M3: 3.4 mm, for M4: 4.5 mm.',
     'Knöchelscharnier mit Stift: mitgedruckt (ein Stück), mit eigenem Stift (Filament, Nagel) oder mit einer Schraube samt Mutter - dann lässt sich die Reibung einstellen und das Scharnier hält jede Stellung.':
         'Knuckle hinge with a pin: printed in place (one piece), with your own pin (filament, nail) or with a screw and nut - then the friction can be adjusted and the hinge holds any position.',
     'Flach drucken, ohne Stützen - die Löcher haben ein spitzes Dach, damit nichts durchhängt. Eigener Stift oder Schraube kommen nach dem Druck hinein.':
         'Print flat, without supports - the holes have a pointed roof so nothing sags. Your own pin or the screw goes in after printing.',
-    'Mitgedruckt: der Stift gehört zu Blatt 1 und läuft mit Spiel durch Blatt 2. Eigener Stift: z. B. 1,75-mm-Filament oder ein Nagel - sitzt in Blatt 1 fest, in Blatt 2 mit Spiel. Schraube: Zylinderkopf in der Senkung, Mutter in der Falle; je fester angezogen, desto mehr Reibung - das Scharnier hält dann jede Stellung.':
+    'Mitgedruckt: der Stift gehört zu Blatt 1 und läuft mit Spiel durch Blatt 2. Eigener Stift: z. B. 1.75-mm-Filament oder ein Nagel - sitzt in Blatt 1 fest, in Blatt 2 mit Spiel. Schraube: Zylinderkopf in der Senkung, Mutter in der Falle; je fester angezogen, desto mehr Reibung - das Scharnier hält dann jede Stellung.':
         'Printed in place: the pin belongs to leaf 1 and runs through leaf 2 with clearance. Own pin: e.g. 1.75 mm filament or a nail - tight in leaf 1, with clearance in leaf 2. Screw: socket head in the counterbore, nut in the trap; the tighter, the more friction - the hinge then holds any position.',
     'Aushebescharnier (Fahnenband): unten ein Knöchel mit Stift, oben eine Hülse. Die Tür lässt sich nach oben abheben.':
         'Lift-off hinge (flag hinge): below a knuckle with a pin, above a sleeve. The door can be lifted off upwards.',
@@ -2744,9 +2743,9 @@ for _k, _v in {
         'Plate thickness',
     'Steglänge':
         'Web length',
-    'Üblich sind 0,4 bis 0,6 mm (mindestens zwei Lagen). Dünner bricht er, dicker wird er steif. Ein längerer Steg biegt sich sanfter.':
+    'Üblich sind 0.4 bis 0.6 mm (mindestens zwei Lagen). Dünner bricht er, dicker wird er steif. Ein längerer Steg biegt sich sanfter.':
         'Usual are 0.4 to 0.6 mm (at least two layers). Thinner breaks, thicker gets stiff. A longer web bends more gently.',
-    'Der Spalt rund um alles, was sich bewegt (Knöchel, Stift, Kegel). 0,3 bis 0,4 mm passt für mitgedruckte Scharniere auf den meisten Druckern; mehr, wenn sie zusammenkleben, weniger, wenn sie wackeln.':
+    'Der Spalt rund um alles, was sich bewegt (Knöchel, Stift, Kegel). 0.3 bis 0.4 mm passt für mitgedruckte Scharniere auf den meisten Druckern; mehr, wenn sie zusammenkleben, weniger, wenn sie wackeln.':
         'The gap around everything that moves (knuckles, pin, cones). 0.3 to 0.4 mm suits printed-in-place hinges on most printers; more if they stick together, less if they wobble.',
     'Scharniere':
         'Hinges',
@@ -2758,7 +2757,7 @@ for _k, _v in {
     'Füllmenge: %s ml ≈ %s g (Dichte %s g/cm³)': 'Fill volume: %s ml ≈ %s g (density %s g/cm³)',
     'davon Figur %s ml, Gießlöcher %s ml': 'of which figure %s ml, pour holes %s ml',
     'Füllmenge': 'Fill volume', 'Dichte des Gießmaterials': 'Density of the casting material',
-    'Die Füllmenge (unter der Vorschau) ist der Hohlraum der Figur plus die Gießlöcher bis zur Außenseite - so viel braucht die geschlossene Form. Dichte aus dem Datenblatt eintragen (Silikon meist um 1,1 g/cm³), dann stimmt auch das Gewicht für die Waage. Reste in Becher und Rührstab sind nicht eingerechnet.':
+    'Die Füllmenge (unter der Vorschau) ist der Hohlraum der Figur plus die Gießlöcher bis zur Außenseite - so viel braucht die geschlossene Form. Dichte aus dem Datenblatt eintragen (Silikon meist um 1.1 g/cm³), dann stimmt auch das Gewicht für die Waage. Reste in Becher und Rührstab sind nicht eingerechnet.':
         'The fill volume (below the preview) is the cavity of the figure plus the pour holes up to the outside - that is how much the closed mold needs. Enter the density from the data sheet (silicone usually about 1.1 g/cm³), then the weight for the scale is right as well. Leftovers in cup and stirring stick are not included.',
     # 0.112.7 Import: Aufloesung waehlen
     'Netz wird ausgedünnt (Abweichung höchstens %s mm) ...': 'Thinning the mesh (deviation at most %s mm) ...',
@@ -2768,7 +2767,7 @@ for _k, _v in {
         'Show triangles and measured deviation of this level (takes a few seconds for large files)',
     'kaum etwas zu sparen - besser „Original“': 'hardly anything to save - better “Original”',
     '%s Dreiecke statt %s (%d %%), gemessen höchstens %s mm Abweichung': '%s triangles instead of %s (%d %%), measured deviation at most %s mm',
-    'Die Abweichung gilt für die oben eingestellte Größe. Ausgedünnt wird nur, wo die Form es erlaubt:\nan Kanten und feinen Details (Augen, Rinde, Schrift) bleiben die Punkte, glatte Flächen\nbekommen größere Dreiecke. 0,1 mm sieht man beim FDM-Druck nicht.':
+    'Die Abweichung gilt für die oben eingestellte Größe. Ausgedünnt wird nur, wo die Form es erlaubt:\nan Kanten und feinen Details (Augen, Rinde, Schrift) bleiben die Punkte, glatte Flächen\nbekommen größere Dreiecke. 0.1 mm sieht man beim FDM-Druck nicht.':
         'The deviation applies to the size set above. The mesh is only thinned where the shape allows it:\nat edges and fine details '
         '(eyes, bark, lettering) the points stay, smooth areas\nget larger triangles. 0.1 mm is not visible in FDM printing.',
     'Auflösung (die Datei hat %s Dreiecke)': 'Resolution (the file has %s triangles)',
@@ -2847,7 +2846,7 @@ for _k, _v in {
     'Braille-Punkte': 'Braille dots', 'Braille-Platte': 'Braille plate',
     'Blindenschrift (Braille) aus Text: sieben Sprachen nach ihren amtlichen Regeln, 6-Punkt-Schrift ohne Kürzungen. Die Punkte sitzen als runde Kuppen in Normgröße auf einer hellen Platte - für Schilder, Türen, Schalter und Dosen.':
         'Braille from text: seven languages following their official rules, 6-dot braille without contractions. The dots are rounded domes of standard size on a light plate - for signs, doors, switches and boxes.',
-    'Flach mit den Punkten nach oben drucken, mit feiner Schichthöhe (etwa 0,1 mm), damit die Kuppen rund werden. Mehrfarbig: Platte hell, Punkte dunkel - die Punkte als eigenes Teil abtrennen („Objekte separieren“) oder ab der Plattenhöhe die Farbe wechseln. Wichtige Schilder vor dem Anbringen von jemandem prüfen lassen, der Braille liest.':
+    'Flach mit den Punkten nach oben drucken, mit feiner Schichthöhe (etwa 0.1 mm), damit die Kuppen rund werden. Mehrfarbig: Platte hell, Punkte dunkel - die Punkte als eigenes Teil abtrennen („Objekte separieren“) oder ab der Plattenhöhe die Farbe wechseln. Wichtige Schilder vor dem Anbringen von jemandem prüfen lassen, der Braille liest.':
         'Print flat with the dots facing up and a fine layer height (about 0.1 mm) so the domes come out round. Multi-colour: light plate, dark dots - split the dots off as a part of their own (“Separate objects”) or change the colour at the plate height. Have important signs checked by someone who reads braille before mounting them.',
     'Großbuchstaben: üblich': 'Capitals: usual', 'Alle kennzeichnen': 'Mark all',
     'Ziffern: Antoine': 'Digits: Antoine', 'Louis Braille': 'Louis Braille', 'Text': 'Text',
@@ -2855,7 +2854,7 @@ for _k, _v in {
     'Zeichen je Zeile (0 = nur Zeilenwechsel)': 'Cells per line (0 = only line breaks)',
     'Linksbündig': 'Left aligned', 'Mittig': 'Centred', 'Größe der Punkte': 'Dot size', 'Schild': 'Sign', 'Papier': 'Paper',
     'Eigene Maße': 'Own dimensions',
-    'Schild: Punkte Ø 1,5 mm, 0,7 mm hoch, Abstand 2,5 mm, Zeichen 6,2 mm, Zeilen 10 mm - in den Bereichen der US-Norm ADA (Tabelle 703.3.1) und der australischen Braille-Behörde für Schilder. Papier: 0,5 mm hoch, Zeichen 6 mm (Braille-Autorität Niederlande/Flandern, UKAAF). Alle Abstände von Mitte zu Mitte.':
+    'Schild: Punkte Ø 1.5 mm, 0.7 mm hoch, Abstand 2.5 mm, Zeichen 6.2 mm, Zeilen 10 mm - in den Bereichen der US-Norm ADA (Tabelle 703.3.1) und der australischen Braille-Behörde für Schilder. Papier: 0.5 mm hoch, Zeichen 6 mm (Braille-Autorität Niederlande/Flandern, UKAAF). Alle Abstände von Mitte zu Mitte.':
         'Sign: dots Ø 1.5 mm, 0.7 mm high, spacing 2.5 mm, characters 6.2 mm, lines 10 mm - within the ranges of the US ADA standard (table 703.3.1) and the Australian Braille Authority for signage. Paper: 0.5 mm high, characters 6 mm (Dutch/Flemish Braille Authority, UKAAF). All distances centre to centre.',
     'Punktdurchmesser': 'Dot diameter', 'Punkthöhe': 'Dot height', 'Punktabstand in der Zelle': 'Dot spacing in the cell',
     'Abstand der Zeichen': 'Character spacing', 'Abstand der Zeilen': 'Line spacing', 'Platte darunter': 'Plate underneath',
@@ -2881,7 +2880,7 @@ EN2.update({
     'Toleranz geben.':
         'The head points up. For a recessed head push the screw hole in until the head is flush with the surface (or use '
         '"Clearance above the head"). Horizontal holes print a little smaller - give them more tolerance.',
-    'So viel größer als die Schraube wird das Loch im Durchmesser - am Schaft, am Kopf und an der Mutter. 0,15 mm passt für einen '
+    'So viel größer als die Schraube wird das Loch im Durchmesser - am Schaft, am Kopf und an der Mutter. 0.15 mm passt für einen '
     'gut eingestellten Drucker; klemmt die Schraube, mehr geben. Wird für die nächste Loch-Schraube gemerkt.':
         'This much larger than the screw the hole becomes in diameter - at the shank, the head and the nut. 0.15 mm suits a well '
         'tuned printer; if the screw binds, give more. Remembered for the next screw hole.',
@@ -2893,7 +2892,7 @@ EN2.update({
         'screwdriver or spanner fits in.',
     'Aussparung für eine Mutter am Ende': 'Pocket for a nut at the end',
     'Freiraum unter der Mutter': 'Clearance below the nut',
-    'Sechskant am unteren Ende (Schlüsselweite + Toleranz, 0,3 mm höher als die Mutter): die Mutter wird von unten eingelegt und '
+    'Sechskant am unteren Ende (Schlüsselweite + Toleranz, 0.3 mm höher als die Mutter): die Mutter wird von unten eingelegt und '
     'dreht nicht mit. Mit Freiraum sitzt sie tiefer im Teil.':
         'Hexagon at the lower end (across flats + tolerance, 0.3 mm taller than the nut): the nut is inserted from below and does '
         'not turn. With clearance it sits deeper in the part.',
@@ -2933,7 +2932,7 @@ EN2.update({
 })
 EN2.update({
     'Schnittkanten nicht gerundet: %d Kanten sind kürzer, als die Rundung breit ist%s. Oft endet dort ein Loch genau an einer Wand - '
-    'mit etwa 0,5 mm Abstand lässt sich alles runden. Nur die Teile sind gerundet':
+    'mit etwa 0.5 mm Abstand lässt sich alles runden. Nur die Teile sind gerundet':
         'Cut edges not rounded: %d edges are shorter than the rounding is wide%s. Often a hole ends exactly at a wall there - '
         'with about 0.5 mm clearance everything can be rounded. Only the parts are rounded',
     ' (z. B. bei x %s / y %s / z %s mm)': ' (e.g. at x %s / y %s / z %s mm)',
@@ -2979,7 +2978,7 @@ EN2.update({
     'Dichte des Silikons': 'Density of the silicone',
     'Luft steigt nach oben: wo sie nicht zum Trichter kommt, bekommt die höchste Stelle eine Entlüftung bis oben. Die Silikonmenge (unter der Vorschau) enthält Trichter und Entlüftungen, nicht die Reste im Becher.':
         'Air rises: where it cannot reach the funnel, the highest point gets a vent up to the top. The silicone amount (below the preview) includes funnel and vents, not the leftovers in the cup.',
-    'Spiel je Seite in mm, auf 0,01 mm genau eintippbar.': 'Clearance per side in mm, can be typed to 0.01 mm.',
+    'Spiel je Seite in mm, auf 0.01 mm genau eintippbar.': 'Clearance per side in mm, can be typed to 0.01 mm.',
     'Sockel in der Platte (Resin)': 'Plinth in the plate (resin)',
     'Hälften im Rand der Platte': 'Halves in the rim of the plate',
     'Klemmen an den Laschen (blau)': 'Clips on the tabs (blue)',
@@ -3051,7 +3050,7 @@ EN2.update({
         'The shell has no foot.',
     '%s ließ sich nicht als geschlossenes Netz bauen.':
         '%s could not be built as a closed mesh.',
-    'Klemmen je Seite: 0 = automatisch (etwa alle 20 mm). Die Klemmen von der Seite auf die Leisten schieben, bis sie fest sitzen: Die Leisten werden nach innen dicker (Keil, 3,4 Grad) - die Klemme zieht die Hälften zusammen und hält von selbst, die Einkerbungen halten sie in der Höhe. Statt der Klemmen gehen auch Foldback-Klammern (ab 19 mm). Die Klammern (orange) von außen über Bodenflansch und Platte schieben; ihr Keil zieht die Hälften auf die Platte. Die Schale druckt stehend ohne Stützen; kleine flache Stellen innen druckt der Drucker als Brücke.':
+    'Klemmen je Seite: 0 = automatisch (etwa alle 20 mm). Die Klemmen von der Seite auf die Leisten schieben, bis sie fest sitzen: Die Leisten werden nach innen dicker (Keil, 3.4 Grad) - die Klemme zieht die Hälften zusammen und hält von selbst, die Einkerbungen halten sie in der Höhe. Statt der Klemmen gehen auch Foldback-Klammern (ab 19 mm). Die Klammern (orange) von außen über Bodenflansch und Platte schieben; ihr Keil zieht die Hälften auf die Platte. Die Schale druckt stehend ohne Stützen; kleine flache Stellen innen druckt der Drucker als Brücke.':
         'Clips per side: 0 = automatic (about every 20 mm). Push the clips onto the flanges from the side until they sit tight: the flanges get thicker towards the inside (wedge, 3.4 degrees) - the clip pulls the halves together and holds by itself, the notches keep it at its height. Foldback clips (19 mm and up) work instead of the clips too. Push the clamps (orange) over the bottom flange and the plate from outside; their wedge pulls the halves onto the plate. The shell prints standing without supports; the printer bridges small flat spots inside.',
     'Die Form ist oben offen. Über jeder Kuppe, unter der sich Luft fangen würde, geht ein Hals bis zum Rand - so kommt die Luft hinaus. Fugen vorher mit Vaseline abdichten, die Figur dünn mit Silikon einpinseln, dann das Silikon in dünnem Strahl langsam in eine Öffnung gießen, bis zum Rand. Die Silikonmenge (unter der Vorschau) enthält die Hälse, nicht die Reste im Becher.':
         'The mold is open at the top. Every dome under which air would get trapped gets a neck up to the brim - so the air gets out. Seal the seams with petroleum jelly first and brush a thin coat of silicone onto the figure, then pour the silicone slowly in a thin stream into one opening, up to the brim. The amount of silicone (below the preview) includes the necks, not what is left in the cup.',
@@ -3077,7 +3076,7 @@ EN2.update({
         'A larger base gives a larger opening in the silicone skin: the figure and later the plaster come out more easily.',
     'Füllmenge auf die Rippe schreiben':
         'Write fill amount on the rib',
-    'Auf die Stützrippe von Hälfte 1 kommt die Füllmenge als Schrift, 0,4 mm erhaben (stehend ohne Stützen druckbar): Silikon in g aufgerundet + 10 g. Die Dichte oben bestimmt die Gramm.':
+    'Auf die Stützrippe von Hälfte 1 kommt die Füllmenge als Schrift, 0.4 mm erhaben (stehend ohne Stützen druckbar): Silikon in g aufgerundet + 10 g. Die Dichte oben bestimmt die Gramm.':
         'The fill amount is written on the support rib of half 1, raised 0.4 mm (prints standing without supports): silicone in g rounded up + 10 g. The density above determines the grams.',
     'Füllmenge: %d g (aufgerundet + %d g)':
         'Fill amount: %d g (rounded up + %d g)',
@@ -3093,7 +3092,7 @@ EN2.update({
 EN2.update({
     'Klammern je Längsseite':
         'Clamps per long side',
-    'Klemmen je Seite und Klammern je Längsseite: 0 = automatisch (Klemmen etwa alle 20 mm, Klammern höchstens 50 mm auseinander, die äußeren an den Enden der Schale). Die Klemmen von der Seite auf die Leisten schieben, bis sie fest sitzen: Die Leisten werden nach innen dicker (Keil, 3,4 Grad) - die Klemme zieht die Hälften zusammen und hält von selbst, die Einkerbungen halten sie in der Höhe. Oben an der Stützrippe sitzt auf jeder Seite eine Klemme über der Fuge: von oben aufsetzen und hinunterdrücken, bis sie bündig mit der Oberkante ist - so bleibt die Fuge auch oben dicht. Statt der Klemmen gehen auch Foldback-Klammern (ab 19 mm). Die Klammern (orange) von außen über Bodenflansch und Platte schieben; ihr Keil zieht die Hälften auf die Platte - an beiden Enden unter den Leisten und an den Längsseiten, damit sich nichts abhebt. Die Schale druckt stehend ohne Stützen; kleine flache Stellen innen druckt der Drucker als Brücke.':
+    'Klemmen je Seite und Klammern je Längsseite: 0 = automatisch (Klemmen etwa alle 20 mm, Klammern höchstens 50 mm auseinander, die äußeren an den Enden der Schale). Die Klemmen von der Seite auf die Leisten schieben, bis sie fest sitzen: Die Leisten werden nach innen dicker (Keil, 3.4 Grad) - die Klemme zieht die Hälften zusammen und hält von selbst, die Einkerbungen halten sie in der Höhe. Oben an der Stützrippe sitzt auf jeder Seite eine Klemme über der Fuge: von oben aufsetzen und hinunterdrücken, bis sie bündig mit der Oberkante ist - so bleibt die Fuge auch oben dicht. Statt der Klemmen gehen auch Foldback-Klammern (ab 19 mm). Die Klammern (orange) von außen über Bodenflansch und Platte schieben; ihr Keil zieht die Hälften auf die Platte - an beiden Enden unter den Leisten und an den Längsseiten, damit sich nichts abhebt. Die Schale druckt stehend ohne Stützen; kleine flache Stellen innen druckt der Drucker als Brücke.':
         'Clips per side and clamps per long side: 0 = automatic (clips about every 20 mm, clamps at most 50 mm apart, the outer ones at the ends of the shell). Push the clips onto the flanges from the side until they sit tight: the flanges get thicker towards the inside (wedge, 3.4 degrees) - the clip pulls the halves together and holds by itself, the notches keep it at its height. At the top of the support rib there is one clip across the seam on each side: put it on from above and press it down until it is flush with the top edge - this keeps the seam tight at the top as well. Foldback clips (19 mm and up) work instead of the clips too. Push the clamps (orange) over the bottom flange and the plate from the outside; their wedge pulls the halves onto the plate - at both ends under the flanges and along the long sides, so that nothing lifts off. The shell prints standing without supports; small flat spots inside are printed as bridges.',
     'Klemmen: %d je Seite + %d oben an der Rippe, Klammern: %d, Passkegel: %d':
         'Clips: %d per side + %d at the top of the rib, clamps: %d, alignment cones: %d',
@@ -3103,7 +3102,7 @@ EN2.update({
 
 # 0.126.0 - Negative Gussform: Wanne wie im Video, Klammern ringsum, Ablage auf der Druckplatte
 EN2.update({
-    'Klemmen je Seite und Klammern je Längsseite: 0 = automatisch (Klemmen etwa alle 20 mm, Klammern ringsum höchstens 60 mm auseinander, die äußeren nahe den Ecken). Die Klemmen von der Seite auf die Leisten schieben, bis sie fest sitzen: Die Leisten werden nach innen dicker (Keil, 3,4 Grad) - die Klemme zieht die Hälften zusammen und hält von selbst, die Einkerbungen halten sie in der Höhe. Oben an der Stützrippe sitzt auf jeder Seite eine Klemme über der Fuge: von oben aufsetzen und hinunterdrücken, bis sie bündig mit der Oberkante ist - so bleibt die Fuge auch oben dicht. Statt der Klemmen gehen auch Foldback-Klammern (ab 19 mm). Die Klammern (orange) von außen über Boden und Platte schieben; ihr Keil zieht die Hälften auf die Platte - ringsum an den geraden Kanten der Wanne, damit sich nichts abhebt (auch Foldback-Klammern greifen dort). Die Schale druckt stehend ohne Stützen; kleine flache Stellen innen druckt der Drucker als Brücke.':
+    'Klemmen je Seite und Klammern je Längsseite: 0 = automatisch (Klemmen etwa alle 20 mm, Klammern ringsum höchstens 60 mm auseinander, die äußeren nahe den Ecken). Die Klemmen von der Seite auf die Leisten schieben, bis sie fest sitzen: Die Leisten werden nach innen dicker (Keil, 3.4 Grad) - die Klemme zieht die Hälften zusammen und hält von selbst, die Einkerbungen halten sie in der Höhe. Oben an der Stützrippe sitzt auf jeder Seite eine Klemme über der Fuge: von oben aufsetzen und hinunterdrücken, bis sie bündig mit der Oberkante ist - so bleibt die Fuge auch oben dicht. Statt der Klemmen gehen auch Foldback-Klammern (ab 19 mm). Die Klammern (orange) von außen über Boden und Platte schieben; ihr Keil zieht die Hälften auf die Platte - ringsum an den geraden Kanten der Wanne, damit sich nichts abhebt (auch Foldback-Klammern greifen dort). Die Schale druckt stehend ohne Stützen; kleine flache Stellen innen druckt der Drucker als Brücke.':
         'Clips per side and clamps per long side: 0 = automatic (clips about every 20 mm, clamps all around at most 60 mm apart, the outer ones near the corners). Push the clips onto the flanges from the side until they sit tight: the flanges get thicker towards the inside (wedge, 3.4 degrees) - the clip pulls the halves together and holds by itself, the notches keep it at its height. At the top of the support rib there is one clip across the seam on each side: put it on from above and press it down until it is flush with the top edge - this keeps the seam tight at the top as well. Foldback clips (19 mm and up) work instead of the clips too. Push the clamps (orange) over the bottom and the plate from the outside; their wedge pulls the halves onto the plate - all around the straight edges of the tray, so that nothing lifts off (foldback clips grip there as well). The shell prints standing without supports; small flat spots inside are printed as bridges.',
     'Grundplatte und Boden der Hälften bilden eine Wanne wie im Video: ein Rechteck um die ganze Form. Silikon, das unter der Schale austritt, läuft zwischen Boden und Platte weit, bevor es den Rand erreicht. Größer = noch mehr Platz.':
         'Base plate and the bottom of the halves form a tray as in the video: a rectangle around the whole mould. Silicone that seeps out under the shell has a long way between bottom and plate before it reaches the rim. Larger = even more room.',
@@ -3185,7 +3184,7 @@ EN2.update({
         'The socket is made from the footprint of the figure and is the opening of the silicone skin: the figure is turned out through it, and later the cast is poured there. It sits in the pocket of the base plate, held by three pins. Unticked there is no socket: the figure stands directly on the plate, held by studs.',
     'Ohne Sockel steht die Figur mit ihren Füßen direkt auf der Grundplatte. Noppen auf der Platte greifen in Löcher der Figur und halten sie. Die Silikonhaut ist unten nur dort offen, wo die Figur auf der Platte steht.':
         'Without a socket the figure stands with its feet directly on the base plate. Studs on the plate reach into holes in the figure and hold it. The silicone skin is open at the bottom only where the figure stands on the plate.',
-    'Draufsicht: grau die Figur, dunkler ihre Standfläche in Noppenhöhe. Klick auf eine freie Stelle setzt eine Noppe, ziehen verschiebt sie, Rechtsklick oder Entf nimmt sie weg, Pfeiltasten schieben die gewählte um 0,1 mm (mit Umschalt 1 mm). Gelb = steht nicht ganz unter der Figur (zu wenig Wand um das Loch).':
+    'Draufsicht: grau die Figur, dunkler ihre Standfläche in Noppenhöhe. Klick auf eine freie Stelle setzt eine Noppe, ziehen verschiebt sie, Rechtsklick oder Entf nimmt sie weg, Pfeiltasten schieben die gewählte um 0.1 mm (mit Umschalt 1 mm). Gelb = steht nicht ganz unter der Figur (zu wenig Wand um das Loch).':
         'Top view: grey the figure, darker the area it stands on at stud height. A click on a free spot sets a stud, dragging moves it, right-click or Del removes it, the arrow keys move the chosen one by 0.1 mm (with Shift 1 mm). Yellow = not fully under the figure (too little wall around the hole).',
     'Noppen-Durchmesser':
         'Stud diameter',
@@ -3355,7 +3354,7 @@ EN2.update({
         'Fill notch inside',
     'Füllmenge außen aufdrucken':
         'Print fill amount on the outside',
-    'Innen an beiden Stirnwänden sitzt die Füllkerbe: bis zu ihrer Unterkante gießen, dann den Stempel einhängen - seine Grate tauchen ein, und das Silikon steigt bis unter seine Platte. Außen auf der Längswand steht die Füllmenge, 0,4 mm erhaben: Silikon in g aufgerundet + 4 g (Reste im Becher). Die Dichte bestimmt die Gramm.':
+    'Innen an beiden Stirnwänden sitzt die Füllkerbe: bis zu ihrer Unterkante gießen, dann den Stempel einhängen - seine Grate tauchen ein, und das Silikon steigt bis unter seine Platte. Außen auf der Längswand steht die Füllmenge, 0.4 mm erhaben: Silikon in g aufgerundet + 4 g (Reste im Becher). Die Dichte bestimmt die Gramm.':
         'Inside on both end walls sits the fill notch: pour up to its lower edge, then hang in the stamp - its ridges dip in and the silicone rises to just below its plate. On the outside of the long wall the fill amount is raised 0.4 mm: silicone in g rounded up + 4 g (residue in the cup). The density determines the grams.',
     'Rastkugeln (an jeder Wand eine)':
         'Snap balls (one on each wall)',
@@ -3387,7 +3386,7 @@ EN2.update({
         'Width of the pins',
     'Halbrunde Stifte, flach auf dem Bett gedruckt. Durch die Tunnel des Stempels schieben, dann den Stempel einhängen: Die Stifte liegen auf beiden Längswänden in den Kerben des Randes - so hängt er immer an derselben Stelle und gerade.':
         'Half-round pins, printed flat on the bed. Slide them through the tunnels of the stamp, then hang in the stamp: the pins lie on both long walls in the notches of the rim - so it always hangs at the same place and straight.',
-    'Unterschied der Maße in mm: Das Teil ist um so viel kleiner als seine Öffnung (je Seite die Hälfte), auf 0,01 mm genau eintippbar.':
+    'Unterschied der Maße in mm: Das Teil ist um so viel kleiner als seine Öffnung (je Seite die Hälfte), auf 0.01 mm genau eintippbar.':
         'Difference of the sizes in mm: the part is this much smaller than its opening (half on each side), can be typed to 0.01 mm.',
     'Stempelkissen (grau)':
         'Stamp pad (grey)',
@@ -3421,7 +3420,7 @@ EN2.update({
         'Hole in the floor (push out the motif plate)',
     'Loch-Ø':
         'Hole Ø',
-    'Mittig im Boden, unten 0,4 mm gefast: Durch das Loch lässt sich die Motivplatte von unten herausdrücken. Vor dem Gießen das Loch von unten mit Klebeband abkleben.':
+    'Mittig im Boden, unten 0.4 mm gefast: Durch das Loch lässt sich die Motivplatte von unten herausdrücken. Vor dem Gießen das Loch von unten mit Klebeband abkleben.':
         'In the middle of the floor, 0.4 mm chamfer at the bottom: push the motif plate out from below through the hole. Before casting, seal the hole from below with tape.',
     'Loch im Boden Ø %s mm - vor dem Gießen von unten mit Klebeband abkleben':
         'Hole in the floor Ø %s mm - seal it from below with tape before casting',
@@ -3445,7 +3444,7 @@ EN2.update({
         'Cured',
     'Damit es überhaupt aushärtet':
         'So that it cures at all',
-    'Aceton, Isopropanol (auch 99,9 %), Spülmittel und Wasser lösen Silikon kaum: Es ist unpolar und löst sich vor allem in Benzin-artigen Lösemitteln.':
+    'Aceton, Isopropanol (auch 99.9 %), Spülmittel und Wasser lösen Silikon kaum: Es ist unpolar und löst sich vor allem in Benzin-artigen Lösemitteln.':
         'Acetone, isopropanol (even 99.9 %), dish soap and water hardly dissolve silicone: it is non-polar and dissolves mainly in petroleum-type solvents.',
     'Nicht verschmieren: mit Spatel oder Küchenpapier aufnehmen, Reste trocken abwischen (fusselfreies Werkstatt-Papier). Kleine Mengen auf glatten Flächen einfach aushärten lassen und am Stück abziehen. Auf Glas und rauen, saugenden Flächen (Holz, Beton, Stoff) dagegen sofort entfernen - dort hält es nach dem Aushärten fest.':
         'Do not smear it: pick it up with a spatula or kitchen paper, wipe off the rest dry (lint-free shop towels). Small amounts on smooth surfaces: simply let them cure and peel them off in one piece. On glass and on rough, absorbent surfaces (wood, concrete, fabric), however, remove it at once - there it holds tight once cured.',
@@ -3465,17 +3464,17 @@ EN2.update({
 
 # 0.131.0 - Stempel: vollstaendig (zwei Teile mit Gewinde), Duesen-Info
 EN2.update({
-    'Feinste Stellen etwa %s mm: zu fein, auch für eine 0,2-mm-Düse - das Motiv mindestens %d %% größer machen (0,2 mm) bzw. %d %% (0,4 mm)':
+    'Feinste Stellen etwa %s mm: zu fein, auch für eine 0.2-mm-Düse - das Motiv mindestens %d %% größer machen (0.2 mm) bzw. %d %% (0.4 mm)':
         'Finest details about %s mm: too fine even for a 0.2 mm nozzle - make the motif at least %d %% larger (0.2 mm) or %d %% (0.4 mm)',
-    'Düse: 0,4 mm reicht (feinste Stellen über 5 mm)':
+    'Düse: 0.4 mm reicht (feinste Stellen über 5 mm)':
         'Nozzle: 0.4 mm is enough (finest details over 5 mm)',
-    'Düse: 0,4 mm reicht (feinste Stellen etwa %s mm)':
+    'Düse: 0.4 mm reicht (feinste Stellen etwa %s mm)':
         'Nozzle: 0.4 mm is enough (finest details about %s mm)',
-    'Feinste Stellen etwa %s mm: mit einer 0,4-mm-Düse knapp - eine 0,2-mm-Düse druckt sie sauber, oder das Motiv %d %% größer machen':
+    'Feinste Stellen etwa %s mm: mit einer 0.4-mm-Düse knapp - eine 0.2-mm-Düse druckt sie sauber, oder das Motiv %d %% größer machen':
         'Finest details about %s mm: tight with a 0.4 mm nozzle - a 0.2 mm nozzle prints them cleanly, or make the motif %d %% larger',
-    'Feinste Stellen etwa %s mm: braucht eine 0,2-mm-Düse - oder das Motiv mindestens %d %% größer machen (dann reicht eine 0,4-mm-Düse)':
+    'Feinste Stellen etwa %s mm: braucht eine 0.2-mm-Düse - oder das Motiv mindestens %d %% größer machen (dann reicht eine 0.4-mm-Düse)':
         'Finest details about %s mm: needs a 0.2 mm nozzle - or make the motif at least %d %% larger (then a 0.4 mm nozzle is enough)',
-    'Für TPU wird eine 0,2-mm-Düse nicht empfohlen (verstopft leicht) - lieber das Motiv größer machen':
+    'Für TPU wird eine 0.2-mm-Düse nicht empfohlen (verstopft leicht) - lieber das Motiv größer machen':
         'A 0.2 mm nozzle is not recommended for TPU (clogs easily) - better make the motif larger',
     'Unterteil %s mm hoch - so viel braucht das Gewindeloch':
         'Base %s mm high - the threaded hole needs that much',
@@ -3491,7 +3490,7 @@ EN2.update({
         'Type of stamp',
     'Höhe des Motivs':
         'Height of the motif',
-    'Das Motiv steht als Relief unter dem Unterteil, so hoch wie eingestellt (üblich sind 1,5 bis 2 mm). Ohne Haken liest sich der Abdruck wie das Motiv von oben in der Ansicht.':
+    'Das Motiv steht als Relief unter dem Unterteil, so hoch wie eingestellt (üblich sind 1.5 bis 2 mm). Ohne Haken liest sich der Abdruck wie das Motiv von oben in der Ansicht.':
         'The motif stands as a relief under the base, as high as set (1.5 to 2 mm are usual). Without the tick the print reads like the motif seen from above in the view.',
     'Unterteil (grün)':
         'Base (green)',
@@ -3503,7 +3502,7 @@ EN2.update({
         'Head height',
     'Rund zum Greifen; unten ein 45-Grad-Kegel, der in der Senkung des Unterteils sitzt. Gedruckt steht der Kopf auf seinem Gewindezapfen, ohne Stützen.':
         'Round to grip; underneath a 45-degree cone that sits in the countersink of the base. Printed, the head stands on its threaded stud, without supports.',
-    'Grobes Gewinde: Flanken 45 Grad, Grat und Grund flach - druckt senkrecht ohne Stützen und ohne scharfe Kanten. Spiel = Unterschied der Maße (je Seite die Hälfte), auf 0,01 mm genau eintippbar.':
+    'Grobes Gewinde: Flanken 45 Grad, Grat und Grund flach - druckt senkrecht ohne Stützen und ohne scharfe Kanten. Spiel = Unterschied der Maße (je Seite die Hälfte), auf 0.01 mm genau eintippbar.':
         'Coarse thread: 45-degree flanks, flat crest and root - prints vertically without supports and without sharp edges. Play = difference of the sizes (half on each side), can be typed to 0.01 mm.',
     'Das Unterteil am besten in TPU drucken (hohe Füllung, damit die Fläche nicht nachgibt), den Kopf in PLA oder PETG. Das Motiv bleibt unverändert; mit einem gewählten Teil öffnet „Stempel“ dieses Fenster wieder.':
         'Best print the base in TPU (high infill so the face does not give way), the head in PLA or PETG. The motif stays unchanged; with a part selected, "Stamp" opens this window again.',
@@ -3567,7 +3566,7 @@ EN2.update({
         'Complete: print two parts directly - the base with the motif (upside down: motif on top, no supports or bridges; e.g. TPU - soft, closest to silicone - or PLA, PETG) and the head (e.g. PLA, stands on its threaded stud). Screw the head into the base until its cone sits in the countersink - done, without silicone. "X-Ray": base transparent.',
     'Material nach Wunsch: TPU ist weich und kommt Silikon am nächsten, PLA oder PETG gehen auch (hohe Füllung, damit die Fläche nicht nachgibt); den Kopf z. B. in PLA oder PETG. Das Motiv bleibt unverändert; mit einem gewählten Teil öffnet „Stempel“ dieses Fenster wieder.':
         'Material as you like: TPU is soft and closest to silicone, PLA or PETG work too (high infill so the face does not give way); the head e.g. in PLA or PETG. The motif stays unchanged; with a part selected, "Stamp" opens this window again.',
-    'Falls in TPU: dafür wird eine 0,2-mm-Düse nicht empfohlen (verstopft leicht) - dann lieber das Motiv größer machen oder PLA/PETG nehmen':
+    'Falls in TPU: dafür wird eine 0.2-mm-Düse nicht empfohlen (verstopft leicht) - dann lieber das Motiv größer machen oder PLA/PETG nehmen':
         'If in TPU: a 0.2 mm nozzle is not recommended for it (clogs easily) - then better make the motif larger or use PLA/PETG',
 })
 
@@ -3619,7 +3618,7 @@ EN2.update({
         'Outer wall',
     'Außenwand um die Form (statt Schraubzwingen)':
         'Outer wall around the mold (instead of screw clamps)',
-    'Ein Rohr, das über die zusammengesetzte Form geschoben wird: Es hält die Teile zusammen und deckt die Fugen ab. Innen ist es um das Spiel je Seite größer als der Block (0,15 mm sitzt stramm - geht es zu schwer, mehr Spiel). Fasen an beiden Enden helfen beim Aufschieben, die Kanten des Blocks bekommen eine kleine Fase. Über den Gießlöchern hat die Wand Löcher: so aufschieben, dass sie übereinanderliegen. Sie druckt stehend ohne Stützen.':
+    'Ein Rohr, das über die zusammengesetzte Form geschoben wird: Es hält die Teile zusammen und deckt die Fugen ab. Innen ist es um das Spiel je Seite größer als der Block (0.15 mm sitzt stramm - geht es zu schwer, mehr Spiel). Fasen an beiden Enden helfen beim Aufschieben, die Kanten des Blocks bekommen eine kleine Fase. Über den Gießlöchern hat die Wand Löcher: so aufschieben, dass sie übereinanderliegen. Sie druckt stehend ohne Stützen.':
         'A sleeve that slides over the assembled mold: it holds the parts together and covers the seams. Inside it is larger than the block by the clearance per side (0.15 mm fits snugly - if it is too tight, more clearance). Chamfers at both ends help sliding it on, the edges of the block get a small chamfer. Above the pour holes the wall has holes: slide it on so that they line up. It prints standing without supports.',
     'Alle Teile liegen danach mit der offenen Seite nach oben nebeneinander rechts neben dem Objekt (Außenwand und Passstifte stehend) - fertig zum Drucken. Das Objekt bleibt unverändert.':
         'Afterwards all parts lie next to each other to the right of the object, open side up (outer wall and dowel pins standing) - ready to print. The object stays unchanged.',
@@ -3972,11 +3971,11 @@ EN2.update({
     'Hälfte nach innen (Löcher im Objekt werden größer). Bei einem Loch-Objekt wird das Loch kleiner.':
         'Shrink the object by the tolerance: every dimension shrinks by the value, the surface moves inwards all around by '
         'half of it (holes in the object get larger). For a hole object the hole gets smaller.',
-    'Toleranz in mm (genau auf 0,01 mm, z. B. 0,12 oder 0,15): um so viel ändert ein Druck auf + oder − jedes '
-    'Maß. Pfeiltasten: ±0,01 mm':
+    'Toleranz in mm (genau auf 0.01 mm, z. B. 0.12 oder 0.15): um so viel ändert ein Druck auf + oder − jedes '
+    'Maß. Pfeiltasten: ±0.01 mm':
         'Tolerance in mm (exact to 0.01 mm, e.g. 0.12 or 0.15): each click on + or − changes every dimension by this much. '
         'Arrow keys: ±0.01 mm',
-    'Toleranz: bitte eine Zahl in mm eingeben, z. B. 0,12': 'Tolerance: please enter a number in mm, e.g. 0.12',
+    'Toleranz: bitte eine Zahl in mm eingeben, z. B. 0.12': 'Tolerance: please enter a number in mm, e.g. 0.12',
     'Die Toleranz muss größer als 0 sein': 'The tolerance must be greater than 0',
     'Größte Toleranz: %s mm': 'Largest tolerance: %s mm',
     'Erst ein Objekt wählen, dann + oder − drücken': 'Select an object first, then press + or −',
@@ -4339,7 +4338,7 @@ EN2.update({
         'Flow channels',
     'Immer':
         'Always',
-    'Fließkanäle nur bei dünner Haut (unter 4,5 mm)':
+    'Fließkanäle nur bei dünner Haut (unter 4.5 mm)':
         'Flow channels only with a thin skin (below 4.5 mm)',
     'Immer Fließkanäle':
         'Always flow channels',
@@ -4391,11 +4390,11 @@ EN2.update({
         'the lettering consists of %d separate pieces',
     'Einlassen auf %s mm begrenzt.':
         'Sinking limited to %s mm.',
-    'Die Schrift reicht höchstens bis 0,8 mm vor die Rückseite: %s mm tief.':
+    'Die Schrift reicht höchstens bis 0.8 mm vor die Rückseite: %s mm tief.':
         'The lettering goes down to 0.8 mm above the back at most: %s mm deep.',
     'Magnet (%s mm tief) und Schrift passen nicht hintereinander in den Großbuchstaben (%s mm dick). Mach ihn mindestens %s mm dick.':
         'Magnet (%s mm deep) and lettering do not fit behind each other in the big letter (%s mm thick). Make it at least %s mm thick.',
-    'Vor dem Magneten bleiben nur %s mm - ab 0,8 mm ist es sicher dicht.':
+    'Vor dem Magneten bleiben nur %s mm - ab 0.8 mm ist es sicher dicht.':
         'Only %s mm remain in front of the magnet - from 0.8 mm on it is safely closed.',
     'Ein Steg auf der Rückseite hält ein loses Teil der Schrift.':
         'A bridge at the back holds one loose part of the lettering.',
@@ -4407,7 +4406,7 @@ EN2.update({
         'There is room for one pin only - glue the lettering as well.',
     'Es passt kein Stift: Schrift kräftiger oder größer machen, oder die Teile kleben.':
         'No pin fits: make the lettering bolder or larger, or glue the parts.',
-    'Haarlinien unter %s mm druckt eine 0,4er Düse nicht sicher: „Striche kräftiger“ +%s mm hilft.':
+    'Haarlinien unter %s mm druckt eine 0.4er Düse nicht sicher: „Striche kräftiger“ +%s mm hilft.':
         'A 0.4 mm nozzle does not reliably print hairlines below %s mm: "Bolder strokes" +%s mm helps.',
     'Großbuchstabe':
         'Big letter',
@@ -4471,7 +4470,7 @@ EN2.update({
         'The lettering sits inside the big letter, both fronts lie in one plane and meet without a gap. Turned over in the slicer (or here with "Front down"), everything lies flat on the print plate.',
     'Buchstabe und Schrift sind eigene Teile und liegen nebeneinander. Die Schrift liegt mit der Vorderseite auf der Platte (darum gespiegelt), die Löcher zeigen nach oben. Nach dem Druck die Stifte einstecken und beides zusammendrücken.':
         'Letter and lettering are separate parts and lie side by side. The lettering lies front down on the plate (therefore mirrored), the holes point up. After printing, insert the pins and press both together.',
-    'Um so viel ist das Loch weiter als der Stift (Schlüsselweite) und die Vertiefung für die Schrift weiter als die Schrift. 0,15 mm passt für einen gut eingestellten Drucker; mehr, wenn sich die Stifte nicht eindrücken lassen.':
+    'Um so viel ist das Loch weiter als der Stift (Schlüsselweite) und die Vertiefung für die Schrift weiter als die Schrift. 0.15 mm passt für einen gut eingestellten Drucker; mehr, wenn sich die Stifte nicht eindrücken lassen.':
         'By this much the hole is wider than the pin (across flats) and the recess for the lettering wider than the lettering. 0.15 mm suits a well-tuned printer; more if the pins cannot be pressed in.',
     'Ein großer Anfangsbuchstabe und darüber der ganze Name in einer zweiten Schrift und Farbe - aufgesetzt, bündig eingelassen oder getrennt gedruckt und mit Sechskant-Stiften zusammengesteckt. Die Vorschau „Halt“ zeigt, welcher Buchstabe gut aufliegt.':
         'A big initial and over it the whole name in a second font and colour - placed on top, inlaid flush, or printed separately and joined with hexagonal pins. The preview "Grip" shows which letter rests well.',
@@ -4493,7 +4492,7 @@ EN2.update({
         'Bolder strokes (per side)',
     'Zu dünne Striche von selbst verstärken':
         'Strengthen strokes that are too thin automatically',
-    'Nur so viel, wie der Druck braucht: keine Haarlinie unter 0,8 mm, und mit Stiften genug Strichbreite für jedes Loch.':
+    'Nur so viel, wie der Druck braucht: keine Haarlinie unter 0.8 mm, und mit Stiften genug Strichbreite für jedes Loch.':
         'Only as much as printing needs: no hairline below 0.8 mm, and with pins enough stroke width for every hole.',
     'Verbindung':
         'Connection',
@@ -4527,7 +4526,7 @@ EN2.update({
         'Own size',
     'Höchstens je Buchstabe':
         'At most per letter',
-    'Wand um das Loch (0,8 = 2 Linien)':
+    'Wand um das Loch (0.8 = 2 Linien)':
         'Wall around the hole (0.8 = 2 lines)',
     'Lochtiefe im Großbuchstaben':
         'Hole depth in the big letter',
@@ -4605,9 +4604,9 @@ EN2.update({
         'At least this much air remains between two links (measured on the built link). The default suits well-tuned printers; more if links fuse or the material strings (PETG, TPU). More tolerance makes the links larger.',
     'Üblich sind 20°. Steiler: die Schuppen stehen weiter ab und überdecken sich deutlicher.':
         '20° is usual. Steeper: the scales stand out more and overlap more clearly.',
-    'So wie es hier liegt, wird es gedruckt: Platten auf dem Druckbett, Bügel und Stern nach oben, ohne Stützen. Schichthöhe 0,2 mm oder feiner.':
+    'So wie es hier liegt, wird es gedruckt: Platten auf dem Druckbett, Bügel und Stern nach oben, ohne Stützen. Schichthöhe 0.2 mm oder feiner.':
         'It is printed just as it lies here: plates on the print bed, hoops and star upwards, no supports. Layer height 0.2 mm or finer.',
-    'So wie es hier liegt, wird es gedruckt: Platten auf dem Druckbett, Bögen nach oben, ohne Stützen. Schichthöhe 0,2 mm oder feiner.':
+    'So wie es hier liegt, wird es gedruckt: Platten auf dem Druckbett, Bögen nach oben, ohne Stützen. Schichthöhe 0.2 mm oder feiner.':
         'It is printed just as it lies here: plates on the print bed, arches upwards, no supports. Layer height 0.2 mm or finer.',
     'Grob: 8 Seiten, für sehr große Stücke (eine volle Platte). Entwurf: 14 Seiten. Fein: 24 Seiten. Sehr fein: 36 Seiten. Jede Stufe hat etwa doppelt so viele Dreiecke; wird ein Stück zu groß, senkt HoneyCAD die Feinheit von selbst und sagt es.':
         'Coarse: 8 sides, for very large pieces (a full plate). Draft: 14 sides. Fine: 24 sides. Very fine: 36 sides. Each level has about twice as many triangles; if a piece gets too large, HoneyCAD lowers the smoothness by itself and says so.',
@@ -4769,7 +4768,7 @@ EN2.update({
     'Stab': 'Shaft', 'Länge des Stabs': 'Length of the shaft', 'Dicke des Stabs': 'Thickness of the shaft',
     'Stab bis zum Boden durchgehend': 'Shaft runs through to the bottom', 'Endstück für das Bohrfutter': 'End piece for the drill chuck',
     'Länge des Endstücks': 'Length of the end piece',
-    'Sechskant hält im üblichen Bohrfutter mit drei Backen am besten (6,35 mm = 1/4 Zoll, 8 oder 10 mm). Rund kann durchrutschen, '
+    'Sechskant hält im üblichen Bohrfutter mit drei Backen am besten (6.35 mm = 1/4 Zoll, 8 oder 10 mm). Rund kann durchrutschen, '
     'ein Quadrat greifen drei Backen nur schlecht - es passt besser in ein Futter mit vier Backen.':
         'A hexagon holds best in the usual three-jaw chuck (6.35 mm = 1/4 inch, 8 or 10 mm). Round may slip, and three jaws grip a square only '
         'poorly - it fits better in a four-jaw chuck.',
@@ -4891,7 +4890,7 @@ EN2.update({
     'So feine Unterschiede kann kein 3D-Drucker drucken. Möglich ist alles ab %s mm.': 'No 3D printer can print differences this fine. Anything from %s mm works.',
     'Möglich ist alles ab %s mm. Kleiner machen geht mit dem Knopf −.': 'Anything from %s mm works. To make the object smaller, use the − button.',
     'Im Feld steht jetzt wieder %s mm, am Objekt hat sich nichts geändert.': 'The field is back to %s mm, the object has not changed.',
-    'Damit Teile gut ineinander passen, haben sich 0,15 mm bewährt.': '0.15 mm has proven itself for parts that should fit into each other.',
+    'Damit Teile gut ineinander passen, haben sich 0.15 mm bewährt.': '0.15 mm has proven itself for parts that should fit into each other.',
     'Erst ein Objekt wählen': 'Select an object first',
     'Gesamt: %s': 'Total: %s',
     'Gesamt: %s mm': 'Total: %s mm',
@@ -5050,13 +5049,13 @@ EN2.update({
     '• Silikon in dünnem Strahl in eine Ecke laufen lassen und warten, bis es von selbst über das Bild fließt. Bis zur Stufe innen auffüllen.\n• Nach dem Aushärten das Silikon am Rand lösen und herausziehen. Das ist deine Gussform für viele Abgüsse.\n• Zum Gießen flach hinlegen, das Trapez mit Keil auf den Keil. Gips, Wachs, Seife und Beton lösen sich ohne Trennmittel.':
         '• Pour the silicone in a thin stream into one corner and wait until it flows over the image by itself. Fill up to the step inside.\n• Once cured, loosen the silicone at the rim and pull it out. This is your mold for many casts.\n• Lay it flat for casting, or put it on the wedge if you made the version with a wedge. Plaster, wax, soap and concrete come out without a release agent.',
     'Druck und Material': 'Printing and material',
-    '• 0,08 bis 0,12 mm Schichthöhe, keine Stützen. PLA und PETG gehen beide.\n• Heißes Wachs nicht in eine Form aus PLA gießen, sie wird ab etwa 60 °C weich. Nimm dafür die Silikonform.\n• Silikon nicht auf Teile aus dem Resin-Drucker gießen, dort härtet es oft nicht aus.':
+    '• 0.08 bis 0.12 mm Schichthöhe, keine Stützen. PLA und PETG gehen beide.\n• Heißes Wachs nicht in eine Form aus PLA gießen, sie wird ab etwa 60 °C weich. Nimm dafür die Silikonform.\n• Silikon nicht auf Teile aus dem Resin-Drucker gießen, dort härtet es oft nicht aus.':
         '• 0.08 to 0.12 mm layer height, no supports. PLA and PETG both work.\n• Do not pour hot wax into a PLA mold, it softens from about 60 °C. Use the silicone mold for that.\n• Do not pour silicone onto parts from a resin printer, it often does not cure there.',
     'Welche Bilder gut werden': 'Which images turn out well',
     '• Ein klares Motiv mit gleichmäßigem Licht. Freigestellte PNG-Bilder gehen besonders gut.\n• Kleine Gesichter brauchen Platz: lieber größer drucken oder auf das Wichtige zuschneiden.\n• Nimm nur Bilder, die du verwenden darfst.':
         '• A clear motif with even light. PNG images with a transparent background work especially well.\n• Small faces need room: better print larger or crop to what matters.\n• Only use images you are allowed to use.',
     'Die KI dahinter': 'The AI behind it',
-    '• Das Modell „Depth Anything V2 Small“ schätzt aus einem einzigen Bild, was vorn und was hinten liegt.\n• Es rechnet nur auf diesem PC, das Bild wird nirgends hochgeladen. Eine Grafikkarte ist nicht nötig, rund 0,7 GB freier Arbeitsspeicher schon.':
+    '• Das Modell „Depth Anything V2 Small“ schätzt aus einem einzigen Bild, was vorn und was hinten liegt.\n• Es rechnet nur auf diesem PC, das Bild wird nirgends hochgeladen. Eine Grafikkarte ist nicht nötig, rund 0.7 GB freier Arbeitsspeicher schon.':
         '• The model “Depth Anything V2 Small” estimates from a single image what is in front and what is behind.\n• It runs only on this PC, the image is not uploaded anywhere. A graphics card is not needed, about 0.7 GB of free memory is.',
     'Die KI rechnet auf dem Prozessor, je neuem Bild meist 1 bis 5 Sekunden.':
         'The AI runs on the processor, usually 1 to 5 seconds per new image.',
@@ -5086,7 +5085,7 @@ EN2.update({
     'Markierung innen: so weit unter dem Rand': 'Mark inside: distance below the rim',
     'Innen läuft eine kleine Stufe rundherum: höchstens bis dorthin gießen, dann hat die Platte genau ihre eingestellte Dicke. 0 = ohne Stufe, bis zum Rand.':
         'A small step runs around the inside: pour no higher than that, then the plate has exactly the thickness you set. 0 = no step, up to the rim.',
-    'Steht vorn auf der Seite, 0,4 mm erhaben, mit etwas Reserve für Reste im Becher.':
+    'Steht vorn auf der Seite, 0.4 mm erhaben, mit etwas Reserve für Reste im Becher.':
         'On the front side, raised 0.4 mm, with a little extra for what stays in the cup.',
     'Außen steht das Silikon in Gramm. Innen steht, wie viel später in die Silikonform kommt: Die Zahl drückt sich in ihre Seite ein.':
         'The outside shows the silicone in grams. The inside shows how much goes into the silicone mold later: the number is pressed into its side.',
@@ -5111,7 +5110,7 @@ EN2.update({
         '%d loose parts of the motif lie outside and are dropped. More “Margin around the motif” brings them in.',
     'Aus einem Bild wird ein Relief zum Gießen. Die Figur steht räumlich heraus, alles dahinter bleibt flach. „Positive Form“ gießt du direkt mit Gips aus, mit der „Negativen Form“ machst du dir zuerst eine biegsame Form aus Silikon.':
         'An image becomes a relief for casting. The figure stands out in 3D, everything behind it stays flat. You fill the “Positive mold” directly with plaster; with the “Negative mold” you first make a flexible mold from silicone.',
-    'Liegend drucken, ohne Stützen, mit 0,08 bis 0,12 mm Schichthöhe: So werden die Stufen im Relief fein. Zum Gießen auf „Info“ klicken. Form und Keil trennt „Objekte separieren“.':
+    'Liegend drucken, ohne Stützen, mit 0.08 bis 0.12 mm Schichthöhe: So werden die Stufen im Relief fein. Zum Gießen auf „Info“ klicken. Form und Keil trennt „Objekte separieren“.':
         'Print lying flat, without supports, at 0.08 to 0.12 mm layer height: this keeps the steps in the relief fine. Click “Info” for casting. “Separate objects” splits mold and wedge.',
     'Art der Form': 'Kind of mold',
     'Breite des Bildes': 'Width of the image',
@@ -5180,7 +5179,7 @@ EN2.update({
         'Mold: select an object first - positive: split block with rim, pins and pour holes for casting; negative: silicone skin around a figure with two mold halves, base plate, clips and clamps (window with preview and X-ray); Relief from image: mold for a wall image, nothing needs to be selected for this',
     '%s fehlt': '%s is missing',
     'Das Bild ist zugeschnitten. Ändern kannst du das unter „Bild bearbeiten“.': 'The image is cropped. You can change this under “Edit image”.',
-    'Viele kleine Einzelheiten im Bild? 8 bis 10 mm Höhe und 1,5 bis 2,5 mm Details zeigen dann mehr als eine hohe Figur.':
+    'Viele kleine Einzelheiten im Bild? 8 bis 10 mm Höhe und 1.5 bis 2.5 mm Details zeigen dann mehr als eine hohe Figur.':
         'Many small details in the image? Then 8 to 10 mm of height and 1.5 to 2.5 mm of details show more than a tall figure.',
     'Bei den Details und im flachen Relief wird Helles hoch, Dunkles bleibt tief. Mit „Mitteltöne“ bekommen dunkle oder helle Bereiche mehr Tiefe.':
         'In the details and in the flat relief, light becomes high and dark stays low. “Midtones” gives dark or light areas more depth.',
@@ -5207,13 +5206,13 @@ EN2.update({
     'voller Kreis': 'full circle',
     'Voller Kreis': 'Full circle',
     'Einmal ganz herum: der Kreis wird geschlossen': 'All the way round: closes the circle',
-    'Duplikation: der Winkel muss zwischen 0,01° und 360° liegen': 'Duplication: the angle must be between 0.01° and 360°',
+    'Duplikation: der Winkel muss zwischen 0.01° und 360° liegen': 'Duplication: the angle must be between 0.01° and 360°',
     'Einen Moment, das große Netz wird aufgetrennt …': 'One moment, the large mesh is being split …',
     'Bilder lassen sich nicht erweitern': 'Images cannot be extended',
-    'Drehpunkt: ziehen verschiebt ihn gerade entlang X oder Y (rastet an Kanten und Mitte)': 'Pivot: drag moves it straight along X or Y (snaps to edges and centre)',
+    'Drehpunkt: ziehen verschiebt ihn entlang X oder Y auf dem Raster (mit Strg an die Kanten des Teils)': 'Pivot: drag moves it along X or Y on the grid (with Ctrl to the edges of the part)',
     'Duplikation: mindestens 1 Stück': 'Duplication: at least 1 piece',
     'Duplikation: so weit lassen sich die Kopien nicht ineinander schieben': 'Duplication: the copies cannot overlap that far',
-    'Duplikation: die Länge muss mindestens 0,01 mm sein': 'Duplication: the length must be at least 0.01 mm',
+    'Duplikation: die Länge muss mindestens 0.01 mm sein': 'Duplication: the length must be at least 0.01 mm',
     'Pfeil ziehen': 'Drag an arrow',
     'Kopien in einer Reihe': 'copies in a row',
     'Ring ziehen': 'Drag a ring',
@@ -5253,7 +5252,7 @@ EN2.update({
     '„%s“ ist kein geschlossener Körper': '“%s” is not a closed solid',
     'Zu viele Dreiecke - weniger Stücke nehmen': 'Too many triangles - use fewer pieces',
     'gap ist zu klein: die Stücke lägen aufeinander': 'gap is too small: the pieces would lie on top of each other',
-    'angle_step muss zwischen 0,01 und 360 Grad liegen': 'angle_step must be between 0.01 and 360 degrees',
+    'angle_step muss zwischen 0.01 und 360 Grad liegen': 'angle_step must be between 0.01 and 360 degrees',
     'Genau eins von length, repeats oder angle angeben': 'Give exactly one of length, repeats or angle',
     'Kein Muster gefunden, das sich entlang dieser Achse mindestens dreimal wiederholt': 'No pattern found that repeats at least three times along this axis',
     'Durchgehend erweitern': 'Extend seamlessly',

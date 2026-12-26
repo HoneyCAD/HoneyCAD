@@ -53,7 +53,7 @@ def unregister(api):
 def _num(api, v, nd=1):
     """Zahl mit Komma (deutsch) oder Punkt (englisch) / number with comma (German) or point (English)"""
     s = ('%.' + str(nd) + 'f') % v
-    return s.replace('.', ',') if api.lang == 'de' else s
+    return s
 
 
 def import_picture(api):

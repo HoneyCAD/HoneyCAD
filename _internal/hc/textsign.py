@@ -249,7 +249,7 @@ def build(defn):
         lim = max(0.0, across / 2.0 - r)
         along = min(lim, max(-lim, d['ring_along']))
         if abs(along - d['ring_along']) > 1e-6:
-            notes.append('Lage der Lasche auf %s mm begrenzt (sie bleibt an ihrer Seite).' % ('%.1f' % along).replace('.', ','))
+            notes.append('Lage der Lasche auf %s mm begrenzt (sie bleibt an ihrer Seite).' % ('%.1f' % along))
         far = (bb[2] - bb[0]) + (bb[3] - bb[1]) + 50.0
         mid = ((bb[0] + bb[2]) / 2.0, (bb[1] + bb[3]) / 2.0)
         if side == 'top':
@@ -288,7 +288,7 @@ def build(defn):
                     if not c2.is_empty():
                         M = M + _extr(c2, z + h - z0 - 1e-4, z + h - z1)
                 if e < d['edge_size'] - 1e-9:
-                    notes.append('Die Buchstaben sind dünner: die Kante wird %s mm groß.' % ('%.2f' % e).replace('.', ','))
+                    notes.append('Die Buchstaben sind dünner: die Kante wird %s mm groß.' % ('%.2f' % e))
             else:
                 M = _extr(cs, z, z + h)
         else:

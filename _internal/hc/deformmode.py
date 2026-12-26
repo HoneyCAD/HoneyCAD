@@ -137,7 +137,7 @@ class DeformModeMixin:
         self._selection_changed()
         if simp is not None:
             self.hint('Deformer: Verformung übernommen und vereinfacht (%d statt %d Dreiecke, Abweichung höchstens %s mm). Strg+Z = rückgängig'
-                      % (n, simp[3]['tris0'], ('%.3f' % simp[3]['dev']).replace('.', ',')))
+                      % (n, simp[3]['tris0'], ('%.3f' % simp[3]['dev'])))
         else:
             self.hint('Deformer: Verformung übernommen (%d Dreiecke). Strg+Z = rückgängig' % n)
 

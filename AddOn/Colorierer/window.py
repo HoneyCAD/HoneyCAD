@@ -37,7 +37,7 @@ RW = 300                     # Breite der rechten Spalte bei Schrift in Normalgr
 def fmt(v, nd=2):
     from hc import i18n
     s = ('%%.%df' % nd % v).rstrip('0').rstrip('.') if nd else '%d' % round(v)
-    return s.replace('.', ',') if i18n.LANG == 'de' else s
+    return s
 
 
 def num(s):

@@ -44,7 +44,7 @@ class DrawingMixin:
         alter Satz). plan: Bauplan (MCP-Aufrufe) in info['steps'] (steht nicht im PDF der neuen Zeichnung)."""
         objs = objs if objs is not None else self._drawing_objs()
         name = title or self._drawing_name(objs)
-        comma = (i18n.LANG == 'de')
+        comma = False                                            # Punkt wie im ganzen Programm (0.186.0)
         why = None
         if not legacy:
             try:

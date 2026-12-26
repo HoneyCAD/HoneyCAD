@@ -1,9 +1,9 @@
 {
-  "app": "0.185.1",
+  "app": "0.185.2",
   "format": "HoneyCAD-Profil",
   "generator": "Wuerfel",
   "name": "Standard",
-  "saved": "2026-12-26 16:33:39",
+  "saved": "2026-12-26 17:24:28",
   "settings": {
     "color": "#27b5b0",
     "color2": "#f0f0f0",

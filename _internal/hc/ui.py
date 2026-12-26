@@ -971,6 +971,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             self._win_restore()
         self.after(50, self.redraw)
         self.after(60, self._sync_panel)
+        self.after(1500, self._wache_takt)
         if self._gpu_problem:
             self.after(900, self._show_gpu_problem)
         self._update_title()
@@ -4948,9 +4949,11 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
     def progress(self, frac, text=None, eta=True):
         """Ladebalken unten links: frac 0..1 (None = ausblenden); Text in der Statusleiste, Restzeit geschaetzt (eta)."""
         import time as _t
+        from . import busy
         cv = self._prog_cv
         if frac is None:
             self._prog_t0 = None
+            self._warte_zu()
             cv.pack_forget()
             self._prog_txt.pack_forget()
             self.update_idletasks()
@@ -4971,6 +4974,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             if eta and 0.05 < frac < 0.999 and el > 1.0:
                 rest = ' - noch ca. %d s' % max(1, round(el * (1.0 - frac) / frac))
             self.hint('%s%s' % (text, rest))
+        self._warte_biene(max(_t.time() - self._prog_t0, busy.seit()))
         self.update()
 
     # ---- Picken
@@ -9349,7 +9353,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         self._selr_note = None
         self._hint_de = ''
         vor = self.selr['obj'] if self.selr else None
-        self._selr_klick(e)
+        if not self._selr_rechnet(lambda: self._selr_klick(e)):
+            return
         if self.selr and self.selr['obj'] is not vor and self.selr['base'].get('enden'):
             self._selr_enden_nach()
         note, s = self._selr_note, self._hint_de
@@ -9358,6 +9363,45 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         if note is not None:
             blase.zeige(self, note[0], note[1], note[2], getattr(e, 'x_root', None) or self.canvas.winfo_rootx() + e.x,
                         getattr(e, 'y_root', None) or self.canvas.winfo_rooty() + e.y, note[3])
+
+    def _selr_rechnet(self, fn):
+        """fn() ausfuehren. Dauert die Rechnung laenger, laufen unten links Balken und Sekunden mit, „Abbrechen“ und Esc wirken und die Biene
+        meldet sich (0.185.2; vorher stand das Fenster so lange still). Kurze Rechnungen merken davon nichts. -> False, wenn abgebrochen"""
+        from . import busy
+        if busy.active():                                   # Doppelklick waehrend der Rechnung
+            return False
+        zeigt = []
+
+        def zeige(frac, text, sek):
+            if not zeigt:
+                if sek < 0.8:
+                    return
+                zeigt.append(1)
+                try:
+                    self._prog_box.grab_set()               # Klicks anderswo im Fenster wirken waehrenddessen nicht
+                except tk.TclError:
+                    pass
+            self._busy_show(frac, text or 'Wird gefast ...' if self.selr_kind == 'c' else text or 'Wird abgerundet ...', sek)
+        stand = list(self.objs), list(self.sel), dict(self.selr or {}), len(self.undo_stack)
+        busy.begin(zeige, cancellable=True)
+        try:
+            fn()
+        except busy.Cancelled:
+            if len(self.undo_stack) > stand[3]:             # (kommt nicht vor: abgesetzt wird erst nach der letzten Rechnung)
+                self.undo_stack.pop()
+                self.objs, self.sel = stand[0], stand[1]
+                if self.selr is not None:
+                    self.selr.update(stand[2])
+            self.configure(cursor='')
+            self.request_redraw()
+            self.hint('Rundung abgebrochen - alles wie vorher')
+            return False
+        finally:
+            lief = self._hint_de if zeigt else None
+            self._busy_end() if zeigt else busy.end()
+        if lief and re.search(r' - \d+ s$', lief):          # nichts gemeldet: die Zeile der Rechnung nicht stehen lassen
+            self.hint('')
+        return True
 
     def _selr_sag(self, hint, titel, text='', tipps=(), ms=None):
         """Klick abgelehnt: kurze Zeile unten links (hint) und die Karte an der Klickstelle (_selr_press zeigt sie)."""
@@ -9465,6 +9509,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
 
     def _selr_frist(self, sek, weiter=None):
         """Fortschrittsmelder fuer hc.fillet2, der die Rechnung nach sek Sekunden abbricht (TimeoutError)"""
+        from . import busy
         t = time.perf_counter() + sek
 
         def melde(i, n):
@@ -9472,6 +9517,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
                 raise TimeoutError()
             if weiter is not None:
                 weiter(i, n)
+            elif busy.tick():
+                raise busy.Cancelled()
         return melde
 
     def _selr_geht(self, bs, ch, r):
@@ -11185,6 +11232,67 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         mm = '%s mm' % fmt(round(r, 2))
         return mm if lab is None else ('„%s“ (%s)' if i18n.LANG == 'de' else '“%s” (%s)') % (T(lab.replace('Rundung', 'Fase') if fase else lab), mm)
 
+    def _bee_karte(self, titel, text, tipps=(), zeile=None):
+        """Karte der Biene (hc.blase) neben dem Maskottchen, als spraeche es selbst - unten oder oben, je nachdem, wo es steht. Ist es aus,
+        erscheint die Karte trotzdem: in der linken Ecke, in der der Ansichtswuerfel nicht steht. (Am Mauszeiger waere sie nach einer
+        laengeren Rechnung irgendwo, neben dem Knopf verdeckte sie das Objekt.) -> die Karte oder None"""
+        from . import blase
+        c = self.canvas
+        x0, y0 = c.winfo_rootx(), c.winfo_rooty()
+        w = blase.zeige(self, titel, text, tipps, x0, y0, 16000, zeile)
+        if w is not None:
+            from . import wartewache
+            x, y = wartewache.platz(self._bee_ecke(), w.winfo_reqwidth(), w.winfo_reqheight(), c.winfo_width(), c.winfo_height())
+            w.geometry('+%d+%d' % (x0 + x, y0 + y))
+        return w
+
+    def _bee_ecke(self):
+        """Wo spricht die Biene? (hc.wartewache.platz) - dazu Groessenfaktor und Schrifthoehe fuer die Karte aus dem Hintergrund"""
+        return dict(x=px(self, 20), y=px(self, 8), rechts=px(self, 80), unten=bool(self.cam.vc_top), f=ui_factor(self),
+                    neben=int(self._bee_origin()[0]) + self._bee_px() + px(self, 4) if self._bee_visible() else None,
+                    em=int(round(FONT[1] * float(self.tk.call('tk', 'scaling')))))
+
+    def _wache_takt(self):
+        """Haelt eine Rechnung das Fenster an, meldet sich die Biene aus dem Hintergrund (hc.wartewache); hier: ihr Platz, jede Sekunde neu"""
+        if sys.platform != 'win32':
+            return
+        try:
+            ecke, w = self._bee_ecke(), self.__dict__.get('_wache')
+            if w is None:
+                from . import wartewache
+                self._wache = wartewache.Wache(int(self.frame(), 16), self.canvas.winfo_id(), ecke)
+                self._wache.start()
+            else:
+                w.ecke = ecke
+        except Exception as ex:   # noqa - nur eine Zugabe
+            print('Wartewache:', ex, file=sys.stderr)
+            return
+        self.after(1000, self._wache_takt)
+
+    WARTE_AB = 5.0                                          # so viele Sekunden, dann sagt die Biene, dass noch gerechnet wird
+
+    def _warte_biene(self, sek):
+        """Eine Rechnung dauert laenger: die Biene sagt, dass es weitergeht (Nutzer, 0.185.2: „So denkt der nicht das programm sei
+        abgestürzt“). Aus progress(), also ueberall, wo unten links der Balken laeuft. Die Sekunden zaehlen mit; die Karte bleibt bis zum Ende"""
+        from . import blase, busy
+        w = blase.offen(self)
+        if sek < self.WARTE_AB or not self.winfo_viewable():
+            return
+        zeile = T('Läuft seit %d s') % int(sek)
+        if w is not None and w is self.__dict__.get('_warte_w'):
+            if w.zeile.cget('text') != zeile:
+                w.zeile.configure(text=zeile)
+            return
+        self._warte_w = self._bee_karte(
+            'Einen Moment bitte, ich rechne noch', 'Das hier dauert etwas länger. Es ist alles in Ordnung, HoneyCAD ist nicht abgestürzt.',
+            ('Zu lange? Unten links auf „Abbrechen“ klicken oder Esc drücken: Dann bleibt alles, wie es war',) if busy.cancellable() else (), zeile)
+
+    def _warte_zu(self):
+        from . import blase
+        w = self.__dict__.pop('_warte_w', None)
+        if w is not None and blase.offen(self) is w:
+            blase.zu(self)
+
     def _fil_biene(self, r, fase, unveraendert):
         """Kantenabrundung ging nicht so wie gewuenscht: die Biene sagt es freundlich (Nutzer, 0.185.1: „dass "Mittlere Rundung"
         zum beispiel nicht möglich ist bei dem objekt und stattdessen eine geringere rundung gewählt wurde. Es gäbe ja noch selektives
@@ -11192,22 +11300,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         from . import blase
         k = self._fil_merk
 
-        def zeige(titel, text, tipps=()):
-            # neben dem Maskottchen, als spraeche es selbst - unten oder oben, je nachdem, wo es steht. Ist es aus, erscheint die Karte
-            # trotzdem: in der linken Ecke, in der der Ansichtswuerfel nicht steht. (Am Mauszeiger waere sie nach einer laengeren
-            # Rechnung irgendwo, neben dem Knopf verdeckte sie das Objekt.)
-            c = self.canvas
-            x0, y0 = c.winfo_rootx(), c.winfo_rooty()
-            w = blase.zeige(self, titel, text, tipps, x0, y0, 16000)
-            if w is not None:
-                b, h, x, y = w.winfo_reqwidth(), w.winfo_reqheight(), px(self, 20), px(self, 8)
-                if self._bee_visible():
-                    neben = int(self._bee_origin()[0]) + self._bee_px() + px(self, 4)
-                    x = neben if neben + b <= c.winfo_width() - px(self, 80) else x                  # (rechts stehen die Icons)
-                if self.cam.vc_top:                         # Wuerfel oben links: unten ist Platz
-                    y = max(y, c.winfo_height() - h - y)
-                w.geometry('+%d+%d' % (x0 + x, y0 + y))
-            return w
+        zeige = self._bee_karte
         soll, ist = self._fil_name(r, fase), self._fil_name(r * k['kleiner'], fase)
         kl = k['kleiner'] < 0.995
         einzeln = 'Für einzelne Kanten gibt es „Selektives Glätten“ (Taste R): einschalten und die Kante anklicken'
@@ -11286,7 +11379,12 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
 
     def _fil_progress(self, i, n):
         if i % 8 == 0 or i == n:
-            self.progress(i / max(1, n), 'Kanten werden berechnet ... %d / %d' % (i, n))
+            from . import busy
+            if busy.active():                               # (Anzeige und „Abbrechen“ der laufenden Rechnung)
+                if busy.tick(0.05 + 0.85 * i / max(1, n), T('Kanten werden berechnet ... %d / %d') % (i, n)):
+                    raise busy.Cancelled()
+            else:
+                self.progress(i / max(1, n), 'Kanten werden berechnet ... %d / %d' % (i, n))
 
     def _fillet_one(self, o, r, msgs, fillet, steps=8):
         src = None

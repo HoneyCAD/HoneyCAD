@@ -1,9 +1,9 @@
 {
-  "app": "0.185.1",
+  "app": "0.185.2",
   "format": "HoneyCAD-Profil",
   "generator": "Vase",
   "name": "Standard",
-  "saved": "2026-12-26 16:33:39",
+  "saved": "2026-12-26 17:24:28",
   "settings": {
     "belly_h": 38.0,
     "bottom": 2.0,

@@ -9,8 +9,10 @@ eigener Fokus, nichts zu bestätigen. Sie geht von selbst zu (je länger der Tex
 außerdem bei jedem Klick, mit Esc und beim Verschieben oder Verkleinern des Hauptfensters.
 
     zeige(app, titel, text, tipps=(), x=None, y=None, ms=None)     x, y: Stelle auf dem Bildschirm (ohne: Mauszeiger)
+        zeile='...': Karte einer laufenden Rechnung (0.185.2) - bleibt stehen, bis zu() kommt, wandert mit dem Fenster; w.zeile = Text darunter
     zu(app)                                                       schließen (auch, wenn keine offen ist)
 """
+import sys
 import time
 import tkinter as tk
 
@@ -51,21 +53,41 @@ def _wache(app):
 
     def klick(_e):
         w = offen(app)
-        if w is not None and time.perf_counter() - w.seit > SCHUTZ:
+        if w is not None and w.zeile is None and time.perf_counter() - w.seit > SCHUTZ:
             zu(app)
 
     def lage(e):
         w = offen(app)
         if w is not None and e.widget is app and (app.winfo_rootx(), app.winfo_rooty()) != w.ort:
-            zu(app)
+            if w.zeile is None:
+                zu(app)
+                return
+            ort = app.winfo_rootx(), app.winfo_rooty()                             # laufende Rechnung: die Karte wandert mit
+            w.geometry('+%d+%d' % (w.winfo_x() + ort[0] - w.ort[0], w.winfo_y() + ort[1] - w.ort[1]))
+            w.ort = ort
     app.bind('<ButtonPress>', klick, add='+')
     app.bind('<MouseWheel>', klick, add='+')
-    app.bind('<Escape>', lambda _e: zu(app), add='+')
+    app.bind('<Escape>', lambda _e: zu(app) if getattr(offen(app), 'zeile', None) is None else None, add='+')
     app.bind('<Configure>', lage, add='+')
     app.bind('<Unmap>', lambda e: zu(app) if e.widget is app else None, add='+')
 
 
-def zeige(app, titel, text, tipps=(), x=None, y=None, ms=None):
+def _anbinden(app, w):
+    """Die Karte dem Hauptfenster zuordnen: Sie liegt dann immer davor, auch wenn es nach vorn geholt wird. (Tk tut das bei Fenstern ohne
+    Rahmen trotz transient() nicht: Ein Klick ins Hauptfenster legte die Karte dahinter, gemessen 0.185.2.)"""
+    if sys.platform != 'win32':
+        return
+    try:
+        import ctypes
+        u = ctypes.WinDLL('user32')
+        fn = getattr(u, 'SetWindowLongPtrW', u.SetWindowLongW)
+        fn.restype, fn.argtypes = ctypes.c_void_p, [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
+        fn(int(w.frame(), 16), -8, int(app.frame(), 16))                          # GWLP_HWNDPARENT
+    except Exception:  # noqa
+        pass
+
+
+def zeige(app, titel, text, tipps=(), x=None, y=None, ms=None, zeile=None):
     """-> die Karte (Toplevel) oder None. titel, text, tipps: deutsch, werden übersetzt."""
     from . import ui
     zu(app)
@@ -80,7 +102,7 @@ def zeige(app, titel, text, tipps=(), x=None, y=None, ms=None):
         w.overrideredirect(True)
         w.transient(app)
         w.configure(bg=ui.HONEY)
-        w.job, w.seit, w.ort = None, time.perf_counter(), (app.winfo_rootx(), app.winfo_rooty())
+        w.job, w.seit, w.ort, w.zeile = None, time.perf_counter(), (app.winfo_rootx(), app.winfo_rooty()), None
         w.titel, w.text, w.tipps = titel, text, tipps                              # (für Tests)
         r = px(2)
         box = tk.Frame(w, bg=G, padx=px(12), pady=px(10))
@@ -104,6 +126,9 @@ def zeige(app, titel, text, tipps=(), x=None, y=None, ms=None):
             tk.Label(z, text='➜', bg=G, fg=MU, font=ui.FONT).pack(side='left', anchor='n')
             tk.Label(z, text=t, bg=G, fg=F, font=ui.FONT, anchor='w', justify='left', wraplength=px(BREITE - 24)).pack(
                 side='left', fill='x', padx=(px(5), 0))
+        if zeile is not None:
+            w.zeile = tk.Label(rechts, text=zeile, bg=G, fg=MU, font=ui.FONT, anchor='w', justify='left')
+            w.zeile.pack(fill='x', pady=(px(5), 0))
         w.update_idletasks()
         b, h = w.winfo_reqwidth(), w.winfo_reqheight()
         ax, ay, ab, ah = ui.work_area(app)
@@ -117,11 +142,13 @@ def zeige(app, titel, text, tipps=(), x=None, y=None, ms=None):
             if w.job is not None:
                 w.after_cancel(w.job)
             w.job = w.after(n, lambda: zu(app) if offen(app) is w else None) if n else None
-        w.bind('<Enter>', lambda _e: warte(0))
-        w.bind('<Leave>', lambda _e: warte(2500))
-        w.bind('<ButtonPress>', lambda _e: zu(app))
-        warte(ms)
+        if w.zeile is None:
+            w.bind('<Enter>', lambda _e: warte(0))
+            w.bind('<Leave>', lambda _e: warte(2500))
+            w.bind('<ButtonPress>', lambda _e: zu(app))
+            warte(ms)
         w.deiconify()
+        _anbinden(app, w)
         w.lift()
         app._blase = w
         _wache(app)

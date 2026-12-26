@@ -2,6 +2,13 @@ HoneyCAD - Changes
 ==================
 (Latest version first. Only new features and important changes, each described briefly. German version: ChangeLog_DE.txt)
 
+0.185.2 - 2026-12-26
+- When a calculation takes longer than about 5 seconds, the bee speaks up: it says that work is still going on and shows how long it has
+  been running. This also works while the window stands still, for example when importing large files.
+- “Selective rounding”: if a click takes longer, a progress bar and the seconds now run at the bottom left, and you can cancel (button or
+  Esc).
+- The bee’s message cards no longer slip behind the window.
+
 0.185.1 - 2026-12-26
 - “Edge rounding” now gets many more extended, merged and imported parts clean. Before, it could hang for a long time and then leave many
   edges sharp. Simple parts are done within a few seconds, difficult ones after about half a minute at most. The window stays usable while

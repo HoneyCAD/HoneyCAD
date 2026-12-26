@@ -34,6 +34,11 @@ def active():
     return bool(_S['active'])
 
 
+def seit():
+    """Sekunden seit Beginn der laufenden Rechnung (0, wenn keine laeuft)"""
+    return time.perf_counter() - _S['t0'] if _S['active'] else 0.0
+
+
 def cancellable():
     return bool(_S['active'] and _S['can'])
 

@@ -2,6 +2,13 @@ HoneyCAD - Änderungen
 =====================
 (Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben. Englische Fassung: ChangeLog_EN.txt)
 
+0.185.2 - 2026-12-26
+- Dauert eine Rechnung länger als etwa 5 Sekunden, meldet sich die Biene: Sie sagt, dass noch gerechnet wird, und zeigt, wie lange es
+  schon läuft. Das klappt auch, wenn das Fenster solange stillsteht, zum Beispiel beim Import großer Dateien.
+- „Selektives Glätten“: Dauert ein Klick länger, laufen unten links jetzt Balken und Sekunden mit, und du kannst abbrechen (Knopf oder
+  Esc).
+- Die Hinweis-Karten der Biene rutschen nicht mehr hinter das Fenster.
+
 0.185.1 - 2026-12-26
 - „Kantenabrundung“ schafft jetzt viel mehr erweiterte, zusammengefügte und importierte Teile sauber. Vorher konnte sie lange hängen und
   dann viele Kanten scharf lassen. Einfache Teile sind in wenigen Sekunden fertig, schwierige nach höchstens etwa einer halben Minute.

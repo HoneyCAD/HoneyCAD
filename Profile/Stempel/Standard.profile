@@ -1,9 +1,9 @@
 {
-  "app": "0.185.1",
+  "app": "0.185.2",
   "format": "HoneyCAD-Profil",
   "generator": "Stempel",
   "name": "Standard",
-  "saved": "2026-12-26 16:33:40",
+  "saved": "2026-12-26 17:24:28",
   "settings": {
     "ball_d": 2.0,
     "ball_out": 0.3,

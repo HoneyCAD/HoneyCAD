@@ -100,6 +100,7 @@ LIBRARY_SPECIAL = [
     ('Rundes Dach', 'roundroof', {}, (20, 20, 20), '#f08c2a'),
     ('Ikosaeder', 'icosa', {}, (20, 20, 20), '#3b8ee0'),
     ('Rohradapter', 'mech', {'style': 'pipe'}, (45.1, 45.1, 80.0), '#2fb36b'),            # hc.pipecalc (seit 0.182.0)
+    ('Würfel', 'mech', {'style': 'dice'}, (20.0, 20.0, 20.0), '#27b5b0'),                 # hc.dicecalc (seit 0.183.0)
     ('Blindenschrift', 'mech', {'style': 'braille'}, (49.2, 14.5, 2.7), '#2b2b2b'),      # hc.braille (seit 0.117.0)
 ]
 
@@ -1638,6 +1639,34 @@ def import_mesh(path, texture=False, scale=1.0):
     return o
 
 
+def _cavities_to_hosts(W, lab, n):
+    """Geschlossene Hohlraeume (Flaechen zeigen nach innen, Rauminhalt negativ) dem Teil zuschlagen, in dem sie liegen - sonst wuerde
+    aus dem Hohlraum ein eigenes, volles Teil (seit 0.183.0, gezinkter Wuerfel). W (N,3,3), lab je Dreieck -> neue lab, Anzahl"""
+    import numpy as np
+    det = np.einsum('ij,ij->i', W[:, 0], np.cross(W[:, 1], W[:, 2])) / 6.0
+    vol = np.bincount(lab, weights=det, minlength=n)
+    if not (vol < 0).any() or not (vol > 0).any():
+        return lab, n
+    lo = np.full((n, 3), np.inf)
+    hi = np.full((n, 3), -np.inf)
+    np.minimum.at(lo, lab, W.min(1))
+    np.maximum.at(hi, lab, W.max(1))
+    to = np.arange(n)
+    for c in np.nonzero(vol < 0)[0]:
+        host = [h for h in np.nonzero(vol > -vol[c])[0] if (lo[h] < lo[c]).all() and (hi[h] > hi[c]).all()]
+        for h in sorted(host, key=lambda q: vol[q]):             # das kleinste Teil, das den Hohlraum wirklich umschliesst
+            Q = W[lab == h] - W[lab == c][0, 0]
+            a, b, d = Q[:, 0], Q[:, 1], Q[:, 2]
+            la, lb, ld = (np.linalg.norm(v, axis=1) for v in (a, b, d))
+            w = np.arctan2(np.einsum('ij,ij->i', a, np.cross(b, d)), la * lb * ld + np.einsum('ij,ij->i', a, b) * ld
+                           + np.einsum('ij,ij->i', b, d) * la + np.einsum('ij,ij->i', d, a) * lb).sum() / (2.0 * np.pi)
+            if w > 0.5:
+                to[c] = h
+                break
+    _u, new = np.unique(to[lab], return_inverse=True)
+    return new.reshape(-1), len(_u)
+
+
 def split_mesh_components(o):
     """Teilt ein Netz-Objekt in seine zusammenhaengenden Teile (z.B. zwei getrennte Figuren in einer STL-Datei).
     -> Liste neuer Objekte (Weltkoordinaten, groesstes Teil zuerst); leer/1 Teil = nichts zu trennen."""
@@ -1656,6 +1685,9 @@ def split_mesh_components(o):
     W = W.reshape(-1, 3, 3)
     if (o.flip[0] * o.flip[1] * o.flip[2]) < 0:
         W = W[:, [0, 2, 1], :]
+    lab, n = _cavities_to_hosts(W, np.asarray(lab), n)
+    if n < 2:
+        return []
     counts = np.bincount(lab, minlength=n)
     order = np.argsort(-counts, kind='stable')
     out = []

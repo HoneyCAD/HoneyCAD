@@ -2,6 +2,13 @@ HoneyCAD - Changes
 ==================
 (Latest version first. Only new features and important changes, each described briefly. German version: ChangeLog_DE.txt)
 
+0.183.0 - 2026-12-26
+- New generator “Dice” (tab “Special”): dice with pips or numbers and role-playing dice D4, D6, D8, D10, D12, D14, D16, D20, D24 and D30,
+  single or as a set of seven. Size, rounding, pips, numbers and depth are adjustable, also in a second colour. All dice are designed to
+  print without supports.
+- Dice: loaded for magic tricks if you like. You choose the number that should come up more often; the window shows the estimated chance.
+- “Separate objects”: closed cavities stay with their part and no longer become an object of their own.
+
 0.182.0 - 2026-12-25
 - New generator “Pipe adapter” (tab “Special”): connects pipes and hoses of different sizes. Outer or inner size and wall thickness for each end,
   plus length, position of the taper, stop, tolerance and an optional bend with any angle.

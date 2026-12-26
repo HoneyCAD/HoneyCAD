@@ -24,6 +24,7 @@ from . import gearcalc as gc
 from . import hingecalc as hgc
 from . import hirthcalc as hz
 from . import hookcalc as hk
+from . import dicecalc as dic
 from . import pipecalc as ppc
 from . import bosscalc as bsc
 from . import qrgen as qg
@@ -39,16 +40,16 @@ from .i18n import T
 
 STYLES = [('planet', 'Planetengetriebe'), ('worm', 'Schnecke mit Schneckenrad'), ('hypoid', 'Kegelräder (Hypoid)'),
           ('screwgear', 'Schraubenräder'), ('rack', 'Zahnstange'), ('hirth', 'Hirth-Verzahnung'), ('belt', 'Zahnriemen'), ('pulley', 'Zahnriemenscheibe'),
-          ('screw', 'Schraube mit Gewinde'), ('holescrew', 'Loch-Schraube'), ('nut', 'Mutter'), ('boss', 'Schraubdom')] + [(k, sp.LABEL[k]) for k in sp.STYLES] + [('bigletter', 'Text-Großbuchstabe'), ('vase', 'Vase')] + [(k, hk.LABEL[k]) for k in hk.STYLES] + [(k, hgc.LABEL[k]) for k in hgc.STYLES] + [('stir', 'Rührbesen'), ('qr', 'QR-Code'), ('valve', 'Ventilkappe'), ('braille', 'Blindenschrift'), ('pipe', 'Rohradapter')]
+          ('screw', 'Schraube mit Gewinde'), ('holescrew', 'Loch-Schraube'), ('nut', 'Mutter'), ('boss', 'Schraubdom')] + [(k, sp.LABEL[k]) for k in sp.STYLES] + [('bigletter', 'Text-Großbuchstabe'), ('vase', 'Vase')] + [(k, hk.LABEL[k]) for k in hk.STYLES] + [(k, hgc.LABEL[k]) for k in hgc.STYLES] + [('stir', 'Rührbesen'), ('qr', 'QR-Code'), ('valve', 'Ventilkappe'), ('braille', 'Blindenschrift'), ('pipe', 'Rohradapter'), ('dice', 'Würfel')]
 SPRINGS = set(sp.STYLES)                         # Federn: ein Teil, kein Gegenstueck
 HOOKS = set(hk.STYLES)                           # Haken: ein Teil, Tragkraft als Richtwert unter der Vorschau
 HINGES = set(hgc.STYLES)                         # Scharniere (seit 0.114.0)
 GROUPED = {'bigletter'}                          # Ablage als Gruppe benannter Teile (3MF-Export: je Teil ein Filament)
-MULTICOLOR = {'qr', 'braille'} | GROUPED         # Teile behalten ihre Farben im Entwurf (QR/Braille: Platte hell, Code dunkel)
+MULTICOLOR = {'qr', 'braille', 'dice'} | GROUPED         # Teile behalten ihre Farben im Entwurf (QR/Braille: Platte hell, Code dunkel)
 SINGLE = {'pipe'}                                # immer genau ein Teil, trotzdem mit Toleranz (das Gegenstueck ist das Rohr)
-SELF_LAYOUT = {'stir'} | GROUPED                 # legt seine Teile selbst aus (zusammengesteckt oder zum Drucken)
+SELF_LAYOUT = {'stir', 'dice'} | GROUPED                 # legt seine Teile selbst aus (zusammengesteckt oder zum Drucken)
 HOLE_STYLES = {'holescrew'}                      # das Ergebnis ist ein Loch (Ausschnitt-Werkzeug), siehe make_obj
-NO_TOL = SPRINGS | {'vase'} | HOOKS | {'hg_living', 'qr', 'braille'}   # Generatoren ohne Toleranz-Regler (nichts muss zusammenpassen)
+NO_TOL = SPRINGS | {'vase'} | HOOKS | {'hg_living', 'qr', 'braille', 'dice'}   # Generatoren ohne Toleranz-Regler (nichts muss zusammenpassen)
 FINES = [(0, 'Grob'), (1, 'Entwurf'), (2, 'Fein'), (3, 'Sehr fein')]
 TOL_MIN, TOL_MAX = 0.0, 1.5
 MAX_TRIS = 1500000
@@ -1096,6 +1097,48 @@ TOL_HINT['pin'] = ('Um so viel ist das Loch weiter als der Stift (Schlüsselweit
                    'einen gut eingestellten Drucker; mehr, wenn sich die Stifte nicht eindrücken lassen.')
 
 
+# ------------------------------------------------------------------ Wuerfel (seit 0.183.0, Rechnung hc.dicecalc)
+DEF['dice'] = dict(kind='d6', size=20.0, round=1.5, form='edge', face6='pips', ten='0', hand='west', pip_d=0.0, pip_a=0.0, num_s=85.0, depth=0.0, ink='deep',
+                   load=False, fav=6, power=100.0, color='#27b5b0', color2='#f0f0f0')
+HELP['dice'] = ('Spielwürfel mit Augen oder Zahlen und die Würfel für Rollenspiele: W4 bis W30 oder gleich der ganze Satz. Auf Wunsch gezinkt für '
+                'Zaubertricks: dann fällt eine Zahl deiner Wahl häufiger.')
+PRINT['dice'] = ('Ohne Stützen drucken, so wie er auf der Platte liegt. Gezinkte Würfel immer mit 100 % Füllung, sonst wirkt der Hohlraum nicht; dunkles '
+                 'Material verrät ihn weniger. Mehrere Würfel in einem Teil trennt „Objekte separieren“.')
+_DI = lambda *k: (lambda d: d.get('kind') in k)     # noqa: E731
+_DI_PIPS = lambda d: d.get('kind') in ('d6', 'set') and d.get('face6') == 'pips'     # noqa: E731
+_DI_NUM = lambda d: d.get('kind') != 'd6' or d.get('face6') not in ('pips', 'blank')     # noqa: E731
+_DI_MARK = lambda d: d.get('kind') != 'd6' or d.get('face6') != 'blank'     # noqa: E731
+_DI_LOAD = lambda d: dic.can_load(d) and bool(d.get('load'))     # noqa: E731
+FIELDS['dice'] = [
+    _hd('Würfel'), _ch('kind', dic.KINDS, 4, rebuild=True, first=True), _nt(lambda d: T(dic.ABOUT[d['kind']])),
+    _sl('size', 'Größe (von Fläche zu Fläche)', 8.0, 120.0, 0.5, nd=2, when=lambda d: d.get('kind') not in ('d4', 'set')),
+    _sl('size', 'Höhe', 8.0, 120.0, 0.5, nd=2, when=_DI('d4')),
+    _sl('size', 'Größe des W6 (die anderen passend dazu)', 8.0, 120.0, 0.5, nd=2, when=_DI('set')),
+    _ch('form', dic.FORMS, 2, rebuild=True, when=_DI('d6')),
+    _sl('round', 'Rundung der Kanten', 0.0, 12.0, 0.1, nd=2),
+    _hd('Beschriftung'),
+    _ch('face6', dic.FACE6, 3, rebuild=True, when=_DI('d6')),
+    _ch('ten', dic.TENS, 2, rebuild=True, when=_DI('d10', 'set')),
+    _ch('hand', dic.HANDS, 2, rebuild=True, when=lambda d: d.get('kind') == 'd6' and d.get('face6') in ('pips', 'num')),
+    _nt('Westlich: 1, 2 und 3 laufen gegen den Uhrzeigersinn um ihre gemeinsame Ecke. Asiatisch: im Uhrzeigersinn.',
+        when=lambda d: d.get('kind') == 'd6' and d.get('face6') in ('pips', 'num')),
+    _sl('pip_d', 'Durchmesser der Augen (0 = von selbst)', 0.0, 40.0, 0.1, nd=2, when=_DI_PIPS),
+    _sl('pip_a', 'Abstand der äußeren Augen, Mitte zu Mitte (0 = von selbst)', 0.0, 100.0, 0.1, nd=2, when=_DI_PIPS),
+    _sl('num_s', 'Größe der Zahlen', 40.0, 100.0, 1.0, nd=0, unit='%', when=_DI_NUM),
+    _sl('depth', 'Tiefe (0 = von selbst)', 0.0, 5.0, 0.05, nd=2, when=_DI_MARK),
+    _ch('ink', dic.INKS, 2, rebuild=True, when=_DI_MARK),
+    _hd('Gezinkt (für Zaubertricks)', when=dic.can_load),
+    _ck('load', 'Eine Zahl fällt häufiger', rebuild=True, when=dic.can_load),
+    _sl('fav', 'Diese Zahl bevorzugen', 0, 90, 1, nd=0, unit='', when=_DI_LOAD, range=dic.fav_range,
+        note='Muss auf dem Würfel stehen (W10 (00-90): Zehnerschritte)'),
+    _sl('power', 'Stärke', 10.0, 100.0, 5.0, nd=0, unit='%', when=_DI_LOAD),
+    _nt('Unter dieser Zahl entsteht ein Hohlraum, also ist die Seite leichter und liegt öfter oben. Er wird auf dieser Zahl gedruckt; mit „X-Ray“ siehst du '
+        'hinein. Ein Trick für Freunde, nicht zum Betrügen.', when=_DI_LOAD),
+    _hd('Farben'), dict(t='color', k='color', label='Farbe des Würfels'),
+    dict(t='color', k='color2', label='Farbe der Augen und Zahlen', when=lambda d: _DI_MARK(d) and d.get('ink') == 'fill'),
+]
+
+
 class _TooBig(Exception):
     pass
 
@@ -1107,6 +1150,11 @@ def default(style):
 def all_fields(st):
     """Alle Einstellungen eines Generators: die des Hauptfensters und die weiterer Fenster (EXTRA, z. B. das Bild der Vase)"""
     return FIELDS[st] + EXTRA.get(st, [])
+
+
+def limits(f, d):
+    """Grenzen und Schritt eines Reglers; f['range'] = sie haengen von anderen Einstellungen ab (Wuerfel: die Zahlen, die darauf stehen)"""
+    return f['range'](d) if f.get('range') else (f['lo'], f['hi'], f['step'])
 
 
 def norm(defn):
@@ -1125,7 +1173,10 @@ def norm(defn):
                 v = float(o[f['k']])
             except Exception:   # noqa
                 v = float(default(st)[f['k']])
-            v = max(f['lo'], min(f['hi'], v))
+            lo, hi, step = limits(f, o)
+            v = max(lo, min(hi, v))
+            if f.get('range'):                                   # nur Werte, die es wirklich gibt
+                v = lo + round((v - lo) / step) * step
             o[f['k']] = int(round(v)) if f['nd'] == 0 and f['unit'] == '' else float(v)
         elif f['t'] == 'chips':
             if o[f['k']] not in [i[0] for i in f['items']]:
@@ -1218,6 +1269,14 @@ def on_change(d, key, value):
         if key == 'bend' and value == 'own' and old.get('bend') not in ('none', 'own'):      # weiter vom bisherigen Winkel aus
             d['angle'] = ppc.angle_of(old)
         return norm(d), again
+    if st == 'dice':
+        if key == 'kind' and value != old['kind']:               # Groesse wie im Satz mitnehmen (W6 20 mm -> W20 25 mm), hoechste Zahl bleibt hoechste
+            d['size'] = round(float(old['size']) * dic.REC[value] / dic.REC[old['kind']], 4)
+            if float(old['fav']) >= dic.fav_range(old)[1]:
+                d['fav'] = dic.fav_range(d)[1]
+        if key == 'ten' and value != old['ten'] and int(old['fav']) in (0, 10):
+            d['fav'] = 10 if value == '1' else 0
+        return norm(d), again
     if st in HOOKS:
         if key == 'screw_d':                                     # Schraube gewaehlt: ueblicher Kopf (doppelter Durchmesser)
             d['head_d'] = round(2.0 * float(value) * 2.0) / 2.0
@@ -1268,6 +1327,8 @@ def _calc(d):
         return stc.stir(d)
     if st == 'pipe':
         return ppc.pipe(d)
+    if st == 'dice':
+        return dic.dice(d)
     if st == 'bigletter':
         return bgl.build(d)
     if st == 'qr':
@@ -1457,6 +1518,11 @@ def tol_used(d):
     return d['style'] not in NO_TOL and (d['style'] != 'bigletter' or d['join'] == 'pins') and (d['style'] != 'stir' or d['build'] == 'split')
 
 
+def grouped(d):
+    """Ablage als Gruppe benannter Teile? (3MF-Export: je Teil ein Filament)"""
+    return d['style'] in GROUPED or (d['style'] == 'dice' and d['ink'] == 'fill')
+
+
 def _make_group(res, name):
     """Jedes Teil als eigenes, benanntes Netz in seiner Farbe, zusammen eine Gruppe (params['mech'] wie bei den anderen Generatoren).
     params['mech_c'] = Mitte des ersten Teils von der Gruppenmitte aus: es bleibt beim Bearbeiten an seiner Stelle."""
@@ -1467,6 +1533,11 @@ def _make_group(res, name):
         raise MechError(T('Das Teil ließ sich nicht aufbauen.'))
     b = res['parts'][0][0].bounding_box()
     g.name = name or label(res['defn']['style'])
+    if res['defn']['style'] == 'dice':                           # bleibt mit seiner Mitte stehen, wie als einzelnes Netz
+        g.params = dict(g.params or {}, mech=json.dumps(res['defn']))
+        g.pos = [0.0, 0.0, float(g.pos[2])]
+        g.touch()
+        return g
     g.params = dict(g.params or {}, mech=json.dumps(res['defn']),
                     mech_c='%.5f,%.5f' % ((b[0] + b[3]) / 2.0 - float(g.pos[0]), (b[1] + b[4]) / 2.0 - float(g.pos[1])))
     g.pos = [0.0, 0.0, float(g.pos[2])]
@@ -1497,7 +1568,7 @@ def make_obj(defn=None, name=None):
     from . import scene as sc
     res = build(defn)
     d = res['defn']
-    if d['style'] in GROUPED:
+    if grouped(d) and len(res['parts']) > 1:
         return _make_group(res, name), res
     raw = res['raw']['parts']
     if len(raw) == 1 and raw[0].get('tris') is not None:         # Netz direkt aus einem Raster (Vase): ohne Umweg ueber das Verschweissen

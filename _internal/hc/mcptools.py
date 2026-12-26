@@ -908,6 +908,8 @@ class McpTools:
                 whole = f['nd'] == 0 and f['unit'] == ''
                 out.append({'key': f['k'], 'label': f['label'], 'group': group, 'type': 'integer' if whole else 'number', 'min': f['lo'],
                             'max': f['hi'], 'unit': f['unit'], 'default': dflt[f['k']]})
+                if f.get('note'):
+                    out[-1]['note'] = f['note']
             elif f['t'] == 'chips':
                 out.append({'key': f['k'], 'label': group, 'group': group, 'type': 'choice', 'default': dflt[f['k']],
                             'choices': [{'value': v, 'label': lab} for v, lab in f['items']]})
@@ -950,7 +952,9 @@ class McpTools:
         if not isinstance(params, dict):
             raise ToolError('params muss ein Objekt sein, z. B. {"turns": 6}')
         fields = {f['key']: f for f in self._gen_fields(d['style'])}
-        for k, v in params.items():
+        first = {f['k'] for f in mg.all_fields(d['style']) if f.get('first')}        # bestimmt andere Werte mit (Art des Wuerfels): zuerst setzen
+        ranged = {f['k']: f for f in mg.all_fields(d['style']) if f.get('range')}    # Grenzen haengen von anderen ab: zuletzt
+        for k, v in sorted(params.items(), key=lambda p: (p[0] not in first, p[0] in ranged)):
             f = fields.get(k)
             if f is None:
                 raise ToolError('Einstellung "%s" gibt es bei %s nicht. Erlaubt: %s (siehe list_generators)' % (k, d['style'], ', '.join(fields)))
@@ -972,6 +976,10 @@ class McpTools:
                 if not (f['min'] <= v <= f['max']):
                     raise ToolError('%s muss zwischen %g und %g liegen' % (k, f['min'], f['max']))
                 v = int(round(v)) if f['type'] == 'integer' else float(v)
+                if k in ranged:
+                    lo, hi, step = mg.limits(ranged[k], d)
+                    if not lo <= v <= hi or abs((v - lo) / step - round((v - lo) / step)) > 1e-9:
+                        raise ToolError('%s muss hier zwischen %g und %g liegen (Schritt %g)' % (k, lo, hi, step))
             elif f['type'] == 'choice':
                 if v not in [c['value'] for c in f['choices']]:
                     raise ToolError('%s: erlaubt sind %s' % (k, ', '.join(repr(c['value']) for c in f['choices'])))
@@ -994,7 +1002,7 @@ class McpTools:
 
     @tool('list_generators', 'Parametrische Generatoren: Zahnräder (Planetengetriebe, Schnecke, Kegelräder, Schraubenräder, Zahnstange), '
           'Zahnriemen und Scheiben, Schraube/Mutter mit Gewinde, Loch-Schraube (Schraube als Loch zum Ausschneiden), Federn (Druck-, Kegel-, Zug-, Schenkel-, Spiral-, Blatt-, Wellen-, '
-          'Mäander-, Planarfeder), Vase (Grundformen, Muster, Bild als Relief, Ornamente), Haken, Rührbesen für Bohrmaschinen (stir: Bügel oder Blätter, gerade/verdreht, Bogen oder flacher Boden, auf Wunsch geteilt mit Steckern und Ring), Rohradapter (pipe: je Ende Außen- oder Innenmaß des Rohrs, Verjüngung, Anschlag, Biegung), Scharniere (Kegel, Stift/Schraube, Aushebe-, Clip-, Rast-, Filmscharnier), Hirth-Verzahnung, QR-Code (text = Inhalt), Text-Großbuchstabe (bigletter: großer Anfangsbuchstabe + Name; auf, bündig oder getrennt mit Stiften), Blindenschrift (text = Inhalt, lang = de/en/fr/es/it/nl/pt; Punkte nach Norm auf einer Platte), Schraubdom (M1-M12: Gewinde, Einsatz, Kernloch, Mutter, Durchgang), Ventilkappe (Auto-, Dunlop-, Presta-Ventil). Ohne style: Übersicht aller Generatoren. Mit style: alle Einstellungen dieses Generators mit '
+          'Mäander-, Planarfeder), Vase (Grundformen, Muster, Bild als Relief, Ornamente), Haken, Rührbesen für Bohrmaschinen (stir: Bügel oder Blätter, gerade/verdreht, Bogen oder flacher Boden, auf Wunsch geteilt mit Steckern und Ring), Rohradapter (pipe: je Ende Außen- oder Innenmaß des Rohrs, Verjüngung, Anschlag, Biegung), Würfel (dice: W4 bis W30 oder ganzer Satz, Augen oder Zahlen, auf Wunsch gezinkt), Scharniere (Kegel, Stift/Schraube, Aushebe-, Clip-, Rast-, Filmscharnier), Hirth-Verzahnung, QR-Code (text = Inhalt), Text-Großbuchstabe (bigletter: großer Anfangsbuchstabe + Name; auf, bündig oder getrennt mit Stiften), Blindenschrift (text = Inhalt, lang = de/en/fr/es/it/nl/pt; Punkte nach Norm auf einer Platte), Schraubdom (M1-M12: Gewinde, Einsatz, Kernloch, Mutter, Durchgang), Ventilkappe (Auto-, Dunlop-, Presta-Ventil). Ohne style: Übersicht aller Generatoren. Mit style: alle Einstellungen dieses Generators mit '
           'Grenzen, Auswahlwerten und Vorgaben, dazu Beschreibung und Druck-Hinweis - zum Bauen mit add_generator.',
           S({'style': {'type': 'string'}}), write=False, title='Generatoren auflisten')
     def t_list_generators(self, style=None):

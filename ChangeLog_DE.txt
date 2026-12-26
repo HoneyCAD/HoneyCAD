@@ -2,6 +2,13 @@ HoneyCAD - Änderungen
 =====================
 (Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben. Englische Fassung: ChangeLog_EN.txt)
 
+0.183.0 - 2026-12-26
+- Neuer Generator „Würfel“ (Reiter „Spezial“): Spielwürfel mit Augen oder Zahlen und Rollenspiel-Würfel W4, W6, W8, W10, W12, W14, W16, W20,
+  W24 und W30, einzeln oder als Satz mit sieben Stück. Größe, Rundung, Augen, Zahlen und Tiefe sind einstellbar, auch in zweiter Farbe. Alle
+  Würfel sind für den Druck ohne Stützen ausgelegt.
+- Würfel: Auf Wunsch gezinkt für Zaubertricks. Du wählst die Zahl, die häufiger fallen soll; das Fenster nennt die geschätzte Chance.
+- „Objekte separieren“: Geschlossene Hohlräume bleiben bei ihrem Teil und werden nicht mehr zu einem eigenen Objekt.
+
 0.182.0 - 2026-12-25
 - Neuer Generator „Rohradapter“ (Reiter „Spezial“): verbindet Rohre und Schläuche mit verschiedenen Maßen. Je Ende Außen- oder Innenmaß und
   Wanddicke, dazu Länge, Stelle der Verjüngung, Anschlag, Toleranz und auf Wunsch eine Biegung mit frei wählbarem Winkel.

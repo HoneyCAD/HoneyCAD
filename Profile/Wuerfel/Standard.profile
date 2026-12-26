@@ -1,0 +1,31 @@
+{
+  "app": "0.183.0",
+  "format": "HoneyCAD-Profil",
+  "generator": "Wuerfel",
+  "name": "Standard",
+  "saved": "2026-12-26 01:51:23",
+  "settings": {
+    "color": "#27b5b0",
+    "color2": "#f0f0f0",
+    "depth": 0.0,
+    "face6": "pips",
+    "fav": 6,
+    "fine": 1,
+    "form": "edge",
+    "hand": "west",
+    "ink": "deep",
+    "kind": "d6",
+    "load": false,
+    "num_s": 85.0,
+    "pip_a": 0.0,
+    "pip_d": 0.0,
+    "power": 100.0,
+    "round": 1.5,
+    "size": 20.0,
+    "style": "dice",
+    "ten": "0",
+    "tol": 0.15
+  },
+  "title": "Würfel",
+  "version": 1
+}

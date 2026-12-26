@@ -374,9 +374,10 @@ class MechMixin:
                 t.w.setdefault('_readouts', []).append((self._mech_readout(t, f, d), f['text']))
             elif f['t'] == 'slider':
                 whole = f['nd'] == 0 and f['unit'] == ''
-                t.w[k] = t.slider(f['label'], f['lo'], f['hi'], d[k],
+                lo, hi, step = mg.limits(f, d)
+                t.w[k] = t.slider(f['label'], lo, hi, d[k],
                                   lambda v, k=k, whole=whole: setter(k, int(round(v)) if whole else float(v)),
-                                  step=f['step'], unit=f['unit'], nd=f['nd'])
+                                  step=step, unit=f['unit'], nd=f['nd'])
         return vis
 
     def _mech_build(self):

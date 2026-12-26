@@ -930,9 +930,9 @@ class McpTools:
                     'choices': [{'value': v, 'label': lab} for v, lab in mg.FINES]})
         if 'color' not in seen:
             out.append({'key': 'color', 'label': 'Farbe', 'group': 'Farbe', 'type': 'color', 'default': dflt['color']})
-        if style == 'vase':                                      # Bild der Verzierung: als Datei aus dem Modell-Ordner
+        if 'img' in dflt:                                        # Bild der Verzierung oder fuer das Relief: als Datei aus dem Modell-Ordner
             out.append({'key': 'img_file', 'label': 'Bild für das Relief (Datei im Modell-Ordner: png, jpg, bmp, gif, webp, tif; "" = Bild entfernen)',
-                        'group': 'Verzierung der Außenwand', 'type': 'file', 'default': ''})
+                        'group': 'Verzierung der Außenwand' if style == 'vase' else 'Bild', 'type': 'file', 'default': ''})
         return out
 
     @staticmethod
@@ -958,17 +958,18 @@ class McpTools:
             f = fields.get(k)
             if f is None:
                 raise ToolError('Einstellung "%s" gibt es bei %s nicht. Erlaubt: %s (siehe list_generators)' % (k, d['style'], ', '.join(fields)))
-            if f['type'] == 'file':                              # Bild der Vase aus dem Modell-Ordner laden
-                from . import vasecalc as vc
+            if f['type'] == 'file':                              # Bild der Vase oder des Reliefs aus dem Modell-Ordner laden
                 if not v:
                     d = mg.norm(dict(d, img='', img_name=''))
                     continue
                 pth = self._path(str(v), ('.png', '.jpg', '.jpeg', '.bmp', '.gif', '.webp', '.tif', '.tiff'), True)
                 try:
-                    b64, _w, _h = vc.image_load(pth)
+                    now = mg.with_image(d, pth)
                 except mg.MechError as ex:
                     raise ToolError(str(ex))
-                d = mg.norm(dict(d, img=b64, img_name=os.path.basename(pth), deco='image'))
+                if d['style'] == 'relief':                       # was ausdruecklich genannt ist, gilt mehr als der Vorschlag zum Bild
+                    now = mg.norm(dict(now, **{k: d[k] for k in ('bg', 'im_rot', 'im_flip', 'im_crop_l', 'im_crop_r', 'im_crop_t', 'im_crop_b') if k in params}))
+                d = now
                 continue
             if f['type'] in ('number', 'integer'):
                 if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):

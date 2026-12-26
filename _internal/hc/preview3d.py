@@ -396,7 +396,15 @@ class Preview:
             ibo = ctx.buffer(np.ascontiguousarray(T, dtype='i4').tobytes())
             vao = ctx.vertex_array(self.prog_big, [(vbo, '3f', 'in_pos')], ibo)
             step = max(1, len(V) // 20000)                       # fuer den Bildausschnitt genuegt eine Auswahl der Ecken + die aeussersten
-            ext = np.concatenate([V[::step], V[np.argmin(V, axis=0)], V[np.argmax(V, axis=0)]])
+            k = np.arange(120) + 0.5                             # in viele Richtungen: nur entlang x, y, z fehlten Kastenecken, und die Vorschau
+            th = np.pi * (1.0 + math.sqrt(5.0)) * k              # schnitt sie ab (seit 0.184.0)
+            z = 1.0 - 2.0 * k / len(k)
+            r = np.sqrt(1.0 - z * z)
+            dirs = np.stack([np.concatenate([r * np.cos(th)] + [[x] for x in (-1, -1, -1, -1, 1, 1, 1, 1)]),
+                             np.concatenate([r * np.sin(th)] + [[y] for y in (-1, -1, 1, 1, -1, -1, 1, 1)]),
+                             np.concatenate([z] + [[w_] for w_ in (-1, 1, -1, 1, -1, 1, -1, 1)])])
+            far = np.concatenate([np.argmax(np.asarray(V, dtype=np.float32) @ dirs[:, i:i + 32].astype(np.float32), axis=0) for i in range(0, dirs.shape[1], 32)])
+            ext = np.concatenate([V[::step], V[np.argmin(V, axis=0)], V[np.argmax(V, axis=0)], V[far]])
             ent.append((vao, vbo, ibo, col, np.asarray(ext, dtype=np.float64), a, E))
         self._big = (key, ent)
         return ent

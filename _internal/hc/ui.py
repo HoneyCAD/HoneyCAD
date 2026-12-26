@@ -1311,10 +1311,12 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         self._mold_menu = tk.Menu(self, tearoff=0)
         self._mold_menu.add_command(label='Positive Gussform', command=self.cmd_mold)
         self._mold_menu.add_command(label='Negative Gussform', command=self.cmd_negmold)
+        self._mold_menu.add_separator()
+        self._mold_menu.add_command(label='Relief aus Bild …', command=self.cmd_relief)
         self.b_mold = add('Gussform ▾', lambda: self._popup(self._mold_menu, self.b_mold),
                           'Gussform: erst ein Objekt wählen - positiv: geteilter Block mit Rand, Steckern und Gießlöchern zum '
                           'Ausgießen; negativ: Silikonhaut um eine Figur mit zwei Formhälften, Grundplatte, Klemmen und Klammern '
-                          '(Fenster mit Vorschau und X-Ray)')
+                          '(Fenster mit Vorschau und X-Ray); Relief aus Bild: Gussform für ein Wandbild, dafür muss nichts gewählt sein')
         self.b_stamp = add('Stempel', self.cmd_stamp,
                            'Stempel: erst Schrift, Logo oder SVG wählen - Silikon-Stempel mit Gießkasten, Motivplatte, Knopf '
                            'und Stiften (Fenster mit Vorschau und X-Ray)')
@@ -4018,6 +4020,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             elif few.get('style') == 'braille':                  # Blindenschrift: volle Zellen statt des langen, flachen Streifens
                 from . import braille
                 few.update(braille.THUMB)
+            elif few.get('style') == 'relief':                   # Relief aus Bild: das fertige Bild statt des Kastens, ohne die KI
+                few.update(kind='plain', look='tone', depth=6.0, thick=4.0)
             o = sc.new_from_lib((item[0], 'mech', few, item[3], item[4]))
         else:
             o = sc.new_from_lib(item)
@@ -4027,6 +4031,9 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             k *= 1.7
         if item[1] == 'mech' and few.get('style') == 'stir' and few.get('build') != 'split':
             o.rot = [90.0, 0.0, 0.0] if few.get('bottom') == 'flat' else [-90.0, 0.0, 0.0]
+        if item[1] == 'mech' and few.get('style') == 'relief':    # aufgestellt: liegend sieht man vom Bild nichts
+            o.rot = [68.0, 0.0, 30.0]
+            k *= 1.15
         o.size = [s * k for s in o.size]
         o.pos = [0.0, 0.0, 0.0]
         return o
@@ -8295,6 +8302,11 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
     def _new_obj(self, entry):
         if entry[1] == 'mech' and entry[2].get('style') == 'holescrew':      # Loch-Schraube: zuletzt benutzte Toleranz (dein Drucker)
             entry = (entry[0], 'mech', dict(entry[2], tol=float(self.settings.get('screw_tol', 0.15))), entry[3], entry[4])
+        if entry[1] == 'mech' and entry[2].get('style') == 'relief':         # rechnet laenger: sofort grob, das Fenster macht es fertig
+            from . import mechgen as mg
+            o = mg.quick_obj(entry[2], entry[0])
+            self._mech_new_id = o.id
+            return o
         o = sc.new_from_lib(entry)
         if o.kind == 'screw':                           # zuletzt benutzte Toleranz (dein Drucker) uebernehmen
             o.params['tol'] = float(self.settings.get('screw_tol', o.params.get('tol', 0.15)))
@@ -8333,6 +8345,30 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             self.after(60, lambda: self.cmd_chain(o) if o in self.objs else None)
         if entry[1] == 'mech':
             self.after(60, lambda: self.cmd_mech(o) if o in self.objs else None)
+
+    def cmd_relief(self):
+        """Menue Gussform -> Relief aus Bild (seit 0.184.0): gewaehltes Relief bearbeiten, sonst Bild waehlen und eine neue Form einfuegen"""
+        from . import depthai, mechgen as mg
+        o = self.sel[0] if len(self.sel) == 1 else None
+        if mg.is_mech(o) and mg.get(o)['style'] == 'relief':
+            return self.cmd_mech(o)
+        if not depthai.status()['ok']:                           # vorher Bescheid sagen, nicht erst nach dem Rechnen
+            from .reliefcalc import ai_text
+            messagebox.showinfo(i18n.T('Relief aus Bild'), ai_text(), parent=self)
+        p = self._img_ask(self, 'relief')
+        if not p:
+            return
+        try:
+            o = self._new_obj(('Relief aus Bild', 'mech', mg.with_image(dict(style='relief'), p), None, None))
+        except mg.MechError as ex:
+            messagebox.showerror(i18n.T('Relief aus Bild'), i18n.T(str(ex)), parent=self)
+            return
+        o.pos[0] = o.pos[1] = 0.0
+        self.push_undo()
+        self.objs.append(o)
+        self.sel = [o]
+        self._selection_changed()
+        self.cmd_mech(o)
 
     def cmd_delete(self):
         if not self.sel:

@@ -15,6 +15,7 @@ Source code of the components under the GNU LGPL / GPL (OCCT, GEOS, LibRaw, Free
 | colorama | 0.4.6 | BSD License | https://github.com/tartley/colorama |
 | Cython | 3.2.9 | Apache-2.0 | https://github.com/cython/cython |
 | defusedxml | 0.7.1 | Python Software Foundation License | https://github.com/tiran/defusedxml |
+| Depth Anything V2 Small (AI model for "Relief from image", ONNX file fp16) | V2 Small | Apache-2.0 | https://github.com/DepthAnything/Depth-Anything-V2 (ONNX: https://huggingface.co/onnx-community/depth-anything-v2-small) |
 | Fonts Archivo Black, Comic Relief, Liberation Sans/Mono | see files | OFL-1.1 | see assets/schriften/LIESMICH.txt |
 | FreeImage | 3.18.0 source; the bundled DLL carries no version | GPL-3.0 (FreeImage is offered under GPL-2.0, GPL-3.0 or the FreeImage Public License 1.0; HoneyCAD uses it under the GPL-3.0) | https://freeimage.sourceforge.io |
 | FreeType | 2.12.1 | FTL (FreeType License) | https://freetype.org |
@@ -51,6 +52,7 @@ Source code of the components under the GNU LGPL / GPL (OCCT, GEOS, LibRaw, Free
 | numpy (Rust crate) | 0.25.0 | BSD-2-Clause | https://crates.io/crates/numpy |
 | OCP (Python bindings for OCCT, package cadquery-ocp-novtk) | 7.9.3.1.1 | Apache-2.0 | https://github.com/CadQuery/OCP |
 | once_cell (Rust crate) | 1.21.4 | MIT OR Apache-2.0 | https://crates.io/crates/once_cell |
+| onnxruntime | 1.26.0 | MIT License | https://onnxruntime.ai |
 | Open CASCADE Technology (OCCT) | 7.9.3 | LGPL-2.1-only WITH OCCT-exception-1.0 | https://github.com/Open-Cascade-SAS/OCCT |
 | OpenEXR (OpenEXR, OpenEXRCore, Iex, IlmThread) | 3.4.12 | BSD-3-Clause | https://github.com/AcademySoftwareFoundation/openexr |
 | OpenJPEG | 2.5.4 | BSD-2-Clause | https://github.com/uclouvain/openjpeg |
@@ -135,6 +137,11 @@ Source code of the components under the GNU LGPL / GPL (OCCT, GEOS, LibRaw, Free
 - License: Python Software Foundation License
 - Origin: https://github.com/tiran/defusedxml
 - License texts: `licenses/defusedxml/LICENSE`
+
+### Depth Anything V2 Small (AI model for "Relief from image", ONNX file fp16) V2 Small
+- License: Apache-2.0
+- Origin: https://github.com/DepthAnything/Depth-Anything-V2 (ONNX: https://huggingface.co/onnx-community/depth-anything-v2-small)
+- License texts: `licenses/Depth_Anything_V2_Small/LICENSE_Depth-Anything-V2-Small.txt`
 
 ### Fonts Archivo Black, Comic Relief, Liberation Sans/Mono see files
 - License: OFL-1.1
@@ -320,6 +327,11 @@ Source code of the components under the GNU LGPL / GPL (OCCT, GEOS, LibRaw, Free
 - License: MIT OR Apache-2.0
 - Origin: https://crates.io/crates/once_cell
 - License texts: `licenses/once_cell/LICENSE-APACHE`, `licenses/once_cell/LICENSE-MIT`
+
+### onnxruntime 1.26.0
+- License: MIT License
+- Origin: https://onnxruntime.ai
+- License texts: `licenses/onnxruntime/LICENSE`, `licenses/onnxruntime/ThirdPartyNotices.txt`
 
 ### Open CASCADE Technology (OCCT) 7.9.3
 - License: LGPL-2.1-only WITH OCCT-exception-1.0

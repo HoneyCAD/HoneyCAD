@@ -1,9 +1,9 @@
 {
-  "app": "0.183.0",
+  "app": "0.184.2",
   "format": "HoneyCAD-Profil",
   "generator": "Regalhaken",
   "name": "Standard",
-  "saved": "2026-12-26 01:51:23",
+  "saved": "2026-12-26 08:16:15",
   "settings": {
     "arm_t": 5.0,
     "board_t": 18.0,

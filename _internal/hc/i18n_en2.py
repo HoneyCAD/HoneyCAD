@@ -5016,4 +5016,173 @@ EN2.update({
     'geschätzt %s, also unbedingt 100 %% einstellen': 'estimated %s, so be sure to set 100 %%', 'Hohlraum': 'Cavity',
     '%s cm³, der Schwerpunkt liegt %s mm neben der Mitte': '%s cm³, the centre of mass is %s mm off centre', 'Schwerpunkt': 'Centre of mass',
     '%s mm neben der Mitte': '%s mm off centre', 'Würfelaugen': 'Pips', 'Beschriftung': 'Markings',
+    # Relief aus Bild (seit 0.184.0)
+    'Relief gießen – so klappt es': 'Casting a relief – how it works',
+    'Gießen: nach Angaben von Smooth-On und MatterHackers und Erfahrungen aus Bastler-Foren.':
+        'Casting: based on information from Smooth-On and MatterHackers and on experience from maker forums.',
+    'Ein offener Kasten: Das Bild liegt vertieft und seitenverkehrt im Boden. Gips von oben hinein, aushärten lassen, stürzen - fertig ist das erhabene Relief.':
+        'An open box: the image lies sunken and mirrored in the floor. Pour plaster in from above, let it set, turn it out - and the raised relief is done.',
+    'Ein Kasten mit dem erhabenen Bild. Silikon hinein und aushärten lassen: Das Silikonstück ist danach die biegsame Gussform. Der Guss löst sich leicht, und die Form hält auch heißes Wachs aus.':
+        'A box with the raised image. Pour in silicone and let it cure: the silicone piece is then the flexible mold. The cast comes out easily, and the mold also withstands hot wax.',
+    'Das fertige Bild zum Drucken, ohne Gussform.': 'The finished image for printing, without a mold.',
+    'Eine KI erkennt, was vorn und was hinten liegt: Die Figur steht plastisch heraus, alles rundherum bleibt ein normales, flaches Relief.':
+        'An AI recognises what is in front and what is behind: the figure stands out in 3D, everything around it stays a normal, flat relief.',
+    'Das ganze Bild wird räumlich: Nahes steht weit heraus, Fernes liegt tief. Gut für Landschaften, Räume und Gesichter ganz nah.':
+        'The whole image becomes three-dimensional: near things stand out far, distant things lie deep. Good for landscapes, rooms and close-up faces.',
+    'Nur Hell und Dunkel zählen: Hell wird hoch, dunkel bleibt tief. Gut für Logos, Schrift und Zeichnungen.':
+        'Only light and dark count: light becomes high, dark stays low. Good for logos, lettering and drawings.',
+    'Positive Form': 'Positive mold',
+    'Negative Form': 'Negative mold',
+    'Nur das Relief': 'Relief only',
+    'Figur räumlich': 'Figure in 3D',
+    'Alles räumlich': 'Everything in 3D',
+    'Flaches Relief': 'Flat relief',
+    'Hintergrund flach': 'Flat background',
+    'Ganzes Bild': 'Whole image',
+    'Gerade Platte': 'Even plate',
+    'Trapez (steht)': 'Wedge (stands)',
+    'Boden schräg': 'Sloped floor',
+    'Mit Keil': 'With wedge',
+    'Positive Form: Gips direkt hinein': 'Positive mold: plaster straight in',
+    '• Form dünn mit Spülmittel oder flüssiger Seife einpinseln, sonst klebt der Gips in den feinen Schichten fest.\n• Eine erste dünne Schicht Gips mit dem Pinsel ins Relief tupfen, dann auffüllen und leicht an den Kasten klopfen: So steigen die Blasen auf.\n• Nur bis zur Stufe innen gießen. Die Rückseite wird beim Klopfen von selbst eben. Dann eine Drahtöse hineindrücken: Sie ist Griff beim Herausziehen und Aufhänger zugleich.\n• Warten, bis der Gips fest und wieder kühl ist, dann umdrehen und vorsichtig lösen.':
+        '• Brush a thin coat of dish soap or liquid soap onto the mold, otherwise the plaster sticks in the fine layers.\n• Dab a first thin layer of plaster into the relief with a brush, then fill up and tap the box lightly: this lets the bubbles rise.\n• Pour only up to the step inside. Tapping levels the back by itself. Then press in a wire loop: it is a handle for pulling the cast out and a hanger at the same time.\n• Wait until the plaster is firm and cool again, then turn it over and release it carefully.',
+    'Negative Form: erst Silikon, dann gießen': 'Negative mold: silicone first, then casting',
+    '• Silikon in dünnem Strahl in eine Ecke laufen lassen und warten, bis es von selbst über das Bild fließt. Bis zur Stufe innen auffüllen.\n• Nach dem Aushärten das Silikon am Rand lösen und herausziehen. Das ist deine Gussform für viele Abgüsse.\n• Zum Gießen flach hinlegen, das Trapez mit Keil auf den Keil. Gips, Wachs, Seife und Beton lösen sich ohne Trennmittel.':
+        '• Pour the silicone in a thin stream into one corner and wait until it flows over the image by itself. Fill up to the step inside.\n• Once cured, loosen the silicone at the rim and pull it out. This is your mold for many casts.\n• Lay it flat for casting, or put it on the wedge if you made the version with a wedge. Plaster, wax, soap and concrete come out without a release agent.',
+    'Druck und Material': 'Printing and material',
+    '• 0,08 bis 0,12 mm Schichthöhe, keine Stützen. PLA und PETG gehen beide.\n• Heißes Wachs nicht in eine Form aus PLA gießen, sie wird ab etwa 60 °C weich. Nimm dafür die Silikonform.\n• Silikon nicht auf Teile aus dem Resin-Drucker gießen, dort härtet es oft nicht aus.':
+        '• 0.08 to 0.12 mm layer height, no supports. PLA and PETG both work.\n• Do not pour hot wax into a PLA mold, it softens from about 60 °C. Use the silicone mold for that.\n• Do not pour silicone onto parts from a resin printer, it often does not cure there.',
+    'Welche Bilder gut werden': 'Which images turn out well',
+    '• Ein klares Motiv mit gleichmäßigem Licht. Freigestellte PNG-Bilder gehen besonders gut.\n• Kleine Gesichter brauchen Platz: lieber größer drucken oder auf das Wichtige zuschneiden.\n• Nimm nur Bilder, die du verwenden darfst.':
+        '• A clear motif with even light. PNG images with a transparent background work especially well.\n• Small faces need room: better print larger or crop to what matters.\n• Only use images you are allowed to use.',
+    'Die KI dahinter': 'The AI behind it',
+    '• Das Modell „Depth Anything V2 Small“ schätzt aus einem einzigen Bild, was vorn und was hinten liegt.\n• Es rechnet nur auf diesem PC, das Bild wird nirgends hochgeladen. Eine Grafikkarte ist nicht nötig, rund 0,7 GB freier Arbeitsspeicher schon.':
+        '• The model “Depth Anything V2 Small” estimates from a single image what is in front and what is behind.\n• It runs only on this PC, the image is not uploaded anywhere. A graphics card is not needed, about 0.7 GB of free memory is.',
+    'Die KI rechnet auf dem Prozessor, je neuem Bild meist 1 bis 5 Sekunden.':
+        'The AI runs on the processor, usually 1 to 5 seconds per new image.',
+    'Eine Grafikkarte wird nicht gebraucht.': 'A graphics card is not needed.',
+    'Achtung: Es sind nur %s MB Arbeitsspeicher frei, die KI braucht rund %s MB. Schließe andere Programme oder wähle „Flaches Relief“.':
+        'Attention: only %s MB of memory are free, the AI needs about %s MB. Close other programs or choose “Flat relief”.',
+    'Achtung: Die KI lässt sich auf diesem PC nicht starten (%s). Die Figur wird dann nur aus ihrem Umriss gewölbt.':
+        'Attention: the AI cannot be started on this PC (%s). The figure is then only domed from its outline.',
+    'Die KI rechnet auf dem Prozessor, zuletzt %s s für ein neues Bild.':
+        'The AI runs on the processor, last time %s s for a new image.',
+    'Das Relief ließ sich mit diesen Maßen nicht aufbauen.': 'The relief could not be built with these dimensions.',
+    'Keine Grafikkarte mit CUDA gefunden. Das macht nichts, es wird keine gebraucht.':
+        'No graphics card with CUDA found. That is fine, none is needed.',
+    'Kein einfarbiger Hintergrund gefunden: Das ganze Bild wird zum Relief.':
+        'No plain background found: the whole image becomes the relief.',
+    'Keine einzelne Figur gefunden: Das ganze Bild ist räumlich.':
+        'No single figure found: the whole image is three-dimensional.',
+    '%s × %s mm, Relief %s mm tief': '%s × %s mm, relief %s mm deep',
+    'Gips oder Wachs': 'Plaster or wax',
+    'Gips anmischen': 'Mixing plaster',
+    '%d g Silikon': '%d g silicone',
+    '%d ml in der Silikonform': '%d ml in the silicone mold',
+    'etwa %d g Gips und %d ml Wasser (Packung beachten)': 'about %d g plaster and %d ml water (check the package)',
+    'Auf der Form steht': 'Printed on the mold',
+    'Für die Füllmenge ist an der Seite kein Platz.': 'There is no room on the side for the fill amount.',
+    '%s (mit etwas Reserve)': '%s (with a little extra)',
+    'Markierung innen: so weit unter dem Rand': 'Mark inside: distance below the rim',
+    'Innen läuft eine kleine Stufe rundherum: höchstens bis dorthin gießen, dann hat die Platte genau ihre eingestellte Dicke. 0 = ohne Stufe, bis zum Rand.':
+        'A small step runs around the inside: pour no higher than that, then the plate has exactly the thickness you set. 0 = no step, up to the rim.',
+    'Steht vorn auf der Seite, 0,4 mm erhaben, mit etwas Reserve für Reste im Becher.':
+        'On the front side, raised 0.4 mm, with a little extra for what stays in the cup.',
+    'Außen steht das Silikon in Gramm. Innen steht, wie viel später in die Silikonform kommt: Die Zahl drückt sich in ihre Seite ein.':
+        'The outside shows the silicone in grams. The inside shows how much goes into the silicone mold later: the number is pressed into its side.',
+    'Volumen': 'Volume',
+    'Kippt erst ab': 'Tips over only from',
+    'Das Bild steht wackelig: „Dicke unten“ vergrößern oder die Neigung ändern.':
+        'The image stands shakily: increase “Thickness at the bottom” or change the lean.',
+    'Die Grafikkarte hat nur %s GB Speicher. Das macht nichts, sie wird nicht gebraucht.':
+        'The graphics card only has %s GB of memory. That is fine, it is not needed.',
+    'Zu wenig freier Arbeitsspeicher für die KI: Die Figur ist nur aus ihrem Umriss gewölbt. Andere Programme schließen und eine Einstellung ändern.':
+        'Not enough free memory for the AI: the figure is only domed from its outline. Close other programs and change a setting.',
+    'Relief': 'Relief',
+    'Silikon': 'Silicone',
+    '%s° nach vorn, %s° nach hinten': '%s° forwards, %s° backwards',
+    'Neigung auf %s° begrenzt, sonst klemmt der Guss in der starren Form. Mehr geht mit größerer „Dicke unten“.':
+        'Lean limited to %s°, otherwise the cast jams in the rigid mold. A larger “Thickness at the bottom” allows more.',
+    'Die KI lässt sich auf diesem PC nicht starten (%s): Die Figur ist nur aus ihrem Umriss gewölbt.':
+        'The AI cannot be started on this PC (%s): the figure is only domed from its outline.',
+    '%s ml, etwa %s g': '%s ml, about %s g',
+    'Silikon unter %s mm ist lappig und reißt leicht.': 'Silicone under %s mm is floppy and tears easily.',
+    '%d lose Teile des Motivs liegen außerhalb und fallen weg. Mehr „Rand um das Motiv“ holt sie herein.':
+        '%d loose parts of the motif lie outside and are dropped. More “Margin around the motif” brings them in.',
+    'Aus einem Bild wird ein Relief zum Gießen. Die Figur steht räumlich heraus, alles dahinter bleibt flach. „Positive Form“ gießt du direkt mit Gips aus, mit der „Negativen Form“ machst du dir zuerst eine biegsame Form aus Silikon.':
+        'An image becomes a relief for casting. The figure stands out in 3D, everything behind it stays flat. You fill the “Positive mold” directly with plaster; with the “Negative mold” you first make a flexible mold from silicone.',
+    'Liegend drucken, ohne Stützen, mit 0,08 bis 0,12 mm Schichthöhe: So werden die Stufen im Relief fein. Zum Gießen auf „Info“ klicken. Form und Keil trennt „Objekte separieren“.':
+        'Print lying flat, without supports, at 0.08 to 0.12 mm layer height: this keeps the steps in the relief fine. Click “Info” for casting. “Separate objects” splits mold and wedge.',
+    'Art der Form': 'Kind of mold',
+    'Breite des Bildes': 'Width of the image',
+    'Figur steht heraus um': 'Figure stands out by',
+    'Höhe des Reliefs': 'Height of the relief',
+    'Details herausheben': 'Bring out details',
+    'Schwache Details verstärken': 'Boost faint details',
+    'Wölbung': 'Doming',
+    '0 % = so, wie die KI es schätzt. Mehr hebt Rundungen wie Nase, Wangen und Arme stärker heraus und macht große Stufen kleiner.':
+        '0 % = exactly as the AI estimates it. More makes curves such as nose, cheeks and arms stand out further and makes large steps smaller.',
+    'Kanten der Figur abrunden': 'Round the edges of the figure',
+    'Flaches Relief rundherum': 'Flat relief around it',
+    'Grenze der Figur (minus = mehr gehört dazu)': 'Limit of the figure (minus = more belongs to it)',
+    'Motiv hebt sich ab um': 'Motif stands out by',
+    'Feine Zeichnung betonen': 'Emphasise fine lines',
+    'Dunkel wird hoch (statt hell)': 'Dark becomes high (instead of light)',
+    'Rauschen glätten': 'Smooth noise',
+    'Der einfarbige oder durchsichtige Hintergrund wird zur glatten Platte, und das Motiv steht davor. Gut für Figuren und Logos.':
+        'The plain or transparent background becomes a smooth plate, and the motif stands in front of it. Good for figures and logos.',
+    'Auch der Hintergrund wird zum Relief. Gut für Fotos und Landschaften.':
+        'The background becomes part of the relief too. Good for photos and landscapes.',
+    'Hintergrund: erlaubter Farbunterschied': 'Background: allowed colour difference',
+    'Auch eingeschlossene Stellen sind Hintergrund': 'Enclosed areas are background too',
+    'Kleine Flecken weglassen bis': 'Leave out small spots up to',
+    'Umriss': 'Outline',
+    'Platte hinter dem Relief': 'Plate behind the relief',
+    'Dicke der Platte (Rand über dem Bild)': 'Plate thickness (rim above the image)',
+    'Dicke oben': 'Thickness at the top',
+    'Dicke unten (Standfläche)': 'Thickness at the bottom (base)',
+    'Neigung nach hinten': 'Lean backwards',
+    'Unten dicker als oben: So steht das fertige Bild von selbst. Ab wann es kippt, steht unter der Vorschau.':
+        'Thicker at the bottom than at the top: this way the finished image stands by itself. When it tips over is shown below the preview.',
+    'Boden schräg: ein Teil, das beim Gießen gerade steht. Mit Keil: Das Bild wird waagerecht gedruckt und dadurch glatter; zum Gießen kommt die Form auf den Keil, mit der flachen Seite an den Anschlag.':
+        'Sloped floor: one part that stands level for casting. With wedge: the image is printed horizontally and becomes smoother; for casting, the mold goes on the wedge, with its low side against the stop.',
+    'Mit Keil brauchst du deutlich weniger Silikon: Es ist dann überall gleich dick. Zum Gießen kommt die Silikonform auf den Keil, damit der Gips gerade steht.':
+        'With the wedge you need much less silicone: it then has the same thickness everywhere. For casting, the silicone mold goes on the wedge so that the plaster is level.',
+    'Kasten': 'Box frame',
+    'Breite des Rahmens': 'Width of the frame',
+    'Wand des Kastens': 'Wall of the box',
+    'Boden an der dünnsten Stelle': 'Floor at its thinnest point',
+    'Silikon am Rand': 'Silicone at the rim',
+    'Silikon über dem Bild': 'Silicone above the image',
+    'Der Hersteller Smooth-On rät zu rund 1 cm. 8 mm sparen Silikon und reichen, wenn die Form flach aufliegt.':
+        'The manufacturer Smooth-On recommends about 1 cm. 8 mm save silicone and are enough if the mold lies flat.',
+    'Aus der Form lösen': 'Release from the mold',
+    'Schräge der Seiten': 'Draft of the sides',
+    'Steilste Flanke im Relief': 'Steepest flank in the relief',
+    'Aus einer starren Form kommt der Guss nur heraus, wenn sich alles nach oben öffnet: 3 bis 5° an den Seiten. Weniger steile Flanken lösen sich leichter, das Bild wird dafür weicher.':
+        'A cast only comes out of a rigid mold if everything opens upwards: 3 to 5° at the sides. Less steep flanks release more easily, but the image becomes softer.',
+    'Leeren Rand abschneiden': 'Crop empty margin',
+    'Noch kein Bild gewählt, darum zeigt das Beispiel die HoneyCAD-Biene.':
+        'No image chosen yet, so the example shows the HoneyCAD bee.',
+    'Relief aus Bild': 'Relief from image',
+    'Relief aus Bild …': 'Relief from image …',
+    'Bild für das Relief wählen': 'Choose an image for the relief',
+    'Rund um das Motiv ist kein leerer Rand.': 'There is no empty margin around the motif.',
+    'Zuschneiden, drehen, heller oder dunkler - die Vorschau zeigt das Bild':
+        'Crop, rotate, lighter or darker - the preview shows the image',
+    'Ausschnitt %d × %d Punkte, wird %s × %s mm groß': 'Section %d × %d pixels, will be %s × %s mm',
+    'Fertiger Guss': 'Finished cast',
+    'Silikonform': 'Silicone mold',
+    'Generator: nicht eingefügt': 'Generator: not inserted',
+    'Die KI bekommt immer den Ausschnitt, der hier zu sehen ist. Helligkeit und Kontrast ändern nur die Details und das flache Relief.':
+        'The AI always gets the section shown here. Brightness and contrast only change the details and the flat relief.',
+    'Gussform: erst ein Objekt wählen - positiv: geteilter Block mit Rand, Steckern und Gießlöchern zum Ausgießen; negativ: Silikonhaut um eine Figur mit zwei Formhälften, Grundplatte, Klemmen und Klammern (Fenster mit Vorschau und X-Ray); Relief aus Bild: Gussform für ein Wandbild, dafür muss nichts gewählt sein':
+        'Mold: select an object first - positive: split block with rim, pins and pour holes for casting; negative: silicone skin around a figure with two mold halves, base plate, clips and clamps (window with preview and X-ray); Relief from image: mold for a wall image, nothing needs to be selected for this',
+    '%s fehlt': '%s is missing',
+    'Das Bild ist zugeschnitten. Ändern kannst du das unter „Bild bearbeiten“.': 'The image is cropped. You can change this under “Edit image”.',
+    'Viele kleine Einzelheiten im Bild? 8 bis 10 mm Höhe und 1,5 bis 2,5 mm Details zeigen dann mehr als eine hohe Figur.':
+        'Many small details in the image? Then 8 to 10 mm of height and 1.5 to 2.5 mm of details show more than a tall figure.',
+    'Bei den Details und im flachen Relief wird Helles hoch, Dunkles bleibt tief. Mit „Mitteltöne“ bekommen dunkle oder helle Bereiche mehr Tiefe.':
+        'In the details and in the flat relief, light becomes high and dark stays low. “Midtones” gives dark or light areas more depth.',
+    'Stufen machen aus dem Bild wenige klare Ebenen.': 'Steps turn the image into a few clear levels.',
 })

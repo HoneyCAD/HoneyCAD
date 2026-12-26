@@ -290,37 +290,70 @@ class VaseMixin:
     # ------------------------------------------------------------ Bild waehlen
     def vase_img_pick(self):
         """Knopf "Bild wählen ...": Datei lesen, in Graustufen in die Einstellungen legen, Bearbeitung oeffnen"""
-        from tkinter import filedialog
         t = self._mech_win
         if t is None:
             return
-        p = filedialog.askopenfilename(parent=t.win, title=i18n.T('Bild für die Vase wählen'), initialdir=self._work_dir() if hasattr(self, '_work_dir') else None,
-                                       filetypes=[(i18n.T('Bilder'), IMG_TYPES), (i18n.T('Alle Dateien'), '*.*')])
-        if not p:
+        p = self._img_ask(t.win, self._mech_def['style'])
+        if not p or not self._img_take(t, p):
             return
+        self._mech_touch(True)
+        if self._mech_def['style'] == 'vase':
+            self.vase_img_edit()
+        elif self._vimg_win is not None:                         # Relief: das offene Fenster zeigt gleich das neue Bild
+            self._vimg_win.name.configure(text=self._mech_def['img_name'])
+            self._vimg_build()
+            self._vimg_draw()
+
+    def _img_ask(self, parent, style):
+        from tkinter import filedialog
+        return filedialog.askopenfilename(parent=parent, title=i18n.T('Bild für die Vase wählen' if style == 'vase' else 'Bild für das Relief wählen'),
+                                          initialdir=self._work_dir() if hasattr(self, '_work_dir') else None,
+                                          filetypes=[(i18n.T('Bilder'), IMG_TYPES), (i18n.T('Alle Dateien'), '*.*')])
+
+    def _img_take(self, t, p):
+        """Bilddatei in die Einstellungen des offenen Generators legen (Vase oder Relief aus Bild) -> geklappt?"""
         try:
-            b64, _w, _h = vc.image_load(p)
+            self._mech_def = mg.with_image(self._mech_def, p)
         except mg.MechError as ex:
             t.error(i18n.T(str(ex)))
+            return False
+        return True
+
+    def relief_trim(self):
+        """Knopf "Leeren Rand abschneiden" (Relief aus Bild): Zuschnitt auf das Motiv mit etwas Rand"""
+        from . import reliefcalc
+        t = self._mech_win
+        if t is None:
             return
-        self._mech_def = mg.norm(dict(self._mech_def, img=b64, img_name=os.path.basename(p), deco='image'))
+        try:
+            c = reliefcalc.trim(self._mech_def)
+        except mg.MechError as ex:
+            return t.error(i18n.T(str(ex)))
+        if c is None:
+            return t.error(i18n.T('Rund um das Motiv ist kein leerer Rand.'))
+        self._mech_def = mg.norm(dict(self._mech_def, **c))
         self._mech_touch(True)
-        self.vase_img_edit()
+        for k, v in c.items():
+            self._vimg_follow(k, v)
 
     # ------------------------------------------------------------ Fenster "Bild bearbeiten"
     def vase_img_edit(self):
-        if self._mech_win is None or self._mech_def.get('style') != 'vase':
+        if self._mech_win is None or 'img' not in self._mech_def:
             return
+        vase = self._mech_def['style'] == 'vase'
         if not self._mech_def.get('img'):
             return self.vase_img_pick()
         if self._vimg_win is not None:
             self._vimg_win.win.lift()
             return
         self._vimg_orig = {k: self._mech_def[k] for k in self._vimg_keys()}
-        t = self._vimg_win = _ToolWin(self, 'Bild bearbeiten', 'Hell wird hoch, dunkel bleibt tief - die Vorschau zeigt die abgewickelte Wand',
+        t = self._vimg_win = _ToolWin(self, 'Bild bearbeiten', 'Hell wird hoch, dunkel bleibt tief - die Vorschau zeigt die abgewickelte Wand' if vase else
+                                      'Zuschneiden, drehen, heller oder dunkler - die Vorschau zeigt das Bild',
                                       'Fertig', lambda: self._vimg_close(True), lambda: self._vimg_close(False))
         t.name.configure(text=self._mech_def.get('img_name') or 'Bild')
-        t.help.configure(text='Die Vorschau zeigt die Wand einmal rundum, flach ausgebreitet, die Bildmitte in der Mitte. Der linke und der rechte '
+        t.help.configure(text='Die KI bekommt immer den Ausschnitt, der hier zu sehen ist. Helligkeit und Kontrast ändern nur die Details und das flache Relief.'
+                         if not vase else
+                         'Die Vorschau zeigt die Wand einmal rundum, flach ausgebreitet, die Bildmitte in der Mitte. Der linke und der rechte '
                               'Rand stoßen auf der Vase hinten aneinander - „Naht zeigen“ legt diese Stelle in die Mitte.')
         t.pv_frame.pack(fill='x', pady=(10, 0))
         t.pv_label.configure(cursor='arrow')
@@ -328,7 +361,8 @@ class VaseMixin:
         t.pv_bar.pack(fill='x', pady=(4, 0))
         self._vimg_btn = {}
         for i, (key, text, tip) in enumerate((('lit', 'Als Relief', 'Vorschau als beleuchtetes Relief statt als Helligkeit'),
-                                              ('seam', 'Naht zeigen', 'Die Stelle, an der Ende und Anfang aneinanderstoßen, in die Mitte legen'))):
+                                              ('seam', 'Naht zeigen', 'Die Stelle, an der Ende und Anfang aneinanderstoßen, in die Mitte legen'))
+                                             if vase else ()):
             b = self.ui_btn(t.pv_bar, text, (lambda k=key: self._vimg_toggle(k)), tip)
             b.grid(row=0, column=i, sticky='ew', padx=2)
             b.set_active(self._vimg_view[key])
@@ -343,9 +377,11 @@ class VaseMixin:
         from . import ui
         return ui.Btn(parent, text, cmd, tip, self, bg=ui.PANEL2, pady=3, font=('Segoe UI', 9), highlightthickness=1, highlightbackground=ui.LINE)
 
-    @staticmethod
-    def _vimg_keys():
-        return sorted({f['k'] for f in mg.EXTRA['vase'] if f.get('k')})
+    def _vimg_fields(self):
+        return mg.EXTRA.get(self._mech_def.get('style'), [])
+
+    def _vimg_keys(self):
+        return sorted({f['k'] for f in self._vimg_fields() if f.get('k')})
 
     def _vimg_toggle(self, key):
         self._vimg_view[key] = not self._vimg_view[key]
@@ -369,7 +405,7 @@ class VaseMixin:
             self._mech_touch(True)                               # (Tiefe, Erhaben/Vertieft, Umkehren stehen auch im Hauptfenster)
 
     def _vimg_visible(self, d):
-        return tuple(bool(f['when'](d)) if f.get('when') else True for f in mg.EXTRA['vase'])
+        return tuple(bool(f['when'](d)) if f.get('when') else True for f in self._vimg_fields())
 
     @staticmethod
     def _win_show(t, key, value):
@@ -425,23 +461,15 @@ class VaseMixin:
         t.clear()
         t.w = {}
         t.wide('Anderes Bild wählen …', False, self._vimg_other, 'Eine andere Bilddatei laden; die Bearbeitung bleibt')
-        self._vimg_sig = self._mech_put(t, mg.EXTRA['vase'], d, self._vimg_set)
+        self._vimg_sig = self._mech_put(t, self._vimg_fields(), d, self._vimg_set)
         t.error('')
         t.fit()
 
     def _vimg_other(self):
-        from tkinter import filedialog
         t = self._vimg_win
-        p = filedialog.askopenfilename(parent=t.win, title=i18n.T('Bild für die Vase wählen'), initialdir=self._work_dir() if hasattr(self, '_work_dir') else None,
-                                       filetypes=[(i18n.T('Bilder'), IMG_TYPES), (i18n.T('Alle Dateien'), '*.*')])
-        if not p:
+        p = self._img_ask(t.win, self._mech_def['style'])
+        if not p or not self._img_take(t, p):
             return
-        try:
-            b64, _w, _h = vc.image_load(p)
-        except mg.MechError as ex:
-            t.error(i18n.T(str(ex)))
-            return
-        self._mech_def = mg.norm(dict(self._mech_def, img=b64, img_name=os.path.basename(p), deco='image'))
         t.name.configure(text=self._mech_def['img_name'])
         self._mech_touch(True)
         self._vimg_draw()
@@ -456,6 +484,8 @@ class VaseMixin:
         if self._mech_win is None:
             return self._vimg_close(True)
         d = self._mech_def
+        if d['style'] != 'vase':
+            return self._vimg_flat(t, d)
         try:
             img, (lo, hi, circ) = unrolled_image(d, self._vimg_view['seam'], self._vimg_view['lit'], box=(t.pv_w, t.pv_h))
         except Exception as ex:   # noqa
@@ -476,3 +506,28 @@ class VaseMixin:
                 txt += chr(10) + i18n.T('Spiegeln braucht rundum eine gerade Zahl - es sind %d Felder.') % n
         txt += chr(10) + i18n.T('Relief von %s bis %s mm') % (vc._num(lo, 2), vc._num(hi, 2))
         t.pv_info.configure(text=txt)
+
+    def _vimg_flat(self, t, d):
+        """Vorschau fuer "Relief aus Bild": das bearbeitete Bild selbst"""
+        import numpy as np
+        from PIL import Image, ImageTk
+        from . import reliefcalc
+        try:
+            A, al = reliefcalc.picture(d)
+            G = vc.image_tone(A, d, None if al is None or not (al > 0.5).any() else al > 0.5)
+        except Exception as ex:   # noqa
+            t.error(i18n.T('Vorschau nicht möglich (%s).') % repr(ex)[:100])
+            return
+        t.error('')
+        img = Image.new('RGB', (t.pv_w, t.pv_h), PV_BG)
+        k = min((t.pv_w - 8) / G.shape[1], (t.pv_h - 8) / G.shape[0])
+        size = (max(1, int(G.shape[1] * k)), max(1, int(G.shape[0] * k)))
+        q = Image.fromarray(np.uint8(np.clip(G, 0.0, 1.0) * 255.0 + 0.5)).resize(size, Image.LANCZOS).convert('RGB')
+        img.paste(q, ((t.pv_w - size[0]) // 2, (t.pv_h - size[1]) // 2),
+                  None if al is None else Image.fromarray(np.uint8(al * 255.0)).resize(size, Image.LANCZOS))
+        self._vimg_pil = img
+        self._vimg_tk = ImageTk.PhotoImage(img)
+        t.pv_label.configure(image=self._vimg_tk)
+        w = float(d['width'])
+        t.pv_info.configure(text=i18n.T('Ausschnitt %d × %d Punkte, wird %s × %s mm groß') % (
+            G.shape[1], G.shape[0], vc._num(w, 1), vc._num(w * G.shape[0] / G.shape[1], 1)))

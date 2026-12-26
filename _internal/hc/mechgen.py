@@ -13,6 +13,7 @@ Toleranz = Luft zwischen den Teilen, wie in gearcalc / beltcalc / threadcalc bes
 """
 import json
 import math
+import os
 
 import manifold3d as mf
 import numpy as np
@@ -26,6 +27,7 @@ from . import hirthcalc as hz
 from . import hookcalc as hk
 from . import dicecalc as dic
 from . import pipecalc as ppc
+from . import reliefcalc as rlf
 from . import bosscalc as bsc
 from . import qrgen as qg
 from . import screwhole as sh
@@ -40,16 +42,16 @@ from .i18n import T
 
 STYLES = [('planet', 'Planetengetriebe'), ('worm', 'Schnecke mit Schneckenrad'), ('hypoid', 'Kegelräder (Hypoid)'),
           ('screwgear', 'Schraubenräder'), ('rack', 'Zahnstange'), ('hirth', 'Hirth-Verzahnung'), ('belt', 'Zahnriemen'), ('pulley', 'Zahnriemenscheibe'),
-          ('screw', 'Schraube mit Gewinde'), ('holescrew', 'Loch-Schraube'), ('nut', 'Mutter'), ('boss', 'Schraubdom')] + [(k, sp.LABEL[k]) for k in sp.STYLES] + [('bigletter', 'Text-Großbuchstabe'), ('vase', 'Vase')] + [(k, hk.LABEL[k]) for k in hk.STYLES] + [(k, hgc.LABEL[k]) for k in hgc.STYLES] + [('stir', 'Rührbesen'), ('qr', 'QR-Code'), ('valve', 'Ventilkappe'), ('braille', 'Blindenschrift'), ('pipe', 'Rohradapter'), ('dice', 'Würfel')]
+          ('screw', 'Schraube mit Gewinde'), ('holescrew', 'Loch-Schraube'), ('nut', 'Mutter'), ('boss', 'Schraubdom')] + [(k, sp.LABEL[k]) for k in sp.STYLES] + [('bigletter', 'Text-Großbuchstabe'), ('vase', 'Vase')] + [(k, hk.LABEL[k]) for k in hk.STYLES] + [(k, hgc.LABEL[k]) for k in hgc.STYLES] + [('stir', 'Rührbesen'), ('relief', 'Relief aus Bild'), ('qr', 'QR-Code'), ('valve', 'Ventilkappe'), ('braille', 'Blindenschrift'), ('pipe', 'Rohradapter'), ('dice', 'Würfel')]
 SPRINGS = set(sp.STYLES)                         # Federn: ein Teil, kein Gegenstueck
 HOOKS = set(hk.STYLES)                           # Haken: ein Teil, Tragkraft als Richtwert unter der Vorschau
 HINGES = set(hgc.STYLES)                         # Scharniere (seit 0.114.0)
 GROUPED = {'bigletter'}                          # Ablage als Gruppe benannter Teile (3MF-Export: je Teil ein Filament)
 MULTICOLOR = {'qr', 'braille', 'dice'} | GROUPED         # Teile behalten ihre Farben im Entwurf (QR/Braille: Platte hell, Code dunkel)
 SINGLE = {'pipe'}                                # immer genau ein Teil, trotzdem mit Toleranz (das Gegenstueck ist das Rohr)
-SELF_LAYOUT = {'stir', 'dice'} | GROUPED                 # legt seine Teile selbst aus (zusammengesteckt oder zum Drucken)
+SELF_LAYOUT = {'stir', 'dice', 'relief'} | GROUPED                 # legt seine Teile selbst aus (zusammengesteckt oder zum Drucken)
 HOLE_STYLES = {'holescrew'}                      # das Ergebnis ist ein Loch (Ausschnitt-Werkzeug), siehe make_obj
-NO_TOL = SPRINGS | {'vase'} | HOOKS | {'hg_living', 'qr', 'braille', 'dice'}   # Generatoren ohne Toleranz-Regler (nichts muss zusammenpassen)
+NO_TOL = SPRINGS | {'vase'} | HOOKS | {'hg_living', 'qr', 'braille', 'dice', 'relief'}   # Generatoren ohne Toleranz-Regler (nichts muss zusammenpassen)
 FINES = [(0, 'Grob'), (1, 'Entwurf'), (2, 'Fein'), (3, 'Sehr fein')]
 TOL_MIN, TOL_MAX = 0.0, 1.5
 MAX_TRIS = 1500000
@@ -1139,6 +1141,101 @@ FIELDS['dice'] = [
 ]
 
 
+# ------------------------------------------------------------------ Relief aus Bild (seit 0.184.0, Rechnung hc.reliefcalc)
+DEF['relief'] = dict(kind='pos', img='', img_name='', width=100.0, look='form', rise=15.0, puff=50.0, near=0.0, brim=6.0, ink=1.0, faint=40.0, back=2.0, depth=3.0, bg='flat', bg_tol=12.0, bg_in=False, speck=2.0, lift=25.0, smooth=0.4,
+                     detail=30.0, steep=70.0, outline='rect', corner=0.0, margin=3.0, stand='plate', thick=5.0, foot=25.0, lean=3.0, lay_p='one', lay_n='flat',
+                     wall=5.0, floor=2.0, wall_n=3.0, sil_wall=8.0, sil_floor=8.0, mark=2.0, fill_text=True, density=1.1, draft=5.0, color='#f2b632', fine=2,
+                     im_rot=0, im_flip=False, im_crop_l=0.0, im_crop_r=0.0, im_crop_t=0.0, im_crop_b=0.0, im_auto=True, im_bright=0.0, im_contrast=0.0,
+                     im_gamma=1.0, im_invert=False, im_levels=0, im_blur=0.0)
+SLOW = {'relief'}                               # rechnet laenger: Vorschau im Hintergrund, das Teil danach aus demselben Ergebnis (hc.mechmode)
+HELP['relief'] = ('Aus einem Bild wird ein Relief zum Gießen. Die Figur steht räumlich heraus, alles dahinter bleibt flach. „Positive Form“ gießt du direkt mit Gips aus, mit der '
+                  '„Negativen Form“ machst du dir zuerst eine biegsame Form aus Silikon.')
+PRINT['relief'] = ('Liegend drucken, ohne Stützen, mit 0,08 bis 0,12 mm Schichthöhe: So werden die Stufen im Relief fein. Zum Gießen auf „Info“ '
+                   'klicken. Form und Keil trennt „Objekte separieren“.')
+_RL = lambda *k: (lambda d: d.get('kind') in k)     # noqa: E731
+_RL_FORM = _RL('pos', 'neg')
+_RL_LOOK = lambda *k: (lambda d: d.get('look') in k)     # noqa: E731
+_RL_FIG = lambda d: d.get('bg') == 'flat' or d.get('outline') == 'motif'     # noqa: E731
+_RL_RECT = lambda d: d.get('outline') == 'rect'     # noqa: E731
+_RL_STAND = lambda d: d.get('outline') == 'rect' and d.get('stand') == 'stand'     # noqa: E731
+FIELDS['relief'] = [
+    _hd('Art der Form'), _ch('kind', rlf.KINDS, 3, rebuild=True), _nt(lambda d: T(rlf.ABOUT[d['kind']])),
+    _hd('Bild'),
+    dict(t='button', label='Bild wählen …', act='vase_img_pick'),
+    dict(t='button', label='Bild bearbeiten …', act='vase_img_edit', when=lambda d: bool(d.get('img'))),
+    dict(t='button', label='Leeren Rand abschneiden', act='relief_trim', when=lambda d: bool(d.get('img')) and d.get('bg') == 'flat'),
+    _nt(lambda d: (T('Bild: %s') % d['img_name']) if d.get('img') else T('Noch kein Bild gewählt, darum zeigt das Beispiel die HoneyCAD-Biene.')),
+    _nt('Das Bild ist zugeschnitten. Ändern kannst du das unter „Bild bearbeiten“.',
+        when=lambda d: bool(d.get('img')) and any(d.get('im_crop_' + s) for s in 'lrtb')),
+    _sl('width', 'Breite des Bildes', 20.0, 400.0, 1.0, nd=1),
+    _hd('Relief'), _ch('look', rlf.LOOKS, 3, rebuild=True), _nt(lambda d: T(rlf.ABOUT_LOOK[d['look']])),
+    _nt(rlf.ai_text, when=_RL_LOOK('form', 'scene')),
+    _sl('rise', 'Figur steht heraus um', 2.0, 60.0, 0.5, nd=2, when=_RL_LOOK('form')),
+    _sl('rise', 'Höhe des Reliefs', 2.0, 60.0, 0.5, nd=2, when=_RL_LOOK('scene')),
+    _sl('depth', 'Tiefe (Reliefhöhe)', 0.4, 15.0, 0.1, nd=2, when=_RL_LOOK('tone')),
+    _sl('ink', 'Details herausheben', 0.0, 6.0, 0.1, nd=2, when=_RL_LOOK('form', 'scene')),
+    _sl('faint', 'Schwache Details verstärken', 0.0, 100.0, 5.0, nd=0, unit='%', when=_RL_LOOK('form', 'scene')),
+    _nt('Viele kleine Einzelheiten im Bild? 8 bis 10 mm Höhe und 1,5 bis 2,5 mm Details zeigen dann mehr als eine hohe Figur.',
+        when=_RL_LOOK('form', 'scene')),
+    _sl('puff', 'Wölbung', 0.0, 200.0, 5.0, nd=0, unit='%', when=_RL_LOOK('form', 'scene')),
+    _nt('0 % = so, wie die KI es schätzt. Mehr hebt Rundungen wie Nase, Wangen und Arme stärker heraus und macht große Stufen kleiner.',
+        when=_RL_LOOK('form', 'scene')),
+    _sl('brim', 'Kanten der Figur abrunden', 0.0, 25.0, 0.5, nd=1, when=_RL_LOOK('form')),
+    _sl('back', 'Flaches Relief rundherum', 0.0, 10.0, 0.1, nd=2, when=_RL_LOOK('form')),
+    _sl('near', 'Grenze der Figur (minus = mehr gehört dazu)', -100.0, 100.0, 5.0, nd=0, unit='%', when=_RL_LOOK('form')),
+    _sl('lift', 'Motiv hebt sich ab um', 0.0, 90.0, 5.0, nd=0, unit='%', when=lambda d: d.get('look') == 'tone' and d.get('bg') == 'flat'),
+    _sl('detail', 'Feine Zeichnung betonen', 0.0, 100.0, 5.0, nd=0, unit='%', when=_RL_LOOK('tone')),
+    _ck('im_invert', 'Dunkel wird hoch (statt hell)'),
+    _sl('smooth', 'Rauschen glätten', 0.0, 3.0, 0.05, nd=2),
+    _hd('Hintergrund'),
+    _ch('bg', rlf.BG, 2, rebuild=True),
+    _nt('Der einfarbige oder durchsichtige Hintergrund wird zur glatten Platte, und das Motiv steht davor. Gut für Figuren und Logos.', when=lambda d: d.get('bg') == 'flat'),
+    _nt('Auch der Hintergrund wird zum Relief. Gut für Fotos und Landschaften.', when=lambda d: d.get('bg') != 'flat'),
+    _sl('bg_tol', 'Hintergrund: erlaubter Farbunterschied', 1.0, 50.0, 1.0, nd=0, unit='%', when=_RL_FIG),
+    _ck('bg_in', 'Auch eingeschlossene Stellen sind Hintergrund', when=_RL_FIG),
+    _sl('speck', 'Kleine Flecken weglassen bis', 0.0, 100.0, 0.5, nd=1, unit='mm²', when=_RL_FIG),
+    _hd('Umriss'), _ch('outline', rlf.OUTLINES, 3, rebuild=True),
+    _sl('corner', 'Ecken abrunden', 0.0, 100.0, 0.5, nd=1, when=lambda d: _RL_RECT(d) and not _RL_STAND(d)),
+    _sl('margin', 'Rand um das Motiv', 0.5, 40.0, 0.5, nd=1, when=lambda d: d.get('outline') == 'motif'),
+    _hd('Platte hinter dem Relief'), _ch('stand', rlf.STANDS, 2, rebuild=True, when=_RL_RECT),
+    _sl('thick', 'Dicke der Platte (Rand über dem Bild)', 1.0, 60.0, 0.5, nd=2, when=lambda d: not _RL_STAND(d)),
+    _sl('thick', 'Dicke oben', 1.0, 60.0, 0.5, nd=2, when=_RL_STAND),
+    _sl('foot', 'Dicke unten (Standfläche)', 5.0, 120.0, 0.5, nd=2, when=_RL_STAND),
+    _sl('lean', 'Neigung nach hinten', 0.0, 20.0, 0.5, nd=1, unit='°', when=_RL_STAND),
+    _nt('Unten dicker als oben: So steht das fertige Bild von selbst. Ab wann es kippt, steht unter der Vorschau.', when=_RL_STAND),
+    _ch('lay_p', rlf.LAYS, 2, rebuild=True, when=lambda d: _RL_STAND(d) and d.get('kind') == 'pos'),
+    _ch('lay_n', rlf.LAYS, 2, rebuild=True, when=lambda d: _RL_STAND(d) and d.get('kind') == 'neg'),
+    _nt('Boden schräg: ein Teil, das beim Gießen gerade steht. Mit Keil: Das Bild wird waagerecht gedruckt und dadurch glatter; zum Gießen kommt die Form auf '
+        'den Keil, mit der flachen Seite an den Anschlag.', when=lambda d: _RL_STAND(d) and d.get('kind') == 'pos'),
+    _nt('Mit Keil brauchst du deutlich weniger Silikon: Es ist dann überall gleich dick. Zum Gießen kommt die Silikonform auf den Keil, damit der Gips '
+        'gerade steht.', when=lambda d: _RL_STAND(d) and d.get('kind') == 'neg'),
+    _hd('Kasten', when=_RL_FORM),
+    _sl('wall', 'Breite des Rahmens', 1.2, 40.0, 0.5, nd=2, when=_RL('pos')),
+    _sl('wall_n', 'Wand des Kastens', 1.2, 20.0, 0.2, nd=2, when=_RL('neg')),
+    _sl('floor', 'Boden an der dünnsten Stelle', 0.8, 20.0, 0.2, nd=2, when=_RL_FORM),
+    _sl('sil_wall', 'Silikon am Rand', 3.0, 40.0, 0.5, nd=1, when=_RL('neg')),
+    _sl('sil_floor', 'Silikon über dem Bild', 3.0, 40.0, 0.5, nd=1, when=_RL('neg')),
+    _nt('Der Hersteller Smooth-On rät zu rund 1 cm. 8 mm sparen Silikon und reichen, wenn die Form flach aufliegt.', when=_RL('neg')),
+    _hd('Füllmenge', when=_RL_FORM),
+    _sl('mark', 'Markierung innen: so weit unter dem Rand', 0.0, 10.0, 0.5, nd=2, when=_RL_FORM),
+    _nt('Innen läuft eine kleine Stufe rundherum: höchstens bis dorthin gießen, dann hat die Platte genau ihre eingestellte Dicke. 0 = ohne Stufe, bis zum Rand.',
+        when=_RL_FORM),
+    _ck('fill_text', 'Füllmenge außen aufdrucken', when=_RL_FORM),
+    _nt('Steht vorn auf der Seite, 0,4 mm erhaben, mit etwas Reserve für Reste im Becher.', when=_RL('pos')),
+    _nt('Außen steht das Silikon in Gramm. Innen steht, wie viel später in die Silikonform kommt: Die Zahl drückt sich in ihre Seite ein.', when=_RL('neg')),
+    _sl('density', 'Dichte des Silikons', 0.5, 3.0, 0.01, nd=2, unit='g/cm³', when=_RL('neg')),
+    _hd('Aus der Form lösen'),
+    _sl('draft', 'Schräge der Seiten', 0.0, 20.0, 0.5, nd=1, unit='°'),
+    _sl('steep', 'Steilste Flanke im Relief', 45.0, 85.0, 1.0, nd=0, unit='°'),
+    _nt('Aus einer starren Form kommt der Guss nur heraus, wenn sich alles nach oben öffnet: 3 bis 5° an den Seiten. Weniger steile Flanken lösen sich '
+        'leichter, das Bild wird dafür weicher.'),
+]
+EXTRA['relief'] = [f for f in EXTRA['vase'] if f.get('k') in ('im_rot', 'im_flip', 'im_crop_l', 'im_crop_r', 'im_crop_t', 'im_crop_b', 'im_auto', 'im_bright', 'im_contrast',
+                                                             'im_gamma', 'im_levels') or f.get('text') in ('Zuschnitt', 'Helligkeit')]
+EXTRA['relief'].insert(-1, _nt('Bei den Details und im flachen Relief wird Helles hoch, Dunkles bleibt tief. Mit „Mitteltöne“ bekommen dunkle oder helle Bereiche mehr Tiefe.'))
+EXTRA['relief'].append(_nt('Stufen machen aus dem Bild wenige klare Ebenen.'))
+
+
 class _TooBig(Exception):
     pass
 
@@ -1164,7 +1261,7 @@ def norm(defn):
         st = 'planet'
     o = default(st)
     o.update({k: v for k, v in (defn or {}).items() if k in o})
-    if st == 'vase':
+    if 'img' in o:
         o['img'] = o['img'] if isinstance(o['img'], str) else ''
         o['img_name'] = str(o['img_name'])[:80] if o['img'] else ''
     for f in all_fields(st):
@@ -1195,6 +1292,21 @@ def norm(defn):
     if not (isinstance(o.get('color'), str) and o['color'].startswith('#') and len(o['color']) == 7):
         o['color'] = DEF[st]['color']
     return o
+
+
+def with_image(d, path):
+    """Bilddatei in die Einstellungen legen (Vase, Relief aus Bild). MechError, wenn sie sich nicht lesen laesst."""
+    d = norm(d)
+    more = dict(img=vc.image_load(path, alpha=d['style'] == 'relief')[0], img_name=os.path.basename(path))
+    if d['style'] == 'vase':
+        more['deco'] = 'image'
+    else:                                                        # neues Bild: Zuschnitt und Drehung des alten passen nicht mehr
+        more.update({k: DEF['relief'][k] for k in ('im_rot', 'im_flip', 'im_crop_l', 'im_crop_r', 'im_crop_t', 'im_crop_b')})
+        more['bg'] = 'flat' if rlf.has_background(more['img']) else 'keep'
+        al = vc.image_alpha(more['img'])
+        if al is not None and float(np.min(al)) < 0.5:           # freigestellt: leerer Rand kostet nur Platz, die Figur wuerde winzig
+            more.update(rlf.trim(norm(dict(d, **more))) or {})
+    return norm(dict(d, **more))
 
 
 def preset_size(d, name):
@@ -1329,6 +1441,8 @@ def _calc(d):
         return ppc.pipe(d)
     if st == 'dice':
         return dic.dice(d)
+    if st == 'relief':
+        return rlf.relief(d)
     if st == 'bigletter':
         return bgl.build(d)
     if st == 'qr':
@@ -1584,13 +1698,22 @@ def make_obj(defn=None, name=None):
         o.touch()
         return o, res
     else:
-        arr = tri_array(res['mesh'])
+        arr = res.get('tris') if res.get('tris') is not None else tri_array(res['mesh'])
     o = sc.mesh_from_array(arr, d['color'], name or label(d['style']))
     o.params = dict(o.params or {}, mech=json.dumps(d))
     o.hole = d['style'] in HOLE_STYLES                     # Loch-Schraube: Ausschnitt-Werkzeug
     o.pos = [0.0, 0.0, o.size[2] / 2.0]
     o.touch()
     return o, res
+
+
+def quick_obj(defn=None, name=None):
+    """Fuer Generatoren in SLOW: sofort ein grobes Teil mit den richtigen Einstellungen; das Fenster rechnet es im Hintergrund fertig
+    (params['mech_draft'], siehe hc.mechmode.cmd_mech)."""
+    d = norm(defn)
+    o, _res = make_obj(dict(d, look='tone', fine=0), name)
+    o.params = dict(o.params, mech=json.dumps(d), mech_draft=True)
+    return o
 
 
 def is_mech(o):

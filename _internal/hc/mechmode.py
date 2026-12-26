@@ -15,7 +15,7 @@ from . import mechgen as mg
 from . import profiles as pr
 from .hollowmode import _ToolWin, _num, aero_sb
 
-PV_VIEWS = {'iso': (-32.0, 40.0), 'top': (0.0, 89.0), 'side': (0.0, 6.0)}
+PV_VIEWS = {'iso': (-32.0, 40.0), 'top': (0.0, 89.0), 'side': (0.0, 6.0), 'cast': (-22.0, 16.0), 'sil': (-22.0, 16.0)}
 XRAY_ALPHA = 0.3                                                 # Vorschau "X-Ray" (seit 0.114.1)
 
 
@@ -49,6 +49,10 @@ class MechMixin:
         self._mech_orig = mg.get(o)
         self._mech_changed = False
         self._mech_sig = None
+        self._mech_due = bool(o.params.get('mech_draft'))        # Teil wartet auf die Rechnung im Hintergrund (mg.SLOW)
+        self._mech_fresh = self._mech_due and o.id == getattr(self, '_mech_new_id', None)     # eben erst eingefuegt: Abbrechen nimmt es wieder weg
+        self._mech_changed = self._mech_fresh                    # ... und Einfuegen + Fertigrechnen sind EIN Rueckgaengig-Schritt
+        self._mech_new_id = None
         t = self._mech_win = _ToolWin(self, mg.label(self._mech_def['style']), 'Maße einstellen - das Teil baut sich sofort neu',
                                       'Fertig', lambda: self._mech_close(keep=True), lambda: self._mech_close(keep=False))
         t.name.configure(text=o.name)
@@ -58,7 +62,11 @@ class MechMixin:
         views = [('iso', 'Schräg'), ('top', 'Von oben'), ('side', 'Von der Seite'), ('xray', 'X-Ray')]
         if st0 == 'bigletter':                                   # dazu: wie gut jeder Buchstabe aufliegt, und wie alles auf der Platte liegt
             views = [('iso', 'Schräg'), ('top', 'Von oben'), ('side', 'Von der Seite'), ('xray', 'X-Ray'), ('grip', 'Halt'), ('plate', 'Druckplatte')]
-        t.preview_setup(views, self._mech_scene, cols=3 if len(views) > 4 else None)
+        if st0 == 'relief':                                      # dazu: was am Ende herauskommt, und die Silikonform dazwischen
+            from . import reliefcalc as rlf
+            views = [('iso', 'Schräg'), ('top', 'Von oben'), ('side', 'Von der Seite'), ('xray', 'X-Ray'), ('cast', 'Fertiger Guss'), ('sil', 'Silikonform')]
+            t.info_button(rlf.INFO_TITLE, rlf.INFO, rlf.INFO_NOTE)
+        t.preview_setup(views, self._mech_scene, cols=3 if len(views) > 4 else None, job=self._mech_jobs if st0 in mg.SLOW else None)
         t.pv['yaw'], t.pv['pitch'] = PV_VIEWS['iso']
         for key, b in t.pv['btn'].items():
             b._cmd = (lambda k=key: self._mech_view(k))
@@ -94,7 +102,25 @@ class MechMixin:
             self._mech_job = None
             if keep:
                 self._mech_apply()
-        if not keep and self._mech_changed and self._mech_obj() is not None:
+        if self._mech_due:                                       # es rechnet noch im Hintergrund: zu Ende rechnen lassen, dann uebernehmen
+            self._mech_due = False
+            if keep:
+                th = t.preview_thread()
+                if th is not None:
+                    self.configure(cursor='watch')
+                    th.join(60.0)
+                    self.configure(cursor='')
+                self._mech_apply()
+        if not keep and self._mech_fresh and self._mech_obj() is not None:
+            o = self._mech_obj()
+            self.objs.remove(o)
+            self.sel = [q for q in self.sel if q is not o]
+            if self.undo_stack:
+                self.undo_stack.pop()
+            self._selection_changed()
+            self.request_redraw()
+            self.hint('Generator: nicht eingefügt')
+        elif not keep and self._mech_changed and self._mech_obj() is not None:
             self._mech_def = self._mech_orig
             self._mech_apply(undo=False)
             if self.undo_stack:
@@ -124,6 +150,29 @@ class MechMixin:
             res = mg.build(self._mech_def)
         except mg.MechError as ex:
             raise hw.HollowError(i18n.T(str(ex)))
+        return self._mech_show(res)
+
+    def _mech_jobs(self):
+        """Vorschau im Hintergrund (Generatoren in mg.SLOW): erst rechnen, dann zeigen und dasselbe Ergebnis in den Entwurf uebernehmen"""
+        d = dict(self._mech_def)
+
+        def work():
+            try:
+                res = mg.build(d)
+                if res.get('tris') is None:                      # das Netz fuer den Entwurf gleich mit, sonst steht das Fenster dabei
+                    res['tris'] = mg.tri_array(res['mesh'])
+                return res
+            except mg.MechError as ex:
+                raise hw.HollowError(i18n.T(str(ex)))
+
+        def finish(res):
+            if self._mech_due and self._mech_win is not None and mg.norm(self._mech_def) == res['defn']:
+                self._mech_due = False
+                self._mech_job = self.after(30, self._mech_apply)
+            return self._mech_show(res)
+        return work, finish
+
+    def _mech_show(self, res):
         d = res['defn']
         own = d['color'] != mg.DEF[d['style']]['color']          # selbst gewaehlte Farbe: alles in dieser Farbe
         items = [(m, d['color'] if own or len(res['parts']) == 1 else c) for m, c, _n in res['parts']]
@@ -134,7 +183,15 @@ class MechMixin:
         if big:                                                  # zusammengebaut von vorn, auch wenn die Teile zum Drucken daneben liegen
             items = [(m, c) for m, c, _n in res['raw']['asm']]
 
+        relief = d['style'] == 'relief'
+
         def build(mode, side):
+            if relief and mode in ('cast', 'sil'):
+                from . import reliefcalc as rlf
+                asm = res['raw']['asm']
+                if mode == 'sil' and asm['sil'] is not None:
+                    return [(asm['sil'].rotate([0.0, 0.0, 180.0]), rlf.C_SIL)]          # mit der Mulde zum Licht
+                return [(asm['cast'], rlf.C_CAST)]
             if big and mode == 'grip':
                 return [(m, c) for m, c, _n in res['raw']['grip3d']]
             if big and mode == 'plate':
@@ -154,6 +211,9 @@ class MechMixin:
             self._mech_build()
             t.canvas.yview_moveto(y)
         t.preview_request(delay)
+        if self._mech_def['style'] in mg.SLOW:                   # erst rechnet die Vorschau im Hintergrund, dann kommt das Teil (_mech_jobs)
+            self._mech_due = True
+            return
         if self._mech_job is not None:
             try:
                 self.after_cancel(self._mech_job)
@@ -391,6 +451,14 @@ class MechMixin:
         t.help.configure(text=mg.HELP[st])
         t.w = {}
         self._mech_put(t, mg.FIELDS[st], d, self._mech_set)
+        if st == 'relief' and t.pv is not None:                  # Silikonform gibt es nur bei der negativen Form
+            b = t.pv['btn']['sil']
+            if d['kind'] == 'neg':
+                b.grid()
+            else:
+                b.grid_remove()
+                if t.pv['mode'] == 'sil':
+                    self._mech_view('cast')
         self._mech_sig = self._mech_visible(d)
         if mg.tol_used(d):                                       # Federn und Vasen haben kein Gegenstueck
             t.head('Toleranz')

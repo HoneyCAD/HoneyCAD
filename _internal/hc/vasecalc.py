@@ -161,16 +161,24 @@ def base_radius(d, TH, Z):
 _SRC, _EDIT = {}, {}
 
 
-def image_load(path):
-    """Bilddatei -> (Text fuer die Einstellungen (PNG, Graustufen, base64), Breite, Hoehe). Durchsichtiges wird weiss."""
-    from PIL import Image
+def image_load(path, alpha=False):
+    """Bilddatei -> (Text fuer die Einstellungen (PNG, Graustufen, base64), Breite, Hoehe). Durchsichtiges wird weiss; mit alpha
+    (Relief aus Bild) bleibt zusaetzlich gespeichert, wo das Bild durchsichtig war."""
+    from PIL import Image, ImageOps
     try:
         im = Image.open(path)
         im.load()
+        im = ImageOps.exif_transpose(im)                         # Handyfoto: aufrecht, so wie es ueberall gezeigt wird (seit 0.184.0)
+        if im.mode[:1] in 'IF':                                  # 16 Bit (Tiefenkarten): auf 0..255 bringen, sonst wird alles weiss
+            a = np.asarray(im, dtype=np.float64)
+            top = 65535.0 if im.mode[0] == 'I' and a.max() > 255.0 else max(1.0, float(a.max())) if im.mode[0] == 'F' else 255.0
+            im = Image.fromarray(np.clip(a / top * 255.0 + 0.5, 0, 255).astype(np.uint8), 'L')
     except Exception as ex:   # noqa
         raise MechError(T('Das Bild ließ sich nicht lesen (%s).') % (str(ex)[:80]))
+    clear = None
     if im.mode in ('RGBA', 'LA', 'P'):
         im = im.convert('RGBA')
+        clear = im.getchannel('A')
         bg = Image.new('RGBA', im.size, (255, 255, 255, 255))
         bg.alpha_composite(im)
         im = bg
@@ -179,6 +187,8 @@ def image_load(path):
         g.thumbnail((IMG_MAX, IMG_MAX), Image.LANCZOS)
     if min(g.size) < 4:
         raise MechError(T('Das Bild ist zu klein.'))
+    if alpha and clear is not None and clear.getextrema()[0] < 128:
+        g = Image.merge('LA', (g, clear.resize(g.size, Image.LANCZOS)))
     buf = io.BytesIO()
     g.save(buf, 'PNG', optimize=True)
     return base64.b64encode(buf.getvalue()).decode('ascii'), g.size[0], g.size[1]
@@ -210,6 +220,16 @@ def image_array(b64):
     return A
 
 
+def image_alpha(b64):
+    """Deckung 0..1 eines mit alpha=True gespeicherten Bildes oder None (nichts durchsichtig)"""
+    from PIL import Image
+    try:
+        im = Image.open(io.BytesIO(base64.b64decode(b64)))
+        return np.asarray(im.getchannel('A'), dtype=np.float64) / 255.0 if im.mode == 'LA' else None
+    except Exception:   # noqa
+        return None
+
+
 EDIT_KEYS = ('im_rot', 'im_flip', 'im_crop_l', 'im_crop_r', 'im_crop_t', 'im_crop_b', 'im_auto', 'im_bright', 'im_contrast', 'im_gamma',
              'im_invert', 'im_levels', 'im_blur')
 
@@ -224,6 +244,15 @@ def image_edit(d):
     out = _EDIT.get(key)
     if out is not None:
         return out
+    A = image_tone(image_geom(A, d), d)
+    if len(_EDIT) > 6:
+        _EDIT.clear()
+    _EDIT[key] = A
+    return A
+
+
+def image_geom(A, d, work=IMG_WORK):
+    """drehen, spiegeln, zuschneiden, auf hoechstens work Punkte verkleinern"""
     A = np.rot90(A, int(d['im_rot']) // 90 % 4)
     if d['im_flip']:
         A = A[:, ::-1]
@@ -233,14 +262,18 @@ def image_edit(d):
     if x1 - x0 >= 4 and y1 - y0 >= 4:
         A = A[y0:y1, x0:x1]
     h, w = A.shape
-    if max(h, w) > IMG_WORK:
+    if max(h, w) > work:
         from PIL import Image
-        k = IMG_WORK / float(max(h, w))
+        k = work / float(max(h, w))
         im = Image.fromarray((A * 255.0 + 0.5).astype(np.uint8), 'L').resize((max(4, int(w * k)), max(4, int(h * k))), Image.LANCZOS)
         A = np.asarray(im, dtype=np.float64) / 255.0
-    A = np.array(A, dtype=np.float64)
+    return np.array(A, dtype=np.float64)
+
+
+def image_tone(A, d, sel=None):
+    """Kontrast, Helligkeit, Gamma, umkehren, Stufen, glaetten -> 0..1. sel = nur diese Stellen bestimmen, was hell und dunkel ist"""
     if d['im_auto']:
-        lo, hi = np.percentile(A, 1.0), np.percentile(A, 99.0)
+        lo, hi = np.percentile(A if sel is None else A[sel], (1.0, 99.0))
         if hi - lo > 0.02:
             A = (A - lo) / (hi - lo)
     A = (A - 0.5) * 2.0 ** (float(d['im_contrast']) / 50.0) + 0.5 + float(d['im_bright']) / 200.0
@@ -253,11 +286,7 @@ def image_edit(d):
     if d['im_blur'] > 0.01:
         from scipy.ndimage import gaussian_filter
         A = gaussian_filter(A, float(d['im_blur']) * A.shape[1] / 256.0, mode='nearest')
-    A = np.clip(A, 0.0, 1.0)
-    if len(_EDIT) > 6:
-        _EDIT.clear()
-    _EDIT[key] = A
-    return A
+    return np.clip(A, 0.0, 1.0)
 
 
 def _sample(A, x, y, wrap_x=False, wrap_y=False):

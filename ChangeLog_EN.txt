@@ -2,6 +2,23 @@ HoneyCAD - Changes
 ==================
 (Latest version first. Only new features and important changes, each described briefly. German version: ChangeLog_DE.txt)
 
+0.184.2 - 2026-12-26
+- “Relief from image”: the fill amount is now printed on the outside of the mold, in grams on the box for silicone. The silicone mold also gets
+  the amount for the later cast pressed into its side. Below the preview you see how much plaster and water to mix.
+- A small step around the inside shows the maximum fill height, 2 mm below the rim (adjustable).
+- With “Outline of the motif” the walls of the mold no longer have folds in the bays.
+
+0.184.1 - 2026-12-26
+- “Relief from image”: the tip of the nose, the chin and other high spots stay round and are no longer cut off flat. The slider “Doming” now
+  makes curves such as nose, cheeks and arms stand out much more.
+
+0.184.0 - 2026-12-26
+- New in the menu “Mold”: “Relief from image”. A photo or PNG becomes a relief for casting: the figure stands out in 3D, everything around it
+  stays a normal, flat relief. An AI estimates the depth right on your PC, without internet and without a graphics card.
+- Three kinds: “Positive mold” to fill with plaster, “Negative mold” for a flexible silicone mold, or just the relief. Optionally thicker at
+  the bottom than at the top, so the finished image stands by itself.
+- Height, details, doming, frame, outline and more are adjustable. The preview also shows the finished cast and the silicone mold.
+
 0.183.0 - 2026-12-26
 - New generator “Dice” (tab “Special”): dice with pips or numbers and role-playing dice D4, D6, D8, D10, D12, D14, D16, D20, D24 and D30,
   single or as a set of seven. Size, rounding, pips, numbers and depth are adjustable, also in a second colour. All dice are designed to

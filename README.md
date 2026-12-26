@@ -67,7 +67,7 @@ Gedruckte Teile brauchen etwas Spiel, sonst klemmen sie. In HoneyCAD musst du da
 - **Im SVG-Generator:** ein Haken genügt, und alle Teile bekommen ringsum dieselbe Fuge. Aussparungen für Magnete haben ihr eigenes Spiel.
 - **Bei Schrauben:** HoneyCAD merkt sich den Wert, der zu deinem Drucker passt.
 
-### 76 Generatoren: Maße eintragen statt zeichnen
+### 77 Generatoren: Maße eintragen statt zeichnen
 Ein Generator baut dir ein fertiges Teil aus wenigen Zahlen. Regler ziehen oder Grundform wählen, und die Vorschau zeigt sofort
 das Ergebnis. Du kannst die Werte später jederzeit wieder ändern.
 
@@ -148,6 +148,13 @@ Es gibt acht Deckelarten: eingesteckt, übergestülpt, beidseitig, flach, aufges
 <td valign="top"><b>Negative Form</b><br>Für eine Silikonform: Die Figur steht auf ihrem Sockel in der Form, das Silikon (hier blau) füllt den Raum rundherum.</td>
 </tr>
 </table>
+
+### Relief aus Bild
+<p align="center"><img src="docs/bilder/relief_aus_bild.webp" alt="Aus dem Bild der Biene wird ein Relief: Vorlage, fertiger Guss, positive Gussform und Silikonform" width="640"></p>
+
+Aus einem Foto oder PNG **(1)** wird ein Relief, bei dem die Figur räumlich heraussteht **(2)**. Du gießt es direkt in der gedruckten Form
+**(3)** oder machst dir damit zuerst eine biegsame Form aus Silikon **(4)**. Eine KI schätzt die Tiefe auf deinem PC: Dein Bild wird
+nirgends hochgeladen, und eine Grafikkarte brauchst du dafür nicht.
 
 Vorschau und Schnitt zeigen die Form, bevor du sie baust. Danach liegen alle Teile druckfertig auf der Arbeitsplatte.
 
@@ -336,7 +343,7 @@ Printed parts need a little play, otherwise they jam. In HoneyCAD you don't have
 - **In the SVG Generator:** tick one box and all parts get the same gap all around. Recesses for magnets have their own play.
 - **For screws:** HoneyCAD remembers the value that suits your printer.
 
-### 76 generators: enter dimensions instead of drawing
+### 77 generators: enter dimensions instead of drawing
 A generator builds a finished part from a few numbers. Drag a slider or pick a basic shape and the preview shows the result at
 once. You can change the values again at any time.
 
@@ -417,6 +424,13 @@ There are eight kinds of lids: plug-in, slip-over, both, flat, screw-on, screw-i
 <td valign="top"><b>Negative mould</b><br>For a silicone mould: the figure stands on its base inside, and the silicone (blue here) fills the space around it.</td>
 </tr>
 </table>
+
+### Relief from image
+<p align="center"><img src="docs/bilder/relief_aus_bild.webp" alt="The picture of the bee becomes a relief: original, finished cast, positive mould and silicone mould" width="640"></p>
+
+A photo or PNG **(1)** becomes a relief in which the figure stands out in 3D **(2)**. You cast it straight in the printed mould **(3)**, or use
+it to make a flexible silicone mould first **(4)**. An AI estimates the depth on your PC: your image is not uploaded anywhere, and you do not
+need a graphics card for it.
 
 The preview and the cut view show the mould before you build it. Afterwards all parts lie on the work plane, ready to print.
 

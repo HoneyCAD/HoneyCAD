@@ -2,6 +2,23 @@ HoneyCAD - Änderungen
 =====================
 (Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben. Englische Fassung: ChangeLog_EN.txt)
 
+0.184.2 - 2026-12-26
+- „Relief aus Bild“: Außen an der Form steht jetzt die Füllmenge, beim Kasten für Silikon in Gramm. Auch die Silikonform bekommt die Menge für
+  den späteren Guss in ihre Seite gedrückt. Unter der Vorschau steht, wie viel Gips und Wasser du anmischst.
+- Innen zeigt eine kleine Stufe rundherum, wie hoch höchstens gegossen wird, 2 mm unter dem Rand (einstellbar).
+- Beim „Umriss des Motivs“ haben die Wände der Form keine Falten mehr in den Buchten.
+
+0.184.1 - 2026-12-26
+- „Relief aus Bild“: Nasenspitze, Kinn und andere hohe Stellen bleiben rund und werden nicht mehr flach abgeschnitten. Der Regler „Wölbung“ hebt
+  jetzt Rundungen wie Nase, Wangen und Arme deutlich stärker heraus.
+
+0.184.0 - 2026-12-26
+- Neu im Menü „Gussform“: „Relief aus Bild“. Aus einem Foto oder PNG wird ein Relief zum Gießen: Die Figur steht räumlich heraus, alles
+  rundherum bleibt ein normales, flaches Relief. Eine KI schätzt die Tiefe direkt auf deinem PC, ohne Internet und ohne Grafikkarte.
+- Drei Arten: „Positive Form“ zum Ausgießen mit Gips, „Negative Form“ für eine biegsame Gussform aus Silikon, oder nur das Relief. Auf Wunsch
+  unten dicker als oben, dann steht das fertige Bild von selbst.
+- Einstellbar sind Höhe, Details, Wölbung, Rahmen, Umriss und mehr. Die Vorschau zeigt auch den fertigen Guss und die Silikonform.
+
 0.183.0 - 2026-12-26
 - Neuer Generator „Würfel“ (Reiter „Spezial“): Spielwürfel mit Augen oder Zahlen und Rollenspiel-Würfel W4, W6, W8, W10, W12, W14, W16, W20,
   W24 und W30, einzeln oder als Satz mit sieben Stück. Größe, Rundung, Augen, Zahlen und Tiefe sind einstellbar, auch in zweiter Farbe. Alle

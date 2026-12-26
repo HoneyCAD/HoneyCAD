@@ -100,6 +100,7 @@ LIBRARY_SPECIAL = [
     ('Rundes Dach', 'roundroof', {}, (20, 20, 20), '#f08c2a'),
     ('Ikosaeder', 'icosa', {}, (20, 20, 20), '#3b8ee0'),
     ('Rohradapter', 'mech', {'style': 'pipe'}, (45.1, 45.1, 80.0), '#2fb36b'),            # hc.pipecalc (seit 0.182.0)
+    ('Relief aus Bild', 'mech', {'style': 'relief'}, (112.5, 102.2, 24.0), '#f2b632'),     # hc.reliefcalc (seit 0.184.0), auch im Menue Gussform
     ('Würfel', 'mech', {'style': 'dice'}, (20.0, 20.0, 20.0), '#27b5b0'),                 # hc.dicecalc (seit 0.183.0)
     ('Blindenschrift', 'mech', {'style': 'braille'}, (49.2, 14.5, 2.7), '#2b2b2b'),      # hc.braille (seit 0.117.0)
 ]

@@ -1,9 +1,9 @@
 {
-  "app": "0.183.0",
+  "app": "0.184.2",
   "format": "HoneyCAD-Profil",
   "generator": "Hirth-Verzahnung",
   "name": "Standard",
-  "saved": "2026-12-26 01:51:22",
+  "saved": "2026-12-26 08:16:15",
   "settings": {
     "base": 4.0,
     "bore": 6.0,

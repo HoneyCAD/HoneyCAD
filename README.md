@@ -174,7 +174,7 @@ Vorschau und Schnitt zeigen die Form, bevor du sie baust. Danach liegen alle Tei
   lassen sich direkt am Objekt anklicken und eintippen.
 - **Werkzeuge:** Kanten fasen, Zerschneider mit Passstiften, Stempel und Lineal.
 - **Import:** STL, OBJ, GLB (auf Wunsch mit Farben) und SVG. **Export:** STL, OBJ und 3MF – in Bambu Studio bleiben die Teile
-  einer Gruppe einzeln wählbar. Mehrere Teile speichert HoneyCAD auf Wunsch jedes in eine eigene Datei.
+  einer Gruppe einzeln wählbar, mehrfarbige Körper behalten ihre Farben. Mehrere Teile speichert HoneyCAD auf Wunsch jedes in eine eigene Datei.
 
 ### Add-ons: von Anfang an dabei und leicht erweiterbar
 Sechs eigene Add-ons sind schon eingeschaltet:
@@ -461,7 +461,7 @@ The preview and the cut view show the mould before you build it. Afterwards all 
   the object to type a new value.
 - **Tools:** chamfer edges, a cutter with alignment pins, stamps and a ruler.
 - **Import:** STL, OBJ, GLB (with colours if you like) and SVG. **Export:** STL, OBJ and 3MF – in Bambu Studio the parts of a
-  group stay individually selectable. Several parts can each be saved to a file of their own.
+  group stay individually selectable, and multi-coloured bodies keep their colours. Several parts can each be saved to a file of their own.
 
 ### Add-ons: included from the start and easy to extend
 Six add-ons of our own are already switched on:

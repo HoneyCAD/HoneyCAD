@@ -2,6 +2,10 @@ HoneyCAD - Änderungen
 =====================
 (Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben. Englische Fassung: ChangeLog_EN.txt)
 
+0.186.1 - 2026-12-26
+- 3MF-Export: Mehrfarbige Körper (zum Beispiel ein farbig importiertes Modell) behalten ihre Farben. Vorher kamen sie einfarbig in Bambu
+  Studio an. Die Filamentfarben stehen mit in der Datei: in Bambu Studio (ab 2.9.2) als Projekt öffnen.
+
 0.186.0 - 2026-12-26
 - Zahlen stehen jetzt überall mit Punkt (2.5 mm), auch auf Deutsch, in Zeichnungen und Mal-Anleitungen. Große Zahlen trennt ein
   Leerzeichen (1 954 004). Beim Eintippen gehen Punkt und Komma.

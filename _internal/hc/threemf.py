@@ -14,6 +14,8 @@ Aufbau (Bauplan aus dem Quellcode von Bambu Studio 02.07.01.62, siehe WISSEN/3MF
   werden zusammen EIN Objekt - sonst fiele z. B. ein aufgesetzter Hut einzeln auf die Platte.
 - Metadata/model_settings.config gibt Objekt- und Teilnamen und je Teil die Filamentnummer (extruder). Gleiche oder fast
   gleiche Farben (CIELAB-Abstand bis DE_SAME) teilen sich ein Filament.
+- Mehrfarbige Körper (Farbe je Dreieck: farbig importierte Modelle, gerundete mehrfarbige Gruppen) sind EIN Teil, dessen
+  Dreiecke bemalt sind (paint_color); dann stehen auch die Filamentfarben in der Datei (project_settings.config, seit 0.186.1).
 - KEINE Farbdaten (kein basematerials/colorgroup): Bambu Studio 2.7/2.8 liest sie nicht bzw. bemalt mit colorgroup jede
   Fläche; ab 2.9.1 löschen Dateifarben alle extruder-Werte. Die Farben stellt der Nutzer in Bambu Studio ein - HoneyCAD zeigt
   nach dem Export, welches Filament welche Farbe und welche Teile hat.
@@ -28,6 +30,7 @@ from xml.sax.saxutils import escape
 
 import numpy as np
 
+from . import csg
 from . import hollow as hw
 from . import scene as sc
 
@@ -55,9 +58,9 @@ class ExportError(Exception):
 
 # ------------------------------------------------------------------ Teile sammeln
 def _leaves(o, col=None):
-    """Teile eines Objekts als (Objekt, Farbe): eine Gruppe wird in ihre Teile zerlegt (verschachtelte Gruppen auch), alles
-    andere bleibt ganz (ein zusammengefügter oder gerundeter Körper ist bewusst ein Körper). Eine umgefärbte Gruppe zeigt
-    HoneyCAD einfarbig - dann bekommen alle ihre Teile diese Farbe (die äußerste Gruppe gilt)."""
+    """Teile eines Objekts als (Objekt, Farbe, Körper oder None, einfarbig, Versatz): eine Gruppe wird in ihre Teile zerlegt
+    (verschachtelte Gruppen auch), alles andere bleibt ganz (ein zusammengefügter oder gerundeter Körper ist bewusst ein Körper). Eine umgefärbte
+    Gruppe zeigt HoneyCAD einfarbig - dann bekommen alle ihre Teile diese Farbe (die äußerste Gruppe gilt, einfarbig = True)."""
     if o.kind == 'group':
         col = col or o.recolor
         out = []
@@ -68,7 +71,7 @@ def _leaves(o, col=None):
             if abs(offset.offs(o)) > 1e-12:
                 out = _offset_leaves(o, out, offset.clean(o.params.get('offs')))
             return out
-    return [(o, col or o.color, None)]
+    return [(o, col or o.color, None, col is not None, 0.0)]
 
 
 def _offset_leaves(g, leaves, d):
@@ -90,15 +93,47 @@ def _offset_leaves(g, leaves, d):
 
         def grow(M):
             return offset.offset_manifold(M, d)
-    out = []
-    for p, c, M in leaves:
+    out, reach = [], max(abs(v) for v in (d if isinstance(d, tuple) else (d,)))
+    for p, c, M, mono, far in leaves:
         if p.hole:
             continue
         Mp = M if M is not None else hw.manifold_of(p)
         if any(up):
             Mp = grow(Mp)
-        out.append((p, c, Mp ^ O))
+        out.append((p, c, Mp ^ O, mono, far + reach))
     return out
+
+
+def _part_colors(p, c, M0, mono, far=0.0):
+    """Körper und Farben eines Teils -> (Körper, Farbe, Bemalung oder None). Bemalung (seit 0.186.1) nur bei mehreren Farben:
+    dict(pal = Farben (Nummer 0 = Farbe des Teils, auch für Schnittflächen), id = Kennungen der eigenen Dreiecke im Körper oder None,
+    A, ci = Dreiecke und Nummern der Quelle, r = Suchradius dazu). Die Nummer steckt als Eigenschaft in den Punkten des Körpers und
+    überlebt so das Abziehen von Löchern und Nachbarteilen."""
+    A, cols = sc.world_tri_array(p)
+    A = np.asarray(A, dtype=np.float64)
+    if mono:
+        cols = None
+    if isinstance(cols, str):
+        c, cols = cols, None
+    if cols is not None:
+        used = {h: _hex(h or c) for h in set(cols)}
+        if len(set(used.values())) < 2:
+            c, cols = next(iter(used.values()), c), None
+    if cols is None:
+        return (M0 if M0 is not None else hw.manifold_from_tris(A)), c, None
+    pal = [_hex(c)]
+    pal += sorted(set(used.values()) - set(pal))
+    num = {h: pal.index(x) for h, x in used.items()}
+    ci = np.fromiter((num[h] for h in cols), dtype=np.int64, count=len(cols))
+    paint = dict(pal=pal, id=None, A=A, ci=ci, r=0.05)
+    if M0 is not None:                                    # Gruppe mit Toleranz: die Flächen sind neu - Farbe des nächsten alten Dreiecks
+        paint['r'] += 3.0 * far
+        return M0, c, paint
+    M = csg.manifold_from_arrays(A, ci)
+    if M is None:
+        return hw.manifold_from_tris(A), c, paint
+    paint['id'] = set(np.asarray(M.to_mesh().run_original_id).tolist())
+    return M, c, paint
 
 
 def _union(ms):
@@ -158,14 +193,14 @@ def collect(objs, apply_holes=True):
     for o in objs:
         if o.hole:
             continue
-        leaves = [(p, c, M0) for p, c, M0 in _leaves(o) if not p.hidden]
-        H = _union([M0 if M0 is not None else hw.manifold_of(p) for p, _c, M0 in leaves if p.hole])
+        leaves = [q for q in _leaves(o) if not q[0].hidden]
+        H = _union([M0 if M0 is not None else hw.manifold_of(p) for p, _c, M0, *_m in leaves if p.hole])
         parts = []
-        for p, c, M0 in leaves:
+        for p, c, M0, mono, far in leaves:
             if p.hole:
                 continue
             try:
-                M = M0 if M0 is not None else hw.manifold_of(p)
+                M, c, paint = _part_colors(p, c, M0, mono, far)
             except hw.HollowError as ex:
                 raise ExportError('„%s“ in „%s“: %s' % (p.name, o.name, ex))
             for X in (H, H_top):
@@ -173,7 +208,8 @@ def collect(objs, apply_holes=True):
                     M = M - X
             if M.is_empty() or M.volume() < 1e-6:
                 continue
-            parts.append(dict(name=p.name or '', color=_hex(c), M=M, box=_box(M), slot=_slot(p, c), free=no_support(p)))
+            parts.append(dict(name=p.name or '', color=_hex(c), M=M, box=_box(M), slot=0 if paint else _slot(p, c), free=no_support(p),
+                              paint=paint))
         if parts:
             B = np.array([p['box'] for p in parts])
             singles.append(dict(name=o.name or '', parts=parts, box=np.r_[B[:, :3].min(0), B[:, 3:].max(0)]))
@@ -224,10 +260,59 @@ def _slot(p, col):
     return s
 
 
+def _tri_ids(M, paint):
+    """Nummer der Farbe je Dreieck (Reihenfolge wie _mesh); Schnittflächen bekommen 0 = die Farbe des Teils"""
+    m = M.to_mesh()
+    T = np.asarray(m.tri_verts, dtype=np.int64).reshape(-1, 3)
+    P = np.asarray(m.vert_properties, dtype=np.float64)
+    n = len(paint['pal'])
+    if paint['id'] is not None:
+        ci = np.rint(P[T[:, 0], 3]).astype(np.int64) if P.shape[1] > 3 else np.zeros(len(T), dtype=np.int64)
+        own = np.zeros(len(T), dtype=bool)
+        at = np.asarray(m.run_index, dtype=np.int64) // 3
+        for k, i in enumerate(np.asarray(m.run_original_id).tolist()):
+            if i in paint['id']:
+                own[at[k]:at[k + 1]] = True
+        return np.where(own & (ci >= 0) & (ci < n), ci, 0)
+    from . import offset
+    if not offset.HAVE_NUMBA:
+        return np.zeros(len(T), dtype=np.int64)
+    A = paint['A']
+    keep = np.linalg.norm(np.cross(A[:, 1] - A[:, 0], A[:, 2] - A[:, 0]), axis=1) > 1e-12
+    V0, T0 = A[keep].reshape(-1, 3), np.arange(3 * int(keep.sum()), dtype=np.int64).reshape(-1, 3)
+    _d, near = offset.nearest(P[:, :3][T].mean(1), V0, T0, paint['r'])
+    return np.where(near >= 0, paint['ci'][keep][np.maximum(near, 0)], 0)
+
+
+def _paint_filaments(p, fil, labs, de_same):
+    """Filamente für ein mehrfarbiges Teil: größte Fläche zuerst, ähnliche Farben teilen sich eines (höchstens PAINT_MAX, dann zählt
+    die ähnlichste). Setzt p['nums'] = Filament je Dreieck und p['filament'] = das mit der meisten Fläche."""
+    ci, pal = _tri_ids(p['M'], p['paint']), p['paint']['pal']
+    V, T = _mesh(p['M'])
+    ar = np.linalg.norm(np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]]), axis=1)
+    area = np.bincount(ci, weights=ar, minlength=len(pal))
+    used = np.bincount(ci, minlength=len(pal)) > 0
+    num = np.zeros(len(pal), dtype=np.int64)
+    for j in np.argsort(-area, kind='stable').tolist():
+        if not used[j]:
+            continue
+        L = _lab(pal[j])
+        dist = [float(np.linalg.norm(L - l2)) if l2 is not None else 1e9 for l2 in labs]
+        k = int(np.argmin(dist)) if dist else -1
+        if k < 0 or (dist[k] > de_same and len(fil) < PAINT_MAX):
+            fil.append(pal[j])
+            labs.append(L)
+            k = len(fil) - 1
+        num[j] = k + 1
+    p['nums'] = num[ci]
+    p['filament'] = int(np.argmax(np.bincount(p['nums'], weights=ar)))
+
+
 def assign_filaments(objects, de_same=DE_SAME):
     """Jedem Teil ein Filament (1, 2, ...) nach seiner Farbe, vergeben in der Reihenfolge des ersten Auftretens; fast gleiche
     Farben teilen sich eines. Teile mit festem Steckplatz (slot, seit 0.138.0) bekommen genau diese Nummer; die anderen
-    teilen sich bei gleicher Farbe einen Steckplatz oder kommen hinten dazu. -> Liste der Filamentfarben"""
+    teilen sich bei gleicher Farbe einen Steckplatz oder kommen hinten dazu. Mehrfarbige Teile (paint, seit 0.186.1) bekommen ihre
+    Nummern je Dreieck (nums). -> Liste der Filamentfarben"""
     fil, labs = [], []
     slots = {}
     for ob in objects:
@@ -242,6 +327,9 @@ def assign_filaments(objects, de_same=DE_SAME):
         for p in ob['parts']:
             if p.get('slot'):
                 p['filament'] = int(p['slot'])
+                continue
+            if p.get('paint'):
+                _paint_filaments(p, fil, labs, de_same)
                 continue
             L = _lab(p['color'])
             k = next((i for i, l2 in enumerate(labs) if l2 is not None and float(np.linalg.norm(L - l2)) <= de_same), None)
@@ -325,11 +413,17 @@ def _shield(V, F, zones):
 NO_SUP = ' paint_supports="8"'
 
 
-def _mesh_xml(M, zones=()):
+def _mesh_xml(M, zones=(), nums=None, base=0):
+    """Netz als XML; nums = Filament je Dreieck (mehrfarbiges Teil): alles außer base wird bemalt -> (Text, Dreiecke)"""
     V, T = _mesh(M)
     S = _num(V)
     verts = '\n'.join('<vertex x="%s" y="%s" z="%s"/>' % tuple(r) for r in S.tolist())
-    if zones:
+    if nums is not None:
+        tag = [''] + ['' if k == base else ' paint_color="%s"' % paint_code(k) for k in range(1, int(nums.max()) + 1)]
+        sup = _shield(V, T, zones).tolist() if zones else [False] * len(T)
+        tris = '\n'.join('<triangle v1="%d" v2="%d" v3="%d"%s%s/>' % (*r, tag[k], NO_SUP if q else '')
+                         for r, k, q in zip(T.tolist(), nums.tolist(), sup))
+    elif zones:
         tris = '\n'.join('<triangle v1="%d" v2="%d" v3="%d"%s/>' % (*r, NO_SUP if q else '') for r, q in zip(T.tolist(), _shield(V, T, zones).tolist()))
     else:
         tris = '\n'.join('<triangle v1="%d" v2="%d" v3="%d"/>' % tuple(r) for r in T.tolist())
@@ -549,10 +643,22 @@ def mix_rows(tab):
     return ';'.join(rows)
 
 
+def _project_json(tab):
+    """Metadata/project_settings.config: Farben, Material und Mischungen der Filamente (Bambu Studio ab 2.9.2)"""
+    import json
+    ps = dict(filament_colour=[f[0].upper() for f in tab['f']], filament_type=[f[1] for f in tab['f']])
+    if tab['m']:
+        ps['mixed_filament_definitions'] = mix_rows(tab)
+    elif len(tab['f']) > 1:
+        # Bambu Studio (2.9.2, Plater::apply_external_mixed_filaments) uebernimmt die Farben der Rollen aus fremden Dateien NUR,
+        # wenn mindestens eine Mischung drinsteht - sonst zeigt es die zuletzt benutzten Filamente. Diese hier benutzt niemand.
+        ps['mixed_filament_definitions'] = mix_rows(dict(m=[[50, 50] + [0] * (len(tab['f']) - 2)]))
+    return json.dumps(ps, indent=1).encode('utf-8')
+
+
 def export_mixed(path, tab, parts):
     """3MF mit Bemalung und Mischtabelle -> (Dreiecke, Übersicht wie export, dazu mixed=True). parts = [(Name, Dreiecke (Welt-mm),
     Filament-Nummer je Dreieck[, Stützensperren])], tab = dict(f=[(hex, Material, Name)], m=[Anteile in %], c=Anzeigefarben)"""
-    import json
     from .version import VERSION
     from .i18n import T
     tmp = path + '.tmp'
@@ -589,14 +695,7 @@ def export_mixed(path, tab, parts):
                                '      <metadata key="extruder" value="%d"/>\n    </part>\n  </object>\n' % (nid, nm, base, nid - 1, nm, base))
                 f.write((' </resources>\n <build>\n%s\n </build>\n</model>\n' % '\n'.join(items)).encode('utf-8'))
             z.writestr(_zinfo('Metadata/model_settings.config'), (HEAD + '<config>\n%s</config>\n' % ''.join(cfg)).encode('utf-8'))
-            ps = dict(filament_colour=[f[0].upper() for f in tab['f']], filament_type=[f[1] for f in tab['f']])
-            if tab['m']:
-                ps['mixed_filament_definitions'] = mix_rows(tab)
-            elif len(tab['f']) > 1:
-                # Bambu Studio (2.9.2, Plater::apply_external_mixed_filaments) uebernimmt die Farben der Rollen aus fremden Dateien NUR,
-                # wenn mindestens eine Mischung drinsteht - sonst zeigt es die zuletzt benutzten Filamente. Diese hier benutzt niemand.
-                ps['mixed_filament_definitions'] = mix_rows(dict(m=[[50, 50] + [0] * (len(tab['f']) - 2)]))
-            z.writestr(_zinfo('Metadata/project_settings.config'), json.dumps(ps, indent=1).encode('utf-8'))
+            z.writestr(_zinfo('Metadata/project_settings.config'), _project_json(tab))
         os.replace(tmp, path)
     finally:
         if os.path.exists(tmp):
@@ -605,7 +704,7 @@ def export_mixed(path, tab, parts):
 
 
 def export(path, objs, apply_holes=True):
-    """3MF schreiben -> (Dreiecke, Übersicht dict(objects, parts, filaments=[dict(n, color, parts=[Namen])]))"""
+    """3MF schreiben -> (Dreiecke, Übersicht dict(objects, parts, filaments=[dict(n, color, parts=[Namen])], painted))"""
     from .version import VERSION
     from .i18n import T
     if any(find_mix(o) is not None for o in objs if not o.hidden):     # Modelle aus dem CYMK Mischer (0.151.0)
@@ -614,6 +713,10 @@ def export(path, objs, apply_holes=True):
         return export_mixed(path, *_painted_parts(objs, apply_holes))
     obs = collect(objs, apply_holes)
     fil = assign_filaments(obs)
+    for p in (p for ob in obs for p in ob['parts'] if p.get('nums') is not None):
+        if int(p['nums'].min()) == int(p['nums'].max()):                                 # nur ähnliche Farben: ein Filament genügt
+            p['nums'] = None
+    painted = any(p.get('nums') is not None for ob in obs for p in ob['parts'])
     tmp = path + '.tmp'
     ntri, nid, items, cfg = 0, 0, [], []
     over = [dict(n=k + 1, color=c, parts=[]) for k, c in enumerate(fil)]
@@ -631,7 +734,7 @@ def export(path, objs, apply_holes=True):
                     for i, p in enumerate(ob['parts']):
                         nid += 1
                         pname = _clean(p['name'], T('Teil %d') % (i + 1))
-                        mx, nt = _mesh_xml(p['M'], p.get('free') or ())
+                        mx, nt = _mesh_xml(p['M'], p.get('free') or (), p.get('nums'), p['filament'])
                         ntri += nt
                         f.write(('<object id="%d" type="model" name=%s>\n%s\n</object>\n'
                                  % (nid, _attr(pname), mx)).encode('utf-8'))
@@ -640,7 +743,8 @@ def export(path, objs, apply_holes=True):
                                     '      <metadata key="name" value=%s/>\n'
                                     '      <metadata key="extruder" value="%d"/>\n    </part>\n'
                                     % (nid, _attr(pname), p['filament']))
-                        over[p['filament'] - 1]['parts'].append(pname)
+                        for k in (np.unique(p['nums']).tolist() if p.get('nums') is not None else [p['filament']]):
+                            over[k - 1]['parts'].append(pname)
                     nid += 1
                     f.write(('<object id="%d" type="model" name=%s>\n<components>\n%s\n</components>\n</object>\n'
                              % (nid, _attr(oname), '\n'.join(comps))).encode('utf-8'))
@@ -651,8 +755,10 @@ def export(path, objs, apply_holes=True):
                 f.write((' </resources>\n <build>\n%s\n </build>\n</model>\n' % '\n'.join(items)).encode('utf-8'))
             z.writestr(_zinfo('Metadata/model_settings.config'),
                        (HEAD + '<config>\n%s</config>\n' % ''.join(cfg)).encode('utf-8'))
+            if painted:
+                z.writestr(_zinfo('Metadata/project_settings.config'), _project_json(dict(f=[(c, 'PLA') for c in fil], m=[])))
         os.replace(tmp, path)
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)
-    return ntri, dict(objects=len(obs), parts=sum(len(ob['parts']) for ob in obs), filaments=over)
+    return ntri, dict(objects=len(obs), parts=sum(len(ob['parts']) for ob in obs), filaments=over, painted=painted)

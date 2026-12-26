@@ -2,6 +2,10 @@ HoneyCAD - Changes
 ==================
 (Latest version first. Only new features and important changes, each described briefly. German version: ChangeLog_DE.txt)
 
+0.186.1 - 2026-12-26
+- 3MF export: multi-coloured bodies (for example a model imported with colours) keep their colours. They used to arrive in Bambu Studio
+  in a single colour. The filament colours are in the file as well: open it as a project in Bambu Studio (2.9.2 or later).
+
 0.186.0 - 2026-12-26
 - Numbers now use a point everywhere (2.5 mm), in the German interface, in drawings and in painting guides too. Large numbers are
   separated by a space (1 954 004). When typing, both point and comma work.

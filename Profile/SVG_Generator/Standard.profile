@@ -1,9 +1,9 @@
 {
-  "app": "0.186.0",
+  "app": "0.186.1",
   "format": "HoneyCAD-Profil",
   "generator": "SVG_Generator",
   "name": "Standard",
-  "saved": "2026-12-26 19:53:07",
+  "saved": "2026-12-26 21:12:31",
   "settings": {
     "bg_auto": true,
     "bg_tol": 30,

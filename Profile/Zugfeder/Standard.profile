@@ -1,9 +1,9 @@
 {
-  "app": "0.186.0",
+  "app": "0.186.1",
   "format": "HoneyCAD-Profil",
   "generator": "Zugfeder",
   "name": "Standard",
-  "saved": "2026-12-26 19:53:07",
+  "saved": "2026-12-26 21:12:31",
   "settings": {
     "color": "#3b6fd6",
     "dm": 14.0,

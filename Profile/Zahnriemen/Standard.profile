@@ -1,9 +1,9 @@
 {
-  "app": "0.186.1",
+  "app": "0.186.2",
   "format": "HoneyCAD-Profil",
   "generator": "Zahnriemen",
   "name": "Standard",
-  "saved": "2026-12-26 21:12:31",
+  "saved": "2026-12-26 22:14:26",
   "settings": {
     "bore": 5.0,
     "bore2": 5.0,

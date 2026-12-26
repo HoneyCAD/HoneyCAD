@@ -2,6 +2,10 @@ HoneyCAD - Changes
 ==================
 (Latest version first. Only new features and important changes, each described briefly. German version: ChangeLog_DE.txt)
 
+0.186.2 - 2026-12-26
+- Tile “Relief from image” (tab “Special”): it now starts with “Relief only”, 200 % doming and a height of 5 mm, so it is a picture ready
+  to print. In the “Mold” menu everything stays as it was.
+
 0.186.1 - 2026-12-26
 - 3MF export: multi-coloured bodies (for example a model imported with colours) keep their colours. They used to arrive in Bambu Studio
   in a single colour. The filament colours are in the file as well: open it as a project in Bambu Studio (2.9.2 or later).

@@ -2,6 +2,10 @@ HoneyCAD - Änderungen
 =====================
 (Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben. Englische Fassung: ChangeLog_EN.txt)
 
+0.186.2 - 2026-12-26
+- Kachel „Relief aus Bild“ (Reiter „Spezial“): startet jetzt mit „Nur das Relief“, 200 % Wölbung und 5 mm Höhe, also gleich als Bild zum
+  Drucken. Im Menü „Gussform“ bleibt alles wie bisher.
+
 0.186.1 - 2026-12-26
 - 3MF-Export: Mehrfarbige Körper (zum Beispiel ein farbig importiertes Modell) behalten ihre Farben. Vorher kamen sie einfarbig in Bambu
   Studio an. Die Filamentfarben stehen mit in der Datei: in Bambu Studio (ab 2.9.2) als Projekt öffnen.

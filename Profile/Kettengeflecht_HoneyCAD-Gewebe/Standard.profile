@@ -1,9 +1,9 @@
 {
-  "app": "0.186.1",
+  "app": "0.186.2",
   "format": "HoneyCAD-Profil",
   "generator": "Kettengeflecht_HoneyCAD-Gewebe",
   "name": "Standard",
-  "saved": "2026-12-26 21:12:31",
+  "saved": "2026-12-26 22:14:26",
   "settings": {
     "bar": 1.4,
     "chamfer": true,

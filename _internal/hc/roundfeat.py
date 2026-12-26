@@ -31,6 +31,7 @@ LAST = {'missing': 0, 'info': '', 'eff': {}}
 SKIP_LOOSE = False         # True: lose Splitterteile nach der Rundung NICHT entfernen (nur zur Fehlersuche)
 _CACHE = {}
 _EFF = {}                  # wie _CACHE: {Kennung: verwendeter Radius}, wo er kleiner ist als gewuenscht
+_NETZ = {}                 # wie _CACHE: {Kennung: fillet.LAST['netz']} - wie gut das Runden ueber das Netz ging (seit 0.185.1)
 _PREV = {}                 # (kind, params) -> letztes Ergebnis (Einheitskoordinaten) fuer die Vorschau beim Ziehen
 PREVIEW = False            # True waehrend Ziehen an Griffen: nur das letzte Ergebnis skalieren (schnell), Ui rechnet beim Loslassen
 PREVIEW_SHARP = False      # dazu (Verlauf-Regler, 0.112.5): gibt es noch kein Ergebnis zum Skalieren, die Form ungerundet zeigen
@@ -235,13 +236,14 @@ def _msh_build(o):
     """Gerade Grundform ueber das Netzverfahren runden -> Vielecke in Einheitskoordinaten [[(x, y, z), ...], ...] oder None."""
     from . import scene as sc, fillet
     r, steps = o.params['rnda']
-    steps = max(1, int(steps))                              # (Schritte 0 = Fase: das Netzverfahren naehert sie mit EINEM Schritt)
+    fase, steps = int(steps) <= 0, max(1, int(steps))       # (Schritte 0 = Fase)
     S = sc.Obj(o.kind, (0.0, 0.0, 0.0), o.size, (0.0, 0.0, 0.0), params=_plain(o.params), new_id=False)
     mn, mx = S.aabb()
     r = min(float(r), 0.45 * min(mx[i] - mn[i] for i in range(3)))
     if r <= 1e-6:
         return None
-    res, n = fillet.round_obj(S, r, steps=int(steps))
+    res, n = fillet.round_obj(S, r, steps=int(steps), fase=fase)
+    LAST['netz'] = fillet.LAST.get('netz')
     if not n or not res:
         return None
     sz = [float(v) if abs(v) > 1e-12 else 1.0 for v in o.size]
@@ -1013,8 +1015,28 @@ def _drop_loose(V, faces):
 
 
 # ---------------------------------------------------------------- oeffentliche Schnittstelle
+def _kennung(o, mt):
+    pkey = (o.kind, tuple(sorted((k, v) for k, v in o.params.items() if k not in ('surf', 'offs', 'tolg'))), mt)   # (die Oberflaeche kommt spaeter drauf)
+    return pkey, pkey + (tuple(round(s, 9) for s in o.size),)
+
+
+def auf_mass(o, r):
+    """params['rnda'] auf das wirklich gerechnete Mass r setzen (es war mit dem gewuenschten nicht sauber zu machen, seit 0.185.1); das
+    fertige Ergebnis bleibt im Zwischenspeicher, gerechnet wird nichts"""
+    alt = _kennung(o, 'msh')
+    o.params['rnda'] = (float(r), int(o.params['rnda'][1]))
+    neu = _kennung(o, 'msh')
+    for d, i in ((_CACHE, 1), (_EFF, 1), (_NETZ, 1), (_PREV, 0)):
+        if alt[i] in d:
+            d[neu[i]] = d[alt[i]]
+    if neu[1] in _NETZ:
+        _NETZ[neu[1]] = None                                # (dieses Mass ist jetzt das gewuenschte)
+    o.touch()
+
+
 def base_polys(o):
     """Einheits-Polygone [(verts, None)] der gerundeten Grundform (gecacht), oder None (kein Merkmal / nicht unterstuetzt)."""
+    LAST['netz'] = None
     if not (o.params.get('rnd') or o.params.get('rnda')):
         return None
     from . import formdeform
@@ -1029,11 +1051,11 @@ def base_polys(o):
     if mt is None:
         LAST['missing'] = len(o.params.get('rnd') or ()) or 1
         return None
-    pkey = (o.kind, tuple(sorted((k, v) for k, v in o.params.items() if k not in ('surf', 'offs', 'tolg'))), mt)   # (die Oberflaeche kommt spaeter drauf)
-    key = pkey + (tuple(round(s, 9) for s in o.size),)
+    pkey, key = _kennung(o, mt)
     c = _CACHE.get(key)
     LAST['eff'] = _EFF.get(key, {}) if c is not None else {}
     if c is not None:
+        LAST['netz'] = _NETZ.get(key)
         return c
     if PREVIEW and pkey in _PREV:
         o._cache['rf_prev'] = True
@@ -1062,7 +1084,8 @@ def base_polys(o):
     if len(_CACHE) > 64:
         _CACHE.clear()
         _EFF.clear()
-    _CACHE[key], _EFF[key] = m, LAST['eff']
+        _NETZ.clear()
+    _CACHE[key], _EFF[key], _NETZ[key] = m, LAST['eff'], LAST.get('netz')
     if len(_PREV) > 64:
         _PREV.clear()
     _PREV[pkey] = m

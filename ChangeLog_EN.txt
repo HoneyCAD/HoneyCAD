@@ -2,6 +2,24 @@ HoneyCAD - Changes
 ==================
 (Latest version first. Only new features and important changes, each described briefly. German version: ChangeLog_DE.txt)
 
+0.185.1 - 2026-12-26
+- “Edge rounding” now gets many more extended, merged and imported parts clean. Before, it could hang for a long time and then leave many
+  edges sharp. Simple parts are done within a few seconds, difficult ones after about half a minute at most. The window stays usable while
+  it works.
+- If the chosen rounding does not fit, HoneyCAD picks a smaller one by itself. The bee tells you which one and where edges stayed sharp.
+  Before a part gets damaged, it is left unchanged.
+- Chamfers on such parts are now real chamfers, and multicolored parts keep their colors when rounded.
+- Fewer false dark edge lines on rounded faces of large parts.
+
+0.185.0 - 2026-12-26
+- New: “Duplication” (O key, new icon below “Snap to object”). Pull an arrow and the part lines up along X, Y or Z. Pull a ring and the copies are
+  placed in a circle around the pivot. The pivot moves in a straight line along X or Y.
+- Hold Shift and the part is not copied but extended in one piece. Rounded edges and holes are kept, and rows of holes or teeth can be
+  continued as a pattern.
+- Afterwards you can type the exact number, gap, angle and length next to the icon.
+- AI connection: two new tools, repeat_objects and extend_objects.
+- In low windows the icons on the right edge shrink so that all of them stay visible.
+
 0.184.3 - 2026-12-26
 - Important: changes in the generator window are now always saved. Until now, everything adjusted after the first few seconds could be lost.
   The same applies to long drags on sliders, to rounding edges and to placing new parts.

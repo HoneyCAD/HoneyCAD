@@ -6,7 +6,7 @@
 
 Aufruf:  honeycad --hc-worker <Aufgabe> <Eingabedatei> <Ausgabedatei>     (als Skript: python honeycad.py --hc-worker ...)
 Aufgaben: addon (Hilfsprozess eines Add-ons), ballround (Kantenabrundung zusammengefuegter Koerper, siehe hc.ballround), rollball (Rollkugel fuer einzelne Koerper, siehe
-hc.rollball), brep / brepd (exakte Rundung, siehe hc.brep).
+hc.rollball), netzrund / netzkette / netzalt (Kantenabrundung eines ganzen Netzes, siehe hc.netzrund), brep / brepd (exakte Rundung, siehe hc.brep).
 Wer einen Hilfsprozess startet, ruft gleich danach binde(proc): Er endet dann mit dem Programm, auch wenn das abstuerzt."""
 import os
 import sys
@@ -74,6 +74,18 @@ def main(args):
         if job == 'rollball':
             from . import rollball
             rollball._cli(fin, fout)
+            return 0
+        if job == 'netzrund':                               # Kantenabrundung eines ganzen Netzes (seit 0.185.1)
+            from . import netzrund
+            netzrund._cli_suche(fin, fout)
+            return 0
+        if job == 'netzkette':
+            from . import netzrund
+            netzrund._cli(fin, fout)
+            return 0
+        if job == 'netzalt':
+            from . import netzrund
+            netzrund._cli_alt(fin, fout)
             return 0
         if job == 'recon':                                  # parametrischer Import (seit 0.177.0)
             from . import reconstruct

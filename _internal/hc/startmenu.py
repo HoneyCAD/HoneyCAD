@@ -845,6 +845,8 @@ class ProjectMixin:
                 getattr(self, close)(keep=True)
         if getattr(self, 'place', None):
             self._place_cancel()
+        if getattr(self, 'dupl', None) is not None:
+            self._dupl_off()                                     # Duplikation: eine getippte Zahl zaehlt noch
 
     def _state_sig(self):
         """Kennung des Entwurfs (Objekte und ihre Fassung) fuer das Netz in _auto_flush"""

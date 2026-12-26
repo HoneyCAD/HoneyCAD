@@ -451,11 +451,15 @@ def _section_at_py(M, m, T, k, r, convex, reach, swap=False, steps=8):
 def _one_section(M, m, T, k, sw, radii, r, convex, reach, steps):
     """Ein Querschnitt (Kurve + Aussenpunkte) mit dem ersten Radius aus 'radii', der einen einfachen Querschnitt ergibt:
     Beruehrpunkte so weit vom Zug, wie der Knickwinkel es verlangt, Kurve nicht zu lang - sonst (schmale Stufe, Schlitz,
-    Topologiewechsel) kleiner. -> (Feld oder None, phi)"""
+    Topologiewechsel) kleiner. -> (Feld oder None, phi)
+    steps = 0 (seit 0.185.1): Fase. Beide Raender liegen im Abstand r auf den Flaechen; gefunden mit der Kugel, die genau dort beruehrt."""
     tk = math.radians(min(float(M.turn[k]), 160.0))
     sc = None
     for rr in radii:
-        sc = _section_at(M, m, T, k, rr, convex, reach, sw, steps)
+        if steps <= 0:
+            rr = rr / max(0.2, math.tan(tk / 2.0))
+            reach = max(reach, 2.0 * rr + r + 0.5)
+        sc = _section_at(M, m, T, k, rr, convex, reach, sw, max(1, steps))
         if sc is None:
             continue
         curve = sc[0]
@@ -468,6 +472,8 @@ def _one_section(M, m, T, k, sw, radii, r, convex, reach, steps):
     if sc is None:
         return None, 0.0
     curve, nA, nB = sc
+    if steps <= 0:
+        curve = np.stack([curve[0], (curve[0] + curve[-1]) / 2.0, curve[-1]])
     phi = math.acos(max(-1.0, min(1.0, float(np.dot(nA, nB)))))
     sgn = 1.0 if convex else -1.0
     h = H_OUT * r

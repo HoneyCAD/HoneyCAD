@@ -757,6 +757,79 @@ class McpTools:
                 'normal': self._r(n), 'u': self._r(axes[0]), 'v': self._r(axes[1]), 'sink': bool(sink) and tgt is not None,
                 'objects': [self._info(o) for o in objs[:50]]}
 
+    @tool('repeat_objects', 'Duplikation (wie Taste O): macht aus der Auswahl eine Reihe oder einen Kreis gleicher Stücke. count = Stück '
+          'insgesamt (mit Original). mode "row": entlang axis (x, y, z, auch -x, -y, -z), Stück an Stück mit gap mm Abstand (Vorgabe 0). '
+          'mode "circle": um die Achse axis durch pivot (Vorgabe Mitte der Auswahl), angle_step Grad je Stück; ohne angle_step werden '
+          'die Stücke gleichmäßig auf den ganzen Kreis verteilt.',
+          S({'ids': IDS, 'mode': {'type': 'string', 'enum': ['row', 'circle']}, 'axis': {'type': 'string', 'enum': ['x', 'y', 'z', '-x', '-y', '-z']},
+             'count': {'type': 'integer', 'minimum': 2, 'maximum': 500}, 'gap': {'type': 'number'}, 'angle_step': {'type': 'number'}, 'pivot': VEC3},
+            ['ids', 'axis', 'count']), title='Duplikation')
+    def t_repeat_objects(self, ids, axis, count, mode='row', gap=0.0, angle_step=None, pivot=None):
+        import numpy as np
+        from . import dupl
+        objs = self._unlocked(self._objs(ids))
+        count = max(2, min(dupl.MAX_N, int(count)))
+        self._check_count(len(objs) * (count - 1))
+        if dupl.tri_count(objs) * count > dupl.MAX_TRIS:
+            raise ToolError('Zu viele Dreiecke - weniger Stücke nehmen')
+        i = 'xyz'.index(axis[-1])
+        a = np.eye(3)[i] * (-1.0 if axis[0] == '-' else 1.0)
+        mn, mx = dupl.box_of(objs)
+        if mode == 'row':
+            step = float(mx[i] - mn[i]) + float(gap)
+            if step < 0.01:
+                raise ToolError('gap ist zu klein: die Stücke lägen aufeinander')
+            new, res = dupl.copies_lin(objs, a * step, count - 1), {'step_mm': round(step, 4)}
+        else:
+            P = np.asarray(self._vec(pivot, 'pivot') if pivot is not None else 0.5 * (mn + mx), dtype=np.float64)
+            step = float(angle_step) if angle_step is not None else 360.0 / count
+            if not 0.01 <= abs(step) <= 360.0:
+                raise ToolError('angle_step muss zwischen 0,01 und 360 Grad liegen')
+            new, res = dupl.copies_rot(objs, P, a, step, count - 1), {'step_degrees': round(step, 4), 'pivot': self._r(P)}
+        self.app.push_undo()
+        self.app.objs.extend(new)
+        self._after(list(objs) + new)
+        return dict(res, new_ids=[o.id for o in new])
+
+    @tool('extend_objects', 'Erweitert Objekte durchgehend (wie Taste O mit Shift) statt sie zu kopieren oder zu strecken: der Querschnitt wird an einer '
+          'passenden Stelle fortgesetzt, Wände, Löcher und Enden behalten ihr Maß. Entweder length (mm, > 0) entlang axis (x, y, z, -x, -y, '
+          '-z = Ende, das wächst) oder angle (Grad, Vorzeichen = Drehrichtung) um axis durch pivot (Vorgabe Mitte der Auswahl). '
+          'repeats = k: statt length ein erkanntes Muster (Lochreihe, Zähne, Gewinde) um k ganze Teilungen fortsetzen.',
+          S({'ids': IDS, 'axis': {'type': 'string', 'enum': ['x', 'y', 'z', '-x', '-y', '-z']}, 'length': {'type': 'number'},
+             'repeats': {'type': 'integer', 'minimum': 1, 'maximum': 1000}, 'angle': {'type': 'number'}, 'pivot': VEC3}, ['ids', 'axis']),
+          title='Durchgehend erweitern')
+    def t_extend_objects(self, ids, axis, length=None, repeats=None, angle=None, pivot=None):
+        import numpy as np
+        from . import dupl
+        objs = self._unlocked(self._objs(ids))
+        if any(o.kind == 'image' for o in objs):
+            raise ToolError('Bilder lassen sich nicht erweitern')
+        if sum(v is not None for v in (length, repeats, angle)) != 1:
+            raise ToolError('Genau eins von length, repeats oder angle angeben')
+        i, sg = 'xyz'.index(axis[-1]), -1 if axis[0] == '-' else 1
+        a = np.eye(3)[i]
+        res = {}
+        try:
+            if angle is None:
+                pl = dupl.plan_lin(objs, a, sg, pattern=repeats is not None)
+                if repeats is not None and not pl.get('pattern'):
+                    raise ToolError('Kein Muster gefunden, das sich entlang dieser Achse mindestens dreimal wiederholt')
+                new = dupl.extend_lin(objs, pl, float(length or 0.0), int(repeats) if repeats is not None else None)
+                if repeats is not None:
+                    res['pattern_mm'] = round(pl['pattern']['p'], 4)
+            else:
+                mn, mx = dupl.box_of(objs)
+                P = np.asarray(self._vec(pivot, 'pivot') if pivot is not None else 0.5 * (mn + mx), dtype=np.float64)
+                new = dupl.extend_rot(objs, dupl.plan_rot(objs, P, a), float(angle) * sg)
+                res['pivot'] = self._r(P)
+        except dupl.DuplError as ex:
+            raise ToolError(str(ex))
+        self.app.push_undo()
+        base = {id(o): k for k, o in enumerate(objs)}
+        self.app.objs = [new[base[id(o)]] if id(o) in base else o for o in self.app.objs]
+        self._after(new)
+        return dict(res, objects=[self._info(o) for o in new[:50]])
+
     @tool('round_edges', 'Rundet alle Kanten der Objekte ab (radius 0.1-5 mm; 0 = Rundung entfernen). steps = Feinheit 1-20. '
           'chamfer = true: Fase statt Rundung (radius = Abstand von der Kante auf beiden Flächen; steps entfällt).',
           S({'ids': IDS, 'radius': {'type': 'number'}, 'steps': {'type': 'integer'}, 'chamfer': {'type': 'boolean'}}, ['ids', 'radius']),
@@ -768,7 +841,8 @@ class McpTools:
             raise ToolError('radius muss zwischen 0 und 5 mm liegen')
         self.app.sel = list(objs)
         self.app.cmd_fillet(r, steps=steps, kind='c' if chamfer else 'r')
-        return {'objects': [self._info(o) for o in self.app.sel[:50]]}
+        # result sagt ehrlich, wenn das Mass kleiner wurde, Kanten scharf blieben oder nichts ging (seit 0.185.1)
+        return {'objects': [self._info(o) for o in self.app.sel[:50]], 'result': self.app._hint_de}
 
     @tool('hollow_object', 'Höhlt einen Körper aus: Wände gleicher Stärke (wall, 0.2-20 mm) wachsen nach innen, außen bleibt alles gleich. '
           'open_sides = offene Seiten (top, bottom, front, back, left, right; vorn ist -Y; leere Liste = rundum geschlossen; '

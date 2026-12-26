@@ -221,11 +221,19 @@ def _run(payload, in_process=False):
         if os.name == 'nt':
             kw['creationflags'] = 0x08000000        # kein Konsolenfenster
         try:
-            from . import worker
+            from . import busy, worker
             with subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw) as p:
                 worker.binde(p)
                 try:
-                    if p.wait(TIMEOUT) != 0:
+                    # (seit 0.185.1 nicht mehr blockierend: Anzeige und "Abbrechen" wirken, waehrend gerechnet wird)
+                    ende = time.perf_counter() + TIMEOUT
+                    while p.poll() is None:
+                        if time.perf_counter() > ende:
+                            raise subprocess.TimeoutExpired(cmd, TIMEOUT)
+                        if busy.tick():
+                            raise busy.Cancelled()
+                        time.sleep(0.02)
+                    if p.returncode != 0:
                         raise OSError('Rueckgabe %s' % p.returncode)
                 except BaseException:
                     p.kill()

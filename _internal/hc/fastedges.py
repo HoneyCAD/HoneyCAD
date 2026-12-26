@@ -55,6 +55,22 @@ def feature_edges(tris, colors=None, min_deg=28.0, max_edges=250000, tol=1e-5):
     starts = np.flatnonzero(np.r_[True, ks[1:] != ks[:-1]])
     cnt = np.diff(np.r_[starts, len(ks)])
     first = np.repeat(fs[starts], cnt)
+    # haarfeine Dreiecke (Splitter und winzige Stufen boolescher Rechnungen, 0.185.1) stehen oft quer und gaeben Striche mitten in glatten
+    # Flaechen: knicken sie gegen ihren Nachbarn an der laengsten Seite ab, bekommen sie dessen Richtung
+    lang = np.sqrt(((v[e[:, 0]] - v[e[:, 1]]) ** 2).sum(1)).reshape(3, nf)
+    seite, lang = lang.argmax(0), lang.max(0)
+    fein = ln < np.minimum(2.5e-2 * lang, 5e-2 * lang * lang)
+    if fein.any():
+        wo = np.empty(len(ks), dtype=np.int64)
+        wo[order] = np.repeat(np.arange(len(starts)), cnt)                              # Seite -> Nummer der Kante
+        s = np.flatnonzero(fein)
+        k = wo[seite[s] * nf + s]
+        a, b = fs[starts[k]], fs[starts[k] + np.minimum(1, cnt[k] - 1)]
+        nb = np.where(a == s, b, a)
+        for _ in range(4):
+            q = ~good[s] | ((n[s] * n[nb]).sum(1) < math.cos(math.radians(min_deg)))
+            n[s[q]] = n[nb[q]]
+        good[s] = True
     d = (n[fs] * n[first]).sum(1)
     d[~good[fs] | ~good[first]] = 1.0
     d[d < -0.9995] = 1.0                                   # Wand an Wand (zwei Teile beruehren sich): kein Knick

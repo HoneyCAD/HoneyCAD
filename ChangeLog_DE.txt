@@ -2,6 +2,24 @@ HoneyCAD - Änderungen
 =====================
 (Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben. Englische Fassung: ChangeLog_EN.txt)
 
+0.185.1 - 2026-12-26
+- „Kantenabrundung“ schafft jetzt viel mehr erweiterte, zusammengefügte und importierte Teile sauber. Vorher konnte sie lange hängen und
+  dann viele Kanten scharf lassen. Einfache Teile sind in wenigen Sekunden fertig, schwierige nach höchstens etwa einer halben Minute.
+  Das Fenster bleibt dabei bedienbar.
+- Passt die gewählte Rundung nicht, nimmt HoneyCAD von selbst eine kleinere. Die Biene sagt dir, welche es ist und wo Kanten scharf
+  geblieben sind. Bevor ein Teil Schaden nimmt, bleibt es unverändert.
+- Fasen an solchen Teilen sind jetzt echte Fasen, und mehrfarbige Teile behalten beim Runden ihre Farben.
+- Weniger falsche dunkle Kantenlinien auf gerundeten Flächen großer Teile.
+
+0.185.0 - 2026-12-26
+- Neu: „Duplikation“ (Taste O, neues Icon unter „Andocken“). Zieh an einem Pfeil, und das Teil reiht sich in X, Y oder Z auf. Zieh an einem
+  Ring, und die Kopien legen sich im Kreis um den Drehpunkt. Den Drehpunkt verschiebst du gerade entlang X oder Y.
+- Mit gedrückter Shift-Taste wird das Teil nicht kopiert, sondern durchgehend erweitert. Rundungen und Bohrungen bleiben dabei erhalten,
+  Lochreihen und Zähne lassen sich als Muster fortsetzen.
+- Stückzahl, Lücke, Winkel und Länge kannst du danach neben dem Icon genau eintippen.
+- KI-Anbindung: zwei neue Werkzeuge, repeat_objects und extend_objects.
+- In niedrigen Fenstern werden die Icons am rechten Rand so klein, dass immer alle zu sehen sind.
+
 0.184.3 - 2026-12-26
 - Wichtig: Änderungen im Generator-Fenster werden jetzt immer gesichert. Bisher konnte alles verloren gehen, was nach den ersten Sekunden
   verstellt wurde. Das Gleiche gilt für lange Züge an Schiebereglern, für das Abrunden und für das Platzieren neuer Teile.

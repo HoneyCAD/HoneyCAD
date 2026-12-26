@@ -129,6 +129,17 @@ geprüft, der Braille liest. Lass wichtige Schilder deshalb vorher prüfen.
 </tr>
 </table>
 
+### Duplikation: vervielfältigen und erweitern
+Mit der Taste **O** erscheinen Pfeile, Ringe und ein Drehpunkt am gewählten Teil:
+- **Pfeil ziehen:** Kopien in einer Reihe, sauber Kante an Kante. Aus der Reihe wird mit dem nächsten Pfeil ein ganzes Feld.
+- **Ring ziehen:** Kopien im Kreis um den Drehpunkt. Liegt er an der Spitze eines Herzens, entsteht ein Kleeblatt.
+- **Shift gedrückt halten:** Das Teil wird nicht kopiert, sondern in einem Stück erweitert. So wird aus einem kurzen Profil eine lange
+  Schiene und aus einer schmalen Scheibe eine ganze Schale.
+
+<p align="center"><img src="docs/bilder/duplikation.webp" alt="Ein Stern wird zur Reihe und zum Feld, ein Herz zum Kleeblatt; mit Shift wird ein kurzes Profil zur Schiene und eine schmale Scheibe zur Schale" width="800"></p>
+
+Stückzahl, Lücke, Winkel und Länge kannst du danach noch als Zahl eintippen.
+
 ### Aushöhlen und Deckel drauf
 Aus einem Körper wird mit wenigen Klicks eine Dose: Kanten runden, Wandstärke und offene Seite wählen, Deckel machen. Im Schnitt siehst
 du vorher, wie alles ineinandergreift. Zum Drucken liegt der Deckel fertig gewendet neben der Dose.
@@ -192,7 +203,7 @@ nutzen, dürfen unter einer beliebigen Lizenz stehen. Fremde Add-ons sind zuerst
 Beschreibe, was du brauchst, und eine KI baut es direkt in HoneyCAD, zum Beispiel: „Bau mir einen Wandhaken mit zwei Schraublöchern.“
 Danach arbeitest du wie gewohnt selbst weiter.
 
-- **44 Werkzeuge** für die KI: Formen und Generatoren einfügen, verschieben, ausrichten, gruppieren, Kanten runden, aushöhlen,
+- **46 Werkzeuge** für die KI: Formen und Generatoren einfügen, verschieben, vervielfältigen, ausrichten, gruppieren, Kanten runden, aushöhlen,
   messen, die Ansicht ansehen, speichern und exportieren. Add-ons können eigene Werkzeuge ergänzen.
 - **Schnell eingerichtet:** Knopf **MCP** oben rechts, dann den fertigen Befehl für dein Programm kopieren (Claude Code, Claude Desktop,
   Cursor, VS Code).
@@ -405,6 +416,17 @@ have important signs checked first.
 </tr>
 </table>
 
+### Duplication: repeat and extend
+Press **O** and arrows, rings and a pivot point appear on the selected part:
+- **Pull an arrow:** copies in a row, neatly edge to edge. The next arrow turns the row into a whole field.
+- **Pull a ring:** copies in a circle around the pivot point. Place it at the tip of a heart and you get a four-leaf clover.
+- **Hold Shift:** the part is not copied but extended in one piece. A short profile becomes a long rail, and a thin slice becomes a
+  complete bowl.
+
+<p align="center"><img src="docs/bilder/duplikation.webp" alt="A star becomes a row and then a field, a heart becomes a clover; with Shift a short profile becomes a rail and a thin slice becomes a bowl" width="800"></p>
+
+You can still type in the number of pieces, gap, angle and length afterwards.
+
 ### Hollow it out and add a lid
 A few clicks turn a body into a box: round the edges, choose the wall thickness and the open side, make a lid. The cut view shows you in
 advance how everything fits together. For printing, the lid lies next to the box, already turned over.
@@ -467,7 +489,7 @@ license. Add-ons from others start switched off: only turn on what you know. →
 Describe what you need and an AI builds it right in HoneyCAD, for example: “Build me a wall hook with two screw holes.” Then carry on
 yourself as usual.
 
-- **44 tools** for the AI: add shapes and generators, move, align, group, round edges, hollow out, measure, look at the view, save and
+- **46 tools** for the AI: add shapes and generators, move, repeat, align, group, round edges, hollow out, measure, look at the view, save and
   export. Add-ons can bring their own tools.
 - **Quick to set up:** press the **MCP** button at the top right, then copy the ready-made command for your program (Claude Code, Claude
   Desktop, Cursor, VS Code).

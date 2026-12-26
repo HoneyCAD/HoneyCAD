@@ -44,6 +44,7 @@ from .selbox import SelBoxMixin, is_size_handle
 from .alongmode import AlongMixin
 from .mirrormode import MirrorMixin
 from .dockmode import DockMixin
+from .duplmode import DuplMixin
 from .mcpui import McpUiMixin
 from .textmode import TextModeMixin
 from .deformmode import DeformModeMixin
@@ -353,7 +354,7 @@ AX_HYST = 1.6
 WHEEL_SEGMENTS = 16          # inneres Rad: feste Grad-Stufen (360 / 16 = 22.5 Grad)
 WHEEL_BAND = 1.22           # Aussenkante des inneren Rads (x Radius); darueber hinaus = aeusseres Rad (fein)
 WHEEL_FINE = 2.0            # ab diesem Abstand (x Radius) noch feiner (0.1 Grad)
-DRAG_MODES = ('move', 'handle', 'bend', 'tbend', 'tfit', 'dock')     # waehrend dieser Zieh-Arten: schnelle Darstellung
+DRAG_MODES = ('move', 'handle', 'bend', 'tbend', 'tfit', 'dock', 'dupl')     # waehrend dieser Zieh-Arten: schnelle Darstellung
 PANEL_DRAG_DT = 0.06        # (s) beim Drehen am Drehrad das Eigenschaften-Feld hoechstens so oft auffrischen (es kostet je Mal
 #                             etwa 3 ms und zwingt Tk, wartende Arbeit sofort zu erledigen); beim Loslassen immer
 ROT_STEPS = [(1.15, 22.5), (1.5, 10.0), (2.0, 5.0), (2.7, 1.0), (3.6, 0.5), (1e9, 0.1)]
@@ -414,7 +415,7 @@ HELP_ITEMS = {
                               ('□', 'Größe · Shift proportional'), ('▼   ●', 'heben · um Z drehen'))),
         ('Tasten', (('Entf', 'löschen'), ('Strg + D', 'duplizieren'), ('Strg + G', 'gruppieren · +Shift trennen'),
                     ('D   F', 'auf Plane · alles einpassen'), ('R', 'Selektives Glätten'), ('L   M', 'Lineal · Spiegeln'),
-                    ('S', 'Andocken · Punkt = Magnet'),
+                    ('S', 'Andocken · Punkt = Magnet'), ('O', 'Duplikation · Shift = erweitern'),
                     ('B   T', 'Röhre biegen · verdrehen'), ('Pfeile', 'schieben · Shift = ×10'),
                     ('Strg + Z / Y', 'rückgängig / wiederholen'), ('Strg + H / L', 'verstecken / sperren'))),
     ), tips=('Loch + Gruppieren = Ausschnitt.', 'Strg+D, verschieben, Strg+D = Bewegung wiederholen.')),
@@ -426,7 +427,7 @@ HELP_ITEMS = {
                      ('□', 'size · Shift proportional'), ('▼   ●', 'lift · rotate about Z'))),
         ('Keys', (('Del', 'delete'), ('Ctrl + D', 'duplicate'), ('Ctrl + G', 'group · +Shift ungroup'),
                   ('D   F', 'drop to plane · fit all'), ('R', 'selective smoothing'), ('L   M', 'ruler · mirror'),
-                  ('S', 'snap to object · dot = magnet'),
+                  ('S', 'snap to object · dot = magnet'), ('O', 'duplicate · Shift = extend'),
                   ('B   T', 'bend · twist tube'), ('Arrows', 'nudge · Shift = ×10'),
                   ('Ctrl + Z / Y', 'undo / redo'), ('Ctrl + H / L', 'hide / lock'))),
     ), tips=('Hole + Group = cut-out.', 'Ctrl+D, move, Ctrl+D = repeat the move.')),
@@ -768,7 +769,7 @@ class CanvasIcon:
             pass
 
 
-class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, CutterMixin, ValveMixin, SignMixin, ChainMixin, MechMixin, VaseMixin, ViewCubeMixin, MascotMixin, ProjectMixin, DrawingMixin, DeformModeMixin, TextModeMixin, McpUiMixin, MirrorMixin, DockMixin, SmoothCamMixin, MausWacheMixin, SelBoxMixin, AlongMixin, RulerMixin, BendMixin, tk.Tk):
+class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, CutterMixin, ValveMixin, SignMixin, ChainMixin, MechMixin, VaseMixin, ViewCubeMixin, MascotMixin, ProjectMixin, DrawingMixin, DeformModeMixin, TextModeMixin, McpUiMixin, MirrorMixin, DockMixin, DuplMixin, SmoothCamMixin, MausWacheMixin, SelBoxMixin, AlongMixin, RulerMixin, BendMixin, tk.Tk):
     def __init__(self, splash=False, projects=False):
         super().__init__()
         sys.setrecursionlimit(20000)
@@ -854,6 +855,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         self._sb_init()
         self._mirror_init()
         self._dock_init()
+        self._dupl_init()
         self._mcp_init()
         self._text_init()
         self._deform_init()
@@ -1220,13 +1222,14 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         for it in (('Gruppieren', self.cmd_group, 'Strg+G'), ('Zusammenfügen', self.cmd_merge, 'Strg+M'),
                               ('Trennen', self.cmd_ungroup, 'Strg+Shift+G'), None,
                               ('Ausrichten', self.cmd_align_mode, ''), ('Spiegeln', self.cmd_mirror_toggle, 'M'),
-                              ('Auf Plane', self.cmd_drop, 'D'), ('Andocken', self.cmd_dock_toggle, 'S')):
+                              ('Auf Plane', self.cmd_drop, 'D'), ('Andocken', self.cmd_dock_toggle, 'S'), None,
+                              ('Duplikation', self.cmd_dupl_toggle, 'O')):
             if it is None:
                 self._func_menu.add_separator()
             else:
                 self._func_menu.add_command(label=it[0], command=it[1], accelerator=it[2])
         self.b_func = add('Funktionen ▾', lambda: self._popup(self._func_menu, self.b_func),
-                          'Funktionen: Gruppieren, Zusammenfügen, Trennen, Ausrichten, Spiegeln, Auf Plane, Andocken')
+                          'Funktionen: Gruppieren, Zusammenfügen, Trennen, Ausrichten, Spiegeln, Auf Plane, Andocken, Duplikation')
         self.b_view = add('Ansicht ▾', lambda: self._popup(self._view_menu, self.b_view),
                           'Ansicht-Menü: Volumen, Drahtgitter, X-Ray, einfarbig, Überhang-Analyse, Rückseiten prüfen')
         sep()
@@ -1516,11 +1519,22 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         except tk.TclError:
             return 1.0
 
-    def _build_toolicons(self):
+    def _ti_fit(self):
+        """Groesse der Seiten-Icons: wie in den Optionen gewaehlt, in niedrigen Fenstern so viel kleiner, dass alle zu sehen sind"""
+        want = sz = int(34 * self._ui_scale() * self._icon_factor())
+        ics, chip, h = getattr(self, 'toolicons', None) or (), getattr(self, '_chip_box', None), self.canvas.winfo_height()
+        if h < 100 or not ics:
+            return want
+        n, g = sum(ic is not None for ic in ics), sum(ic is None for ic in ics)
+        h = min(h - 4, chip[1] - 4 if chip else h)              # der Projektname unten rechts bleibt frei
+        while sz > 18 and 8 + n * (sz + 2 * max(3, sz // 10) + 2) - max(3, sz // 10) + g * (sz // 2) > h:
+            sz -= 1
+        return sz
+
+    def _build_toolicons(self, sz=None):
         """Icons rechts oben in der 3D-Ansicht, direkt neben der Formen-Palette, untereinander: Gruppieren/Zusammenfuegen/
         Trennen, etwas abgesetzt Ausrichten/Spiegeln/Auf Plane/Andocken. Ohne Leiste, transparenter Hintergrund; Name als Tooltip."""
-        sz = int(34 * self._ui_scale() * self._icon_factor())
-        self._ti_size = sz
+        sz = self._ti_size = sz or self._ti_fit()
         old_bg = {ic.name: ic._bg for ic in (getattr(self, 'toolicons', None) or ()) if ic is not None}   # aktiver Modus bleibt
         self._ti_hover = None
         self._ti_tip_job = None
@@ -1568,10 +1582,15 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             mk('aufplatte.png', 'Auf Plane (D)', self.cmd_drop, 'Objekt auf die Arbeitsfläche setzen (D)'),
             mk('andocken.png', 'Andocken (S)', self.cmd_dock_toggle,       # Nutzerwunsch: als viertes Icon ganz unten
                'Andocken (S): Objekt an ein anderes heften - Magnet-Punkt in der Mitte ziehen = passgenau an Ecken, Kanten und '
-               'Mitten, Objekt ziehen = frei')]
+               'Mitten, Objekt ziehen = frei'),
+            None,                                        # Nutzerwunsch: mit etwas Abstand unter „Andocken“
+            mk('duplikation.png', 'Duplikation (O)', self.cmd_dupl_toggle,
+               'Duplikation (O): Pfeil ziehen = Kopien in einer Reihe, Ring ziehen = Kopien im Kreis um den Drehpunkt, mit Shift = '
+               'Teil durchgehend erweitern')]
         self.b_align = self.toolicons[4]
         self.b_mirror = self.toolicons[5]
         self.b_dock = self.toolicons[7]
+        self.b_dupli = self.toolicons[9]
         for ic in self.toolicons:
             if ic is not None and old_bg.get(ic.name):
                 ic._bg = old_bg[ic.name]
@@ -1668,7 +1687,9 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
     def _draw_toolicons(self):
         c = self.canvas
         c.delete('toolicon')
-        sz = self._ti_size
+        sz = self._ti_fit()
+        if sz != self._ti_size:
+            self._build_toolicons(sz)
         pad = max(3, sz // 10)
         x1 = max(sz + 20, c.winfo_width()) - 10
         y = 10
@@ -1688,7 +1709,10 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
                            tags='toolicon')
             y += sz + 2 * pad + 2
         self._draw_dock_keys()                          # Andocken an: Strg / Shift neben dem Icon
-        if self._ti_tip_on is not None and self._ti_tip_on.box and not (self._ti_tip_on is self.b_dock and self.dock is not None):
+        if self.dupl is not None:
+            self._dupl_panel_place()                    # Duplikation an: Feld mit den Zahlen neben dem Icon
+        if (self._ti_tip_on is not None and self._ti_tip_on.box and not (self._ti_tip_on is self.b_dock and self.dock is not None)
+                and not (self._ti_tip_on is self.b_dupli and self.dupl is not None)):
             ic = self._ti_tip_on
             x0b, y0b, x1b, y1b = ic.box
             t = c.create_text(x0b - 10, (y0b + y1b) / 2, text=ic.name, anchor='e', fill=FG, font=FONT, tags='toolicon')
@@ -2141,7 +2165,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         """Das Objekt, dessen Drehrad in diesem Bild zu sehen ist (dieselben Bedingungen wie in _draw_selection), sonst None."""
         if self._rot_wheel_axis() is None:
             return None
-        if (self.mirror is not None and not self._mirror_busy()) or self.align or self.selr or self.bend or self.dock is not None:
+        if (self.mirror is not None and not self._mirror_busy()) or self.align or self.selr or self.bend or self.dock is not None or self.dupl is not None:
             return None
         if self.tbend is not None or self.tfit is not None or self.place:
             return None
@@ -3435,6 +3459,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         krow = tk.Frame(self.fil_block, bg=PANEL)
         krow.pack(fill='x', pady=(0, 4))
         self.fil_kind = 'r'
+        self._fil_merk = self._fil_leer()
         self.fil_kind_btns = {}
         for k, (kd, lab, tip) in enumerate(self.FIL_KINDS):
             b = Btn(krow, lab, lambda v=kd: self._fil_kind_set(v), tip, self, padx=4, pady=3)
@@ -4187,7 +4212,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         self._cur_tab = name
 
     def _sync_list(self):
-        sig = tuple((o.id, o.name, o.hidden, o.locked, o in self.sel) for o in self.objs)
+        gew_ = set(map(id, self.sel))                    # (als Menge: bei Hunderten Teilen sonst Millionen Vergleiche je Bild)
+        sig = tuple((o.id, o.name, o.hidden, o.locked, id(o) in gew_) for o in self.objs)
         if sig == self._list_sig:
             return
         self._list_sig = sig
@@ -5007,6 +5033,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             return
         if self.dock is not None and not (e.state & 0x20000) and self._dock_press(e):
             return
+        if self.dupl is not None and not (e.state & 0x20000) and self._dupl_press(e):
+            return
         if (self.tbend is not None or self.tfit is not None) and self._text_press(e):
             return
         if self.ruler is not None and self._ruler_press(e):
@@ -5105,6 +5133,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             self._handle_drag(e)
         elif m == 'dock':
             self._dock_drag(e)
+        elif m == 'dupl':
+            self._dupl_drag(e)
         elif m == 'ruler':
             self._ruler_drag(e)
         elif m == 'bend':
@@ -5164,6 +5194,9 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         if d['mode'] == 'dock':
             self._dock_release(d)
             return
+        if d['mode'] == 'dupl':
+            self._dupl_release(d)
+            return
         if d['mode'] == 'band':
             self._band = None
             self.canvas.delete('band')
@@ -5180,6 +5213,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             self.request_redraw()
 
     def _dblclick(self, e):
+        if self.dupl is not None and self._dupl_dbl(e):
+            return
         o = self._pick_obj(e.x, e.y)
         if o:
             mn, mx = o.aabb()
@@ -5399,6 +5434,9 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             return
         if self.dock is not None:
             self._dock_hover(e)
+            return
+        if self.dupl is not None:
+            self._dupl_hover(e)
             return
         if self.tbend is not None or self.tfit is not None:
             self._text_hover(e)
@@ -5826,10 +5864,16 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         self.renderer.auto_hide_minor = True             # feine Linien erst, wenn sie mind. 4 px auseinander liegen (0.163.0: sonst graue Flaeche)
         self.renderer.draw_edges = bool(self.edges_var.get())
         self._sync_list()
-        vis = self._display_objs(self._deform_vis([o for o in self.objs if not o.hidden]))
+        vis = self._deform_vis([o for o in self.objs if not o.hidden])
+        neu_ = self._dupl_prev() if self.dupl is not None else ()         # Duplikation: Vorschau beim Ziehen
+        schatten = vis if neu_ else None                                 # ... der Schatten bleibt solange der alte (kostet nichts)
+        vis = self._display_objs(self._dupl_split(vis) if neu_ else vis)
+        if neu_:
+            vis = list(vis) + neu_
         if self.hl_ghosts and not (self.drag and self.drag.get('mode') in DRAG_MODES):
             vis = list(vis) + self.hl_ghosts
         sel_ids = {o.id for o in self.sel}
+        sel_ids.update(o.id for o in neu_)
         if self.gpu is not None:
             try:
                 g = self.gpu
@@ -5840,7 +5884,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
                 g.xray = self.view_mode == 'xray'
                 g.draw_edges = bool(self.edges_var.get())
                 g.interacting = bool(self._interacting or (self.drag and self.drag.get('mode') in DRAG_MODES))
-                g.decals = self._build_decals(vis)
+                g.decals = self._build_decals(vis if schatten is None else schatten)
                 c = self.canvas
                 pres = self._presenter
                 if pres is None and self._presenter_ok:
@@ -6256,6 +6300,12 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         self._draw_ruler()
         self._draw_deform()
         sel = self.sel
+        if self.dupl is not None:
+            if self._dupl_fremd():
+                self._dupl_off(quiet=True)                   # ein anderes Werkzeug hat uebernommen
+            else:
+                self._draw_dupl()
+                return
         if self.mirror is not None and not self._mirror_busy():
             self._draw_mirror()
             return
@@ -7096,6 +7146,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
     def _selection_changed(self):
         if getattr(self, 'dock', None) is not None and not self.sel:
             self._dock_off()                              # nichts mehr gewaehlt: Andocken aus
+        if getattr(self, 'dupl', None) is not None:
+            self._dupl_sel_changed()
         d_ = getattr(self, '_surf_draft', None)
         if d_ and (len(self.sel) != 1 or self.sel[0].id != d_[0]):
             self._surf_draft = None                       # nicht angewendete Einstellungen gelten nur fuer das gewaehlte Objekt
@@ -8759,6 +8811,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             self._dim_commit()
         if self._ang_entry:
             self._ang_commit()
+        if self.dupl is not None:
+            self._dupl_commit()
         if self.sel:
             try:
                 w = self.focus_get()
@@ -11088,6 +11142,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         self.update_idletasks()
         msgs, new_sel = [], []
         objs0, sel0 = list(self.objs), list(self.sel)
+        self._fil_merk = self._fil_leer()
         # Fortschritt unten links und "Abbrechen" (seit 0.119.0): die Rechnung laeuft im Hilfsprozess, das Fenster bleibt bedienbar
         self._busy_begin()
         try:
@@ -11114,6 +11169,120 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         self.sel = new_sel
         self._selection_changed()
         self.hint(' | '.join(msgs) if msgs else ('Kanten gefast (%s mm)' if (kind == 'c' and r > 0) else 'Kanten abgerundet (%s mm)') % fmt(r))
+        if r > 0:
+            self._fil_biene(r, kind == 'c', all(a is b for a, b in zip(sel, new_sel)))
+
+    @staticmethod
+    def _fil_leer():
+        """Was bei einer Kantenabrundung nicht ging wie gewuenscht: kleiner = kleinstes Mass / gewuenschtes, ganz = ueberall so klein,
+        scharf = so viele Kantenzuege blieben scharf (viel = ein grosser Teil), teile = Text, warum nur die Teile einer Gruppe gerundet
+        sind, nichts = Grund, warum (etwas) unveraendert blieb"""
+        return dict(kleiner=1.0, ganz=False, scharf=0, viel=False, teile='', nichts='')
+
+    def _fil_name(self, r, fase=False):
+        """Wie der Nutzer das Mass kennt: „Mittlere Rundung“ (1 mm), sonst nur 1,3 mm"""
+        lab = next((n for v, n in self.FIL_LEVELS if v > 0 and abs(v - r) < 0.005), None)
+        mm = '%s mm' % fmt(round(r, 2))
+        return mm if lab is None else ('„%s“ (%s)' if i18n.LANG == 'de' else '“%s” (%s)') % (T(lab.replace('Rundung', 'Fase') if fase else lab), mm)
+
+    def _fil_biene(self, r, fase, unveraendert):
+        """Kantenabrundung ging nicht so wie gewuenscht: die Biene sagt es freundlich (Nutzer, 0.185.1: „dass "Mittlere Rundung"
+        zum beispiel nicht möglich ist bei dem objekt und stattdessen eine geringere rundung gewählt wurde. Es gäbe ja noch selektives
+        glätten..“). Die Angaben sammeln _fillet_one und seine Helfer in _fil_merk. -> die Karte oder None"""
+        from . import blase
+        k = self._fil_merk
+
+        def zeige(titel, text, tipps=()):
+            # neben dem Maskottchen, als spraeche es selbst - unten oder oben, je nachdem, wo es steht. Ist es aus, erscheint die Karte
+            # trotzdem: in der linken Ecke, in der der Ansichtswuerfel nicht steht. (Am Mauszeiger waere sie nach einer laengeren
+            # Rechnung irgendwo, neben dem Knopf verdeckte sie das Objekt.)
+            c = self.canvas
+            x0, y0 = c.winfo_rootx(), c.winfo_rooty()
+            w = blase.zeige(self, titel, text, tipps, x0, y0, 16000)
+            if w is not None:
+                b, h, x, y = w.winfo_reqwidth(), w.winfo_reqheight(), px(self, 20), px(self, 8)
+                if self._bee_visible():
+                    neben = int(self._bee_origin()[0]) + self._bee_px() + px(self, 4)
+                    x = neben if neben + b <= c.winfo_width() - px(self, 80) else x                  # (rechts stehen die Icons)
+                if self.cam.vc_top:                         # Wuerfel oben links: unten ist Platz
+                    y = max(y, c.winfo_height() - h - y)
+                w.geometry('+%d+%d' % (x0 + x, y0 + y))
+            return w
+        soll, ist = self._fil_name(r, fase), self._fil_name(r * k['kleiner'], fase)
+        kl = k['kleiner'] < 0.995
+        einzeln = 'Für einzelne Kanten gibt es „Selektives Glätten“ (Taste R): einschalten und die Kante anklicken'
+        if unveraendert and k['nichts'] == 'keine':
+            return zeige('Hier gibt es nichts zu runden', 'Dieses Objekt hat keine scharfen Kanten.')
+        if unveraendert and k['nichts']:
+            text = {'viel': 'Das Objekt hat dafür zu viele Flächen. Ich habe es unverändert gelassen.',
+                    'schrift': 'Die Schrift ist zu fein: Die Striche sind dünner als die kleinste Rundung. Mach den Text größer, dann klappt es.',
+                    }.get(k['nichts']) or T('%s würde dieses Objekt beschädigen, auch kleinere Maße wurden nicht sauber. '
+                                            'Ich habe es unverändert gelassen.') % soll
+            return zeige('Alle Kanten auf einmal klappt hier leider nicht', text, () if k['nichts'] == 'schrift' else (einzeln,))
+        s = []
+        if kl and k['ganz']:
+            titel = 'Etwas kleiner gefast' if fase else 'Etwas kleiner gerundet'
+            s.append(T('%s passt bei diesem Objekt leider nicht. Damit es sauber wird, habe ich %s genommen.') % (soll, ist))
+        elif kl:
+            titel = 'Gefast, an engen Stellen kleiner' if fase else 'Gerundet, an engen Stellen kleiner'
+            s.append(T('Für %s ist nicht überall Platz. An den engen Stellen habe ich weniger genommen (bis hinunter zu %s mm).')
+                     % (soll, fmt(round(r * k['kleiner'], 2))))
+        if k['scharf']:
+            if not kl:
+                titel = 'Nicht alle Kanten ließen sich runden' if k['viel'] else 'Fast alle Kanten sind fertig'
+            s.append(T('An einer Stelle blieb die Kante scharf, dort ging es nicht sauber.') if k['scharf'] == 1 else
+                     T('An vielen Stellen blieben die Kanten scharf, dort ging es nicht sauber.') if k['scharf'] > 25 else
+                     T('An %d Stellen blieben die Kanten scharf, dort ging es nicht sauber.') % k['scharf'])
+        if k['teile'] and not s:
+            titel = 'Nur die einzelnen Teile sind gerundet'
+            s.append(k['teile'])
+        if k['nichts'] not in ('', 'keine'):
+            titel = titel if s else 'Nicht alles ließ sich runden'
+            s.append('Ein Teil hätte dabei Schaden genommen, es ist unverändert geblieben.')
+        return zeige(titel, ' '.join(s), (einzeln,)) if s else None
+
+    def _fil_netz(self, nz, r, fase, msgs):
+        """Angaben der Rundung ueber das Netz (fillet.LAST['netz'], hc.netzrund) fuer Hinweiszeile und Biene uebernehmen"""
+        k = self._fil_merk
+        if not nz:
+            return
+        if nz.get('fail'):
+            k['nichts'] = 'keine' if nz['fail'] == 'keine Kante' else 'kaputt'
+            m_ = 'Nicht möglich, ohne das Objekt zu beschädigen - es bleibt, wie es war'
+            if k['nichts'] == 'kaputt' and m_ not in msgs:
+                msgs.append(m_)
+            return
+        neu = []
+        if nz['klein'] > 0.002:
+            ganz = nz['r'] < 0.995 * r
+            x = nz['r'] if ganz else nz['rmin']
+            if x / r < k['kleiner'] and nz['klein'] > 0.05:                      # (ein paar winzige Kanten: nur die Zeile unten links)
+                k['kleiner'], k['ganz'] = x / r, ganz
+            neu.append((('Fase auf %s mm verkleinert, damit es sauber wird' if fase else
+                         'Radius auf %s mm verkleinert, damit es sauber wird') if ganz else
+                        'Fase auf %s mm begrenzt (engste Stelle des Körpers)' if fase else
+                        'Radius auf %s mm begrenzt (engste Stelle des Körpers)') % fmt(round(x, 2)))
+        if nz['zuege'] is None and nz['scharf'] > 0.03:                          # (grosse Netze: nur der Anteil ist gemessen)
+            k['scharf'] += 26
+            k['viel'] = k['viel'] or nz['scharf'] > 0.15
+            neu.append('An vielen Stellen war keine Rundung möglich')
+        elif nz['scharf'] > 0.004 and nz['zuege'] or nz.get('messer'):
+            zahl = (int(nz['zuege']) if nz['scharf'] > 0.004 else 0) + int(nz.get('messer') or 0)        # (messer: Raender, zu spitz zum Runden)
+            k['scharf'] += zahl
+            k['viel'] = k['viel'] or nz['scharf'] > 0.15
+            neu.append('An %d Kanten war keine Rundung möglich' % zahl)
+        msgs.extend(m_ for m_ in neu if m_ not in msgs)
+
+    def _fil_exakt(self, info, r):
+        """Dasselbe fuer die exakte Rundung (hc.brep, hc.ballround): info wie in _brep_notes"""
+        k = self._fil_merk
+        if not info or not info.get('brep'):
+            return
+        x = float(info.get('rmin', 0.0) or 0.0) * float(info.get('km', 1.0) or 1.0) / max(1e-9, float(r))
+        if not info.get('full') and 0 < x < 0.995 and x < k['kleiner']:
+            k['kleiner'], k['ganz'] = x, False
+        if info.get('sharp'):
+            k['scharf'] += int(info['sharp'])
 
     def _fil_progress(self, i, n):
         if i % 8 == 0 or i == n:
@@ -11181,15 +11350,27 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             if r > 0:
                 roundfeat.LAST.update(missing=0, info='', brep=None)
                 if roundfeat.base_polys(q) is None:
+                    nz = roundfeat.LAST.get('netz')
+                    if nz and nz.get('fail'):               # geht nicht, ohne das Teil zu zerstoeren: es bleibt, wie es war
+                        self._fil_netz(nz, r, steps <= 0, msgs)
+                        return o
                     return None
                 if csg.HAVE_MANIFOLD and csg._to_manifold(sc.world_cpolys(q), {}) is None:
                     return None
                 rmax = roundfeat.max_radius(q)
-                if roundfeat.LAST.get('brep'):              # exakt gerundet (hc.brep): eigene Hinweise (Radius begrenzt ...)
+                nz = roundfeat.LAST.get('netz')
+                if nz:                                      # ueber das Netz gerundet (hc.netzrund)
+                    self._fil_netz(nz, r, steps <= 0, msgs)
+                    if nz['r'] < 0.995 * r:                 # die Eigenschaften zeigen das Mass, das wirklich drin steckt
+                        roundfeat.auf_mass(q, math.floor(nz['r'] * 1000.0 + 0.01) / 1000.0)
+                elif roundfeat.LAST.get('brep'):              # exakt gerundet (hc.brep): eigene Hinweise (Radius begrenzt ...)
+                    self._fil_exakt(roundfeat.LAST['brep'], r)
                     for m_ in self._brep_notes(roundfeat.LAST['brep'], r):
                         if m_ not in msgs:
                             msgs.append(m_)
                 elif r > rmax + 1e-9:
+                    if rmax / r < self._fil_merk['kleiner']:
+                        self._fil_merk.update(kleiner=rmax / r, ganz=True)
                     m_ = 'Radius auf %s mm begrenzt (kleinste Ma\u00dfe)' % fmt(round(rmax, 2))
                     if m_ not in msgs:
                         msgs.append(m_)
@@ -11289,7 +11470,9 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
                       % (fmt(round(w_, 2)), fmt(max(0.1, math.floor(w_ / _br.THIN_WALL * 20.0) / 20.0))))
             if m_ not in msgs:
                 msgs.append(m_)
+            self._fil_merk['teile'] = T(m_)
             return None
+        self._fil_exakt(st.get('info'), r)
         if st.get('thin'):
             m_ = 'D\u00fcnne Stellen (schmaler als der doppelte Radius) wurden dabei abgetragen oder gef\u00fcllt'
             if m_ not in msgs:
@@ -11368,24 +11551,37 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         r_eff = min(r, lim)
         if r_eff < r:
             msgs.append('Radius auf %s mm begrenzt (kleinste Ma\u00dfe)' % fmt(r_eff))
+            if r_eff / r < self._fil_merk['kleiner']:
+                self._fil_merk.update(kleiner=r_eff / r, ganz=True)
         if src.kind == 'mesh' and len(src.base_polys()) > self.FIL_POLY_MAX:
             return self._round_big(src, r_eff, steps, o, msgs, fillet)
         polys = sc.world_cpolys(src)
         if len(polys) > self.FIL_POLY_MAX:
             msgs.append('Zu viele Fl\u00e4chen (%d) zum Runden - Rundung zur\u00fccksetzen oder Objekt vereinfachen' % len(polys))
+            self._fil_merk['nichts'] = 'viel'
             return o
-        res, n = fillet.round_obj(src, r_eff, steps=max(1, steps), progress=self._fil_progress)     # (Schritte 0 = Fase: ein Schritt)
+        res, n = fillet.round_obj(src, r_eff, steps=max(1, steps), progress=self._fil_progress, fase=steps <= 0)      # (Schritte 0 = Fase)
+        nz = fillet.LAST.get('netz')
+        self._fil_netz(nz, r, steps <= 0, msgs)
+        if nz and nz.get('fail') and nz['fail'] != 'keine Kante':
+            return o
         if n and not self._round_result_ok(polys, res):
             msgs.append('Rundung nicht plausibel (Ergebnis verworfen) - bitte anderen Radius oder andere Schritte probieren')
+            self._fil_merk['nichts'] = 'kaputt'
             return o
         if n == 0:
             msgs.append('Schrift ist zu fein für eine Rundung (Striche dünner als die kleinste Rundung) - Text größer machen'
                         if fillet.LAST.get('text_fail') else 'Keine scharfen Kanten gefunden')
+            self._fil_merk['nichts'] = 'schrift' if fillet.LAST.get('text_fail') else 'keine'
             return o
-        if fillet.LAST['clamped']:
+        if nz and nz['r'] < 0.995 * r_eff:
+            r_eff = math.floor(nz['r'] * 1000.0 + 0.01) / 1000.0            # die Eigenschaften zeigen das Mass, das wirklich drin steckt
+        if fillet.LAST['clamped'] and not nz:
             msgs.append('An engen oder spitzen Stellen wurde der Radius automatisch verkleinert')
         if fillet.LAST.get('text_r'):
             msgs.append('Radius auf %s mm begrenzt (Strichst\u00e4rke der Schrift)' % fmt(round(fillet.LAST['text_r'], 2)))
+            if fillet.LAST['text_r'] / r < self._fil_merk['kleiner']:
+                self._fil_merk.update(kleiner=fillet.LAST['text_r'] / r, ganz=True)
         m = sc.mesh_from_polys(res, o.color, o.name)
         m.hole, m.hidden, m.locked = o.hole, o.hidden, o.locked
         m.fillet_src, m.fillet_r, m.fillet_steps = src, r_eff, steps
@@ -11402,14 +11598,18 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         A0 = _np.asarray(sc.world_tri_array(src)[0], dtype=_np.float64).reshape(-1, 3, 3)
         if len(A0) > self.FIL_TRI_MAX:
             msgs.append('Zu viele Fl\u00e4chen (%d) zum Runden - bitte das Objekt vereinfachen (Deformer: Detailgrad Mittel/Gering)' % len(A0))
+            self._fil_merk['nichts'] = 'viel'
             return o
         res = fillet.round_obj_arrays(src, r, steps=max(1, steps), progress=self._fil_progress)
         if res is None:
             msgs.append('Rundung nicht m\u00f6glich (Netz nicht geschlossen oder Form w\u00fcrde sich \u00e4ndern)')
+            self._fil_merk['nichts'] = 'kaputt'
             return o
         A1, n = res
+        self._fil_netz(fillet.LAST.get('netz'), r, False, msgs)
         if n == 0:
             msgs.append('Keine scharfen Kanten gefunden')
+            self._fil_merk['nichts'] = 'keine'
             return o
 
         def vol(A):
@@ -11420,6 +11620,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         tol = 0.02 * float((hi0 - lo0).max()) + 1e-6
         if not len(A1) or v0 <= 0 or v1 < 0.55 * v0 or v1 > 1.15 * v0 or _np.any(lo1 < lo0 - tol) or _np.any(hi1 > hi0 + tol):
             msgs.append('Rundung nicht plausibel (Ergebnis verworfen) - bitte anderen Radius probieren')
+            self._fil_merk['nichts'] = 'kaputt'
             return o
         m = sc.mesh_from_array(A1, o.color, o.name)
         m.hole, m.hidden, m.locked = o.hole, o.hidden, o.locked
@@ -11655,6 +11856,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
                 self._mirror_off()
             elif self.dock is not None:
                 self._dock_off()
+            elif self.dupl is not None:
+                self._dupl_esc()
             elif self.align:
                 self._align_exit()
             elif self.selr:
@@ -11691,6 +11894,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             self.cmd_ruler_toggle()
         elif k in ('s', 'S'):
             self.cmd_dock_toggle()
+        elif k in ('o', 'O'):
+            self.cmd_dupl_toggle()
         elif k in ('Left', 'Right', 'Up', 'Down', 'Prior', 'Next'):
             self._arrow(k, shift)
 

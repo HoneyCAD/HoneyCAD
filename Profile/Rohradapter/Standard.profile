@@ -1,9 +1,9 @@
 {
-  "app": "0.184.3",
+  "app": "0.185.1",
   "format": "HoneyCAD-Profil",
   "generator": "Rohradapter",
   "name": "Standard",
-  "saved": "2026-12-26 08:48:09",
+  "saved": "2026-12-26 16:33:39",
   "settings": {
     "a_d": 40.0,
     "a_fit": "over",

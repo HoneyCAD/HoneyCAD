@@ -875,6 +875,35 @@ LOW_STEPS = 24      # bis zu dieser Schrittzahl: exakte N Segmente (wie Tinkerca
 LAST = {'r': 0.0, 'clamped': False, 'min_deg': 22.0}
 
 
+def _scharf_angaben(T0, T1, r, min_deg=22.0, te=None, hoechstens=4000):
+    """Wie viel der Kanten von T0 steht in T1 noch scharf da? Fuer grosse Netze: an einer gleichmaessigen Auswahl gemessen, Bruchteile einer
+    Sekunde. te = nur diese Kanten (chainfillet.true_edge_segments). -> dict wie LAST['netz'], zuege = None (nicht gezaehlt), oder None"""
+    from . import ballround, chainfillet
+    try:
+        M = chainfillet.Mesh(np.asarray(T0, dtype=np.float64))
+        A, B = M.V[M.ea[:, 0]], M.V[M.ea[:, 1]]
+        K = M.V[M.F]
+        N = np.cross(K[:, 1] - K[:, 0], K[:, 2] - K[:, 0])
+        ln = np.sqrt((N * N).sum(1))
+        N = N / np.maximum(ln, 1e-30)[:, None]
+        phi = np.arccos((N[M.fa] * N[M.fb]).sum(1).clip(-1.0, 1.0))
+        L = np.sqrt(((B - A) ** 2).sum(1))
+        j = np.flatnonzero((phi >= math.radians(min_deg)) & (L > 0.05) & (ln[M.fa] > 1e-12) & (ln[M.fb] > 1e-12))
+        if te is not None:
+            echt = {tuple(p) for p in np.round((te[0] + te[1]) / 2.0, 4).tolist()}
+            j = np.asarray([i for i in j if tuple(np.round((A[i] + B[i]) / 2.0, 4).tolist()) in echt], dtype=np.int64)
+        if not len(j):
+            return None
+        j = j[::max(1, len(j) // hoechstens)]
+        tief = r * (1.0 / np.maximum(np.cos(phi[j] / 2.0), 0.05) - 1.0)
+        P = (A[j] + B[j]) / 2.0
+        d = np.sqrt(((P - ballround._Oracle(np.asarray(T1, dtype=np.float64).reshape(-1, 3, 3)).nearest(P)) ** 2).sum(1))
+        steht = (d < 0.15 * tief) & (tief > 0.01)
+        return dict(r=float(r), rmin=float(r), klein=0.0, scharf=float(L[j][steht].sum() / L[j].sum()), zuege=None)
+    except Exception:  # noqa
+        return None
+
+
 def _chain_manifold(src, r, steps, min_deg, progress, need_recon=True):
     """Kantenzug-Rollkugel direkt auf dem Dreiecksfeld des Netz-Objekts (ohne Polygonlisten) -> (Manifold, Zuege, Marke) oder
     None. Parametrisch importiert: nur ECHTE Kanten der erkannten Flaechen (Normalen je Dreiecksecke aus dem Import) -
@@ -907,12 +936,14 @@ def _chain_manifold(src, r, steps, min_deg, progress, need_recon=True):
     if resc is None or chainfillet.LAST.get('genus', (0, 1))[0] != chainfillet.LAST.get('genus', (0, 1))[1]:
         return None
     tag = 'chainfillet-recon' if te is not None else ('chainfillet-orig' if rc else 'chainfillet')
+    LAST['netz'] = _scharf_angaben(T, csg.manifold_to_arrays(resc)[0], r, min_deg, te)
     return resc, chainfillet.LAST.get('chains', 0), tag
 
 
 def round_obj_arrays(src, r, steps=8, progress=None, min_deg=22.0):
     """Grosse Netz-Objekte (z. B. nach dem Deformer, > 30000 Flaechen): Rundung ohne den Umweg ueber Polygonlisten.
     -> (Dreiecksfeld (n,3,3) in Weltkoordinaten, Anzahl Zuege) oder None."""
+    LAST['netz'] = None
     res = _chain_manifold(src, r, steps, min_deg, progress, need_recon=False)
     if res is None:
         return None
@@ -1092,11 +1123,13 @@ def _round_text(src, r, steps, min_deg, progress):
     return None
 
 
-def round_obj(src, r, steps=8, progress=None, min_deg=22.0):
+def round_obj(src, r, steps=8, progress=None, min_deg=22.0, fase=False):
     """Kantenabrundung eines Objekts: Grundformen und Gruppen aus Grundformen ueber die bekannten Bausteine (hc.groupfillet,
-    exakt, Sekundenbruchteile), sonst ueber das Netz (round_edges). -> (CPoly-Liste, Anzahl)"""
+    exakt, Sekundenbruchteile), sonst ueber das Netz (round_edges). -> (CPoly-Liste, Anzahl); fase: ebene Fase statt Bogen.
+    LAST['netz'] (nur beim Weg ueber das Netz, sonst None) sagt, wie gut es ging: siehe _round_netz"""
     from . import scene as _sc
-    if src.kind != 'mesh' and 'nogroup' not in DBG:
+    LAST['netz'] = None
+    if src.kind != 'mesh' and 'nogroup' not in DBG and not fase:
         from . import groupfillet
         try:
             res = groupfillet.round_group(src, r, steps, min_deg)
@@ -1109,11 +1142,11 @@ def round_obj(src, r, steps=8, progress=None, min_deg=22.0):
     LAST['method'] = 'mesh'
     LAST['text_r'] = None
     LAST['text_fail'] = False
-    if src.kind == 'text' and 'nochain' not in DBG:
+    if src.kind == 'text' and 'nochain' not in DBG and not fase:
         rt = _round_text(src, r, steps, min_deg, progress)
         if rt is not None:
             return rt
-    res_ = _chain_manifold(src, r, steps, min_deg, progress) if getattr(src, 'recon', None) else None
+    res_ = _chain_manifold(src, r, steps, min_deg, progress) if getattr(src, 'recon', None) and not fase else None
     if res_ is not None:
         P0 = _sc.world_cpolys(src)
         out = csg._from_manifold(res_[0], [P0[0].col if P0 else None])
@@ -1121,18 +1154,123 @@ def round_obj(src, r, steps=8, progress=None, min_deg=22.0):
             LAST['method_mesh'] = res_[2]
             LAST['r'], LAST['clamped'], LAST['skipped'] = r, False, 0
             return out, res_[1]
-    return round_edges(_sc.world_cpolys(src), r, min_deg, progress, steps)
+    return round_edges(_sc.world_cpolys(src), r, min_deg, progress, steps, fase)
 
 
-def round_edges(polys, r, min_deg=22.0, progress=None, steps=8):
+def _flaechen(T, farben):
+    """Dreiecke (n,3,3) -> CPoly-Liste. Flaechenlose Dreiecke fallen nicht weg (sonst waere das Netz offen), sie bekommen die Normale
+    eines Nachbarn (wie csg._from_manifold)."""
+    n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+    ln = np.sqrt((n * n).sum(1))
+    gut = ln > 1e-12
+    n = n / np.where(gut, ln, 1.0)[:, None]
+    n[~gut] = (0.0, 0.0, 1.0)
+    if not gut.all():
+        an = {}
+        schlecht = np.flatnonzero(~gut)
+        P = {tuple(p) for p in T[schlecht].reshape(-1, 3).tolist()}
+        for i in np.flatnonzero(np.isin(T[:, :, 0], [p[0] for p in P]).any(1) & gut):
+            for p in T[i].tolist():
+                if tuple(p) in P:
+                    an.setdefault(tuple(p), set()).add(int(i))
+        for i in schlecht:
+            a, b, c = (an.get(tuple(p), set()) for p in T[i].tolist())
+            nb = next((x for x in (a & b, b & c, c & a, a, b, c) if x), None)
+            if nb:
+                n[i] = n[min(nb)]
+    w = np.einsum('ij,ij->i', n, T.mean(axis=1)).tolist()
+    return [csg.CPoly([tuple(p) for p in t], c, tuple(m), d) for t, c, m, d in zip(T.tolist(), farben, n.tolist(), w)]
+
+
+def _ohne_splitter(T):
+    """Haarfeine Dreiecke eines fertigen Netzes entfernen (Rollkugel und Minkowski hinterlassen Tausende): sie machen das Teil traege, geben
+    falsche Schatten und Striche und stoeren jede weitere Rechnung. Die Form aendert sich um hoechstens einen halben Tausendstel mm.
+    -> Dreiecke, unveraendert, wenn es nichts bringt oder etwas nicht stimmt"""
+    from . import ballround
+    try:
+        m = ballround.from_tris(T)
+        q = m.simplify(5e-4)
+        if q.is_empty() or q.genus() != m.genus() or abs(q.volume() - m.volume()) > 1e-3 * abs(m.volume()) or len(q.decompose()) != len(m.decompose()):
+            return T
+        N = np.asarray(ballround.to_tris(q), dtype=np.float64).reshape(-1, 3, 3)
+        return N if len(N) < len(T) and ballround.from_tris(N) is not None else T
+    except Exception:  # noqa
+        return T
+
+
+def _verbunden(polys, T0):
+    """Koerper, die nur ineinander stecken (Punkte der Blindenschrift in ihrer Platte, im Kreis erweiterte Teile), zu einem vereinigen:
+    ihre Haut hat innen Kanten, die niemand sieht, und an der Naht keine. -> (CPoly-Liste, Dreiecke), unveraendert, wenn nichts ueberlappt"""
+    from . import ballround
+    import manifold3d as m3
+    try:
+        m = ballround.from_tris(T0)
+        d = m.decompose() if m is not None else []
+        if not 1 < len(d) <= 400:
+            return polys, T0
+        v = [x.volume() for x in d]
+        if min(v) <= 0.0:                                   # (Hohlraeume bleiben Hohlraeume)
+            return polys, T0
+        u = m3.Manifold.batch_boolean(d, m3.OpType.Add)
+        if u.is_empty() or abs(u.volume() - sum(v)) < 1e-5 * sum(v) and len(u.decompose()) == len(d):
+            return polys, T0
+        T = np.asarray(ballround.to_tris(u), dtype=np.float64).reshape(-1, 3, 3)
+        if ballround.from_tris(T) is None:
+            return polys, T0
+    except Exception:  # noqa
+        return polys, T0
+    return _flaechen(T, _farben_von(T, polys, T0)), T
+
+
+def _farben_von(T1, polys, T0):
+    """Farbe je Dreieck von T1 aus dem Netz polys (T0 = seine Dreiecke)"""
+    farben = list(dict.fromkeys(p.col for p in polys))
+    if len(farben) < 2:
+        return [farben[0] if farben else None] * len(T1)
+    from . import ballround
+    nr = {c: i for i, c in enumerate(farben)}
+    ci = ballround.colors_for(T1, T0, [nr[p.col] for p in polys for _ in range(len(p.v) - 2)])
+    return [farben[c] for c in ci.tolist()]
+
+
+def _round_netz(polys, T0, r, steps, min_deg, fase):
+    """Alle Kanten eines Netzes ueber hc.netzrund (seit 0.185.1: geprueft, mit Zeitgrenze). -> (CPoly-Liste, Anzahl), Anzahl 0 = das Teil
+    bleibt, wie es ist, oder None: zu viele Kanten, weiter mit den Verfahren fuer grosse Netze.
+    LAST['netz'] = dict(r = gerechnetes Mass, rmin, klein und scharf = Anteile der Kantenlaenge, zuege = so viele Kantenzuege blieben scharf)
+    oder dict(fail=...)"""
+    from . import netzrund
+    alt = polys
+    polys, T0 = _verbunden(polys, T0)
+    E = find_sharp_edges(polys, min_deg)
+    if not E:
+        return list(alt), 0
+    T1, info = netzrund.runden(T0, E, r, steps, fase, polys=polys)
+    if T1 is None:
+        if info.get('fail') == 'zu viele Kanten':
+            return None
+        LAST['netz'] = info
+        return list(alt), 0
+    T1 = _ohne_splitter(T1)
+    out = _flaechen(T1, _farben_von(T1, polys, T0))
+    LAST['netz'], LAST['method_mesh'] = info, 'netzrund ' + info['weg']
+    LAST['r'], LAST['clamped'] = info['r'], info['klein'] > 0.002
+    return out, len(E)
+
+
+def round_edges(polys, r, min_deg=22.0, progress=None, steps=8, fase=False):
     """-> (neue Polygone, Anzahl gerundeter Kanten). steps = Segmente pro 90 Grad (bis 256).
 
     Ablauf: 1) konkave Kanten/Ecken auffuellen, 2) Kanten NEU erkennen (die aufgefuellten Bereiche
     haben neue konvexe Raender), 3) konvexe Kanten (mit Gehrung) und Ecken abtragen."""
     steps = max(1, min(20, int(steps)))
     LAST['skipped'] = 0
+    LAST['netz'] = None
     from . import meshcheck
     T0 = meshcheck.tris_of(polys) if 'nocheck' not in DBG else None
+    if T0 is not None and 'nonetz' not in DBG and 'oldfillet' not in DBG:
+        resn = _round_netz(polys, T0, r, steps, min_deg, fase)
+        if resn is not None:
+            return resn
 
 
     def shape_ok(res):
@@ -1161,6 +1299,7 @@ def round_edges(polys, r, min_deg=22.0, progress=None, steps=8):
             out = csg._from_manifold(resc, [col])
             if out:
                 LAST['method_mesh'] = 'chainfillet'
+                LAST['netz'] = _scharf_angaben(T_, meshcheck.tris_of(out), r, min_deg)
                 return out, chainfillet.LAST.get('chains', 0)
     # 1. exakte Kantenwerkzeuge (schnell, Ebenen/Facetten exakt; spitze konkave Schnittkurven bleiben scharf) - zuerst, weil die
     #    Minkowski-Rollkugel bei zusammengefuegten Grundformen (Kegel in Wuerfel) bis zum Zeitlimit (40 s) rechnet

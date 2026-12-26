@@ -482,7 +482,7 @@ class HistoryMixin:
         self._hist_fw = ui.Btn(prow, '▷', lambda: self._hist_play_toggle(1), 'Vorwärts abspielen', self, padx=10, pady=3)
         self._hist_fw.pack(side='left', padx=3)
         tk.Label(prow, text='Tempo', bg=P, fg=MUTED, font=ui.FONT).pack(side='left', padx=(12, 4))
-        self._hist_tempo = ttk.Combobox(prow, state='readonly', values=[t for t, _d in TEMPO], width=9, font=ui.FONT)
+        self._hist_tempo = ttk.Combobox(prow, state='readonly', values=[_i18n.T(t) for t, _d in TEMPO], width=9, font=ui.FONT)
         self._hist_tempo.current(1)
         self._hist_tempo.pack(side='left')
         srow = tk.Frame(w, bg=P)
@@ -540,9 +540,9 @@ class HistoryMixin:
         lb = self._hist_lb
         lb.delete(0, 'end')
         for i, e in enumerate(self.hist):
-            txt = self._hist_step_text(i) or 'Anfang'
+            txt = _i18n.T(self._hist_step_text(i) or 'Anfang')
             lb.insert('end', '%4d   %s   %s%s' % (i + 1, time.strftime('%H:%M:%S', time.localtime(e['at'])), txt,
-                                                '   (jetzt)' if i == len(self.hist) - 1 else ''))
+                                                _i18n.T('   (jetzt)') if i == len(self.hist) - 1 else ''))
 
     def _hist_toggle_list(self):
         if self._hist_listf.winfo_manager():

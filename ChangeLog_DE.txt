@@ -2,6 +2,10 @@ HoneyCAD - Änderungen
 =====================
 (Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben. Englische Fassung: ChangeLog_EN.txt)
 
+0.185.3 - 2026-12-26
+- Englische Oberfläche: Übrig gebliebene deutsche Texte sind übersetzt, zum Beispiel beim Aushöhlen, bei den Oberflächen-Mustern, im
+  Verlauf und in den Menüs. Neue Teile zeigen auch im Namensfeld ihren englischen Namen.
+
 0.185.2 - 2026-12-26
 - Dauert eine Rechnung länger als etwa 5 Sekunden, meldet sich die Biene: Sie sagt, dass noch gerechnet wird, und zeigt, wie lange es
   schon läuft. Das klappt auch, wenn das Fenster solange stillsteht, zum Beispiel beim Import großer Dateien.

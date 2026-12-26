@@ -612,6 +612,8 @@ def _tr(s):
     m = re.match(r'^(.*\S) (\d+)$', s)           # "Quader 2"
     if m and m.group(1) in EN:
         return EN[m.group(1)] + ' ' + m.group(2)
+    if s.startswith('✓  '):                       # Knopf unten im Werkzeugfenster: Haken + Text (allgemeine Muster kaemen sonst zuerst)
+        return '✓  ' + T(s[3:])
     if not re.search('[A-Za-zÄÖÜäöü]{2}', s):
         return s
     if _pat is None:

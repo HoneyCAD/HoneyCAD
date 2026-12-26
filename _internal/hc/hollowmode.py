@@ -875,7 +875,7 @@ class _ToolWin:
             except Exception:   # noqa
                 items = []
             pv['cache'][key] = items
-        self._pv_show(self._pv_image(items), pv['scene'].get('info', '') + i18n.T('   (mit der Maus drehen)'))
+        self._pv_show(self._pv_image(items), i18n.T(pv['scene'].get('info', '')) + i18n.T('   (mit der Maus drehen)'))
 
     def _pv_image(self, items):
         """Bild der Szene: ohne ausgeschaltete Teile, mit Trennebene, perspektivisch wie das Hauptfenster (0.165.0 - parallel
@@ -1495,9 +1495,9 @@ class HollowMixin:
         self._hollow_close()
         self._selection_changed()
         self.request_redraw()
-        open_ = ', '.join(hw.SIDE_NAMES[s] for s in st['sides']) or 'rundum geschlossen'
+        open_ = ', '.join(i18n.T(hw.SIDE_NAMES[s]) for s in st['sides']) or 'rundum geschlossen'
         self.hint('Ausgehöhlt: Wand %s mm, offen: %s%s (%.1f s) - %s'
-                  % (_num(st['wall']), open_, ', stapelbar' if st['stack'] else '', time.time() - t0,
+                  % (_num(st['wall']), open_, i18n.T(', stapelbar') if st['stack'] else '', time.time() - t0,
                      'die Wand bleibt beim Vergrößern und Verkleinern gleich; „Aushöhlen“ erneut anklicken zum Ändern'
                      if new is o else 'schräg gedrehter Körper: als festes Netz (die Wand skaliert mit)'))
         return new
@@ -1599,7 +1599,7 @@ class HollowMixin:
         if typ != 'flat':
             t.head('Passung')
             fit = {'%g' % g for _n, g in hw.LID_FITS if abs(g - st['gap']) < 1e-6}
-            t.w_fit = t.chips([('%g' % g, '%s %s' % (n, _num(g, 1))) for n, g in hw.LID_FITS], 2, fit,
+            t.w_fit = t.chips([('%g' % g, '%s %s' % (i18n.T(n), _num(g, 1))) for n, g in hw.LID_FITS], 2, fit,
                               lambda k: self._lid_set('gap', float(k)))
             t.w_gap = t.slider('Spalt je Seite', 0.0, 1.0, st['gap'], lambda v: self._lid_gap(v), step=0.01)
         if typ in ('plug', 'cap', 'both'):

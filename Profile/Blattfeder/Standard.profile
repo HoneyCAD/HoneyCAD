@@ -1,9 +1,9 @@
 {
-  "app": "0.185.2",
+  "app": "0.185.3",
   "format": "HoneyCAD-Profil",
   "generator": "Blattfeder",
   "name": "Standard",
-  "saved": "2026-12-26 17:24:28",
+  "saved": "2026-12-26 19:19:26",
   "settings": {
     "camber": 12.0,
     "color": "#9aa0ab",

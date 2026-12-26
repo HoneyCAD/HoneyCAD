@@ -1441,7 +1441,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         self._sb_edges = (tk.Frame(sb, height=1, bg='#8cc3e6', highlightthickness=0, bd=0),
                           tk.Frame(sb, height=1, bg='#ffffff', highlightthickness=0, bd=0))
         self._aero_edges()
-        self.hint_var = tk.StringVar(value='Bereit  (HoneyCAD v%s)' % VERSION)
+        self.hint_var = tk.StringVar(value=T('Bereit') + '  (HoneyCAD v%s)' % VERSION)
         # Ladebalken unten links (nur waehrend langer Berechnungen sichtbar: parametrischer Import, Kantenabrundung)
         self._prog_box = tk.Frame(sb, bg=PANEL)
         self._prog_box.pack(side='left', padx=(10, 0))
@@ -2806,7 +2806,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
                 ch.destroy()
             t = qv.get().strip().lower()
             items = [None] + [k for k in _sf.ORDER]
-            items = [k for k in items if not t or t in (_sf.PATTERNS[k][0].lower() if k else 'keine glatt')]
+            items = [k for k in items if not t or t in T(_sf.PATTERNS[k][0] if k else 'Keine (glatt)').lower()]
             for i, pat in enumerate(items):
                 cell(grid, i // 2, i % 2, pat)
             if not items:
@@ -3332,7 +3332,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             b_.pack(side='left', fill='x', expand=True, padx=(0, 3))
             self.pos_ref_btns[val_] = b_
         trio(pos_b, 'X, Y, Z (mm) - Z = Höhe über der Plane', ('x', 'y', 'z'), ('X', 'Y', 'Z'))
-        trio(self.sec['props'].body, 'Größe (mm) und Skalierung (%)', ('w', 'd', 'h', 'pct'), ('B', 'T', 'H', '%'), width=5)
+        trio(self.sec['props'].body, 'Größe (mm) und Skalierung (%)', ('w', 'd', 'h', 'pct'), ('B', 'T', 'H', '%') if i18n.LANG == 'de' else ('W', 'D', 'H', '%'), width=5)
         self._tol_build(self.sec['props'].body)          # Toleranz: Feld + Knoepfe (hc.offset) zwischen Groesse und Form-Parametern
         trio(self.sec['rot'].body, 'Drehung um X, Y, Z (°)', ('rx', 'ry', 'rz'), ('X', 'Y', 'Z'))
         self._pos_ref_show()
@@ -3376,7 +3376,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             row.pack(fill='x', pady=(0, 4))
             lb = tk.Label(row, text=label, bg=PANEL, fg=MUTED, font=FONT, anchor='w', width=11)
             lb.pack(side='left')
-            cb = ttk.Combobox(row, state='readonly', values=values, font=FONT, width=16)
+            cb = ttk.Combobox(row, state='readonly', values=[T(v) for v in values], font=FONT, width=16)
             cb.pack(side='left', fill='x', expand=True)
             cb.bind('<<ComboboxSelected>>', lambda e: cmd(cb.current()))
             cb.bind('<MouseWheel>', lambda e: 'break')            # Mausrad scrollt das Feld, nicht die Auswahl
@@ -7265,7 +7265,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             for k in ('w', 'd', 'h', 'pct', 'rx', 'ry', 'rz'):
                 self.var[k].set('')
         self.ent['name'].configure(state='normal' if single else 'disabled')
-        self._setvar('name', o.name if single else '%d Objekte' % len(sel))
+        self._setvar('name', T(o.name if single else '%d Objekte' % len(sel)))    # Feld wie Liste und Fenster: in der Sprache der Oberfläche
         modes = {s.hole for s in sel}
         self.mode_var.set('hole' if modes == {True} else 'solid')
         kind = o.kind if single else None
@@ -7622,7 +7622,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             self._sync_panel()
             return
         if key == 'name':
-            if single and txt and txt != sel[0].name:
+            if single and txt and txt not in (sel[0].name, T(sel[0].name)):    # nur angesehen (übersetzter Name) ist nicht umbenannt
                 self.push_undo()
                 sel[0].name = txt
             return

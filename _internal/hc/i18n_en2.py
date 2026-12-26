@@ -5289,3 +5289,33 @@ EN2.update({
     'Für einzelne Kanten gibt es „Selektives Glätten“ (Taste R): einschalten und die Kante anklicken': 'For single edges there is “Selective rounding” (key R): switch it on and click the edge',
     'Nicht möglich, ohne das Objekt zu beschädigen - es bleibt, wie es war': 'Not possible without damaging the object - it stays as it was',
 })
+
+# 0.185.3: Luecken in der englischen Oberflaeche (Seite „Unten“, Wand in der Vorschau, seltene Meldungen)
+EN2.update({
+    'Unten': 'Bottom', 'Wand %s mm': 'Wall %s mm', '%s Deckel': '%s lid', 'Ohne Boden': 'Without bottom', 'Boden': 'Floor',
+    'Verdrehung (°)': 'Twist (°)', 'Breitenversatz (Y, mm)': 'Width offset (Y, mm)', 'Abstand (mm)': 'Spacing (mm)', 'Tiefe (mm)': 'Depth (mm)',
+    '%d von %d Passstiften haben Platz.': '%d of %d dowel pins fit.',
+    '„%s“ ist kein HoneyCAD-Profil.': '“%s” is not a HoneyCAD profile.',
+    'Netz wird vorbereitet ...': 'Preparing the mesh ...',
+    'Ventilkappe: %s': 'Valve cap: %s',
+    # Eigenschaften, Abschnitt Oberflaeche, Menues
+    'Drehung um X, Y, Z (°)': 'Rotation around X, Y, Z (°)', 'Aufgebracht': 'Mapping', 'Beides': 'Both', 'Nur Seiten': 'Sides only',
+    'Rillen': 'Grooves', 'Noppen': 'Bumps', 'Zellen': 'Cells', 'Fachwerk': 'Timber frame', 'Dreiecke': 'Triangles', 'Geflecht': 'Weave',
+    'Ringe': 'Rings', 'Schuppen': 'Scales', 'Bild (Datei)': 'Picture (file)', 'Risse (Kintsugi)': 'Cracks (kintsugi)', 'Keine (glatt)': 'None (smooth)',
+    '90° um %s': '90° around %s', '-90° um %s': '-90° around %s', 'X  Mitte': 'X  Centre', 'Y  Mitte': 'Y  Centre', 'Z  Mitte': 'Z  Centre',
+    'grob': 'coarse', 'mittel': 'medium', 'fein': 'fine',
+    'Gerade Kanten': 'Straight edges', 'Gebogene Kanten': 'Curved edges', 'Breiter um\n(mm)': 'Wider by\n(mm)',
+    # Verlauf
+    'Langsam': 'Slow', 'Schnell': 'Fast', '   (jetzt)': '   (now)',
+    # Aushoehlen, Deckel, Teilen
+    'Frei': 'Custom', 'Laborflaschen (DIN 168-1)': 'Laboratory bottles (DIN 168-1)',
+    '%s Gussform Passstift %d': '%s mold dowel pin %d', 'Dieser Stand hat keine Objekte': 'This state has no objects',
+    '%s Verschluss-Clip %d': '%s latch clip %d', '%s Halteband': '%s tether', '%s Passstift %d': '%s dowel pin %d',
+    'Innendurchmesser der Zähne': 'Inside diameter of the teeth', 'Lage der Schrift': 'Position of the text',
+    # Zeichnung, Start, parametrischer Import
+    'Welt-': 'World ', 'Grafik (GPU) starten ...': 'Starting graphics (GPU) ...', 'Parametrischer Import: %s': 'Parametric import: %s',
+})
+for _e in ('Kanten gefast (%s mm)|edges chamfered (%s mm)', 'Toleranz %s mm|tolerance %s mm', 'Toleranz entfernt|tolerance removed'):
+    _d, _n = _e.split('|')
+    EN2['%s ' + _d] = '%s ' + _n
+    EN2['%d Objekte ' + _d.split(' (')[0]] = '%d objects ' + _n.split(' (')[0]

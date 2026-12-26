@@ -940,11 +940,11 @@ def world_of(view, h, v):
     return {'XYZ'[ah[0]]: ah[1] * (h + ah[2]), 'XYZ'[av[0]]: av[1] * (v + av[2])}
 
 
-def _axis_text(name, spec, comma):
+def _axis_text(name, spec, comma, tr):
     a, sg, off = spec
     if sg > 0:
-        return 'Welt-%s = %s %s %s' % ('XYZ'[a], name, '+' if off >= 0 else '-', fmt(abs(off), comma, 3))
-    return 'Welt-%s = %s - %s' % ('XYZ'[a], fmt(-off, comma, 3), name)
+        return '%s%s = %s %s %s' % (tr('Welt-'), 'XYZ'[a], name, '+' if off >= 0 else '-', fmt(abs(off), comma, 3))
+    return '%s%s = %s - %s' % (tr('Welt-'), 'XYZ'[a], fmt(-off, comma, 3), name)
 
 
 def same_as_opposite(a, b, flip_v=False):
@@ -1143,7 +1143,7 @@ def detail_sheet(view, key, feats, name, sheet='A4', comma=True, tr=None, title=
     head = '%s  –  %s %s  –  %s' % (lab_name, tr('Maßstab'), scale_text(s),
                                     tr('Koordinatenmaße ab Ursprung links unten: h waagerecht, v senkrecht (mm)'))
     sh.text(x0 + 3.0, y1 - 5.0, head, 2.8, bold=True)
-    sh.text(x0 + 3.0, y1 - 9.0, '%s;  %s;  %s %s%s' % (_axis_text('h', ah, comma), _axis_text('v', av, comma), tr('Blickrichtung'),
+    sh.text(x0 + 3.0, y1 - 9.0, '%s;  %s;  %s %s%s' % (_axis_text('h', ah, comma, tr), _axis_text('v', av, comma, tr), tr('Blickrichtung'),
                                                         '+' if ls > 0 else '-', 'XYZ'[la]), 2.5, gray=0.25)
     yy = y1 - 13.0
     if note:
@@ -1221,7 +1221,7 @@ def table_blocks(view, key, feats, comma=True, tr=None, max_rows=400, title=None
     ah, av, la, ls = world_axes(view)
     B = [('h', '%s – %s' % (lab_name, tr('Maßtabelle'))),
          ('t', tr('Alle Werte in mm. Ursprung = linke untere Ecke der Ansicht; h nach rechts, v nach oben.')),
-         ('t', '%s;  %s;  %s %s%s.' % (_axis_text('h', ah, comma), _axis_text('v', av, comma), tr('Blickrichtung'), '+' if ls > 0 else '-', 'XYZ'[la])),
+         ('t', '%s;  %s;  %s %s%s.' % (_axis_text('h', ah, comma, tr), _axis_text('v', av, comma, tr), tr('Blickrichtung'), '+' if ls > 0 else '-', 'XYZ'[la])),
          ('t', '%s: %s × %s' % (tr('Größe der Ansicht (h × v)'), f(view['size'][0]), f(view['size'][1]))),
          ('h2', tr('Waagerechte Koordinaten h (jede Kante, jede Mitte)')), ('m', '; '.join(f(v) for v in feats['hs'])),
          ('h2', tr('Senkrechte Koordinaten v (jede Kante, jede Mitte)')), ('m', '; '.join(f(v) for v in feats['vs']))]

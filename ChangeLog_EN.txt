@@ -2,6 +2,10 @@ HoneyCAD - Changes
 ==================
 (Latest version first. Only new features and important changes, each described briefly. German version: ChangeLog_DE.txt)
 
+0.185.3 - 2026-12-26
+- English interface: leftover German texts are now translated, for example when hollowing, in the surface patterns, in the history and in
+  the menus. New parts now show their English name in the name field as well.
+
 0.185.2 - 2026-12-26
 - When a calculation takes longer than about 5 seconds, the bee speaks up: it says that work is still going on and shows how long it has
   been running. This also works while the window stands still, for example when importing large files.

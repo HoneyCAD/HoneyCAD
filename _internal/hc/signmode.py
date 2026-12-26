@@ -84,6 +84,8 @@ class SignMixin:
             self._sign_job = None
             if keep:
                 self._sign_apply()
+        if self._sign_changed and self._sign_obj() is not None:      # Verlauf und Datei bekommen das Ergebnis (startmenu._auto_flush)
+            self._set_dirty(True)
         if not keep and self._sign_changed and self._sign_obj() is not None:
             self._sign_def = self._sign_orig
             self._sign_apply(undo=False)
@@ -164,6 +166,7 @@ class SignMixin:
         if hasattr(self, '_gpu_forget'):
             self._gpu_forget(old)
         self._sign_id = g.id
+        self._live_changed()                                     # auch die zweite, dritte ... Aenderung ist ungespeichert
         if was_sel:
             self.sel = [g if q is o else q for q in self.sel]
         self._selection_changed()

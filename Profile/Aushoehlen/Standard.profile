@@ -1,9 +1,9 @@
 {
-  "app": "0.184.2",
+  "app": "0.184.3",
   "format": "HoneyCAD-Profil",
   "generator": "Aushoehlen",
   "name": "Standard",
-  "saved": "2026-12-26 08:16:15",
+  "saved": "2026-12-26 08:48:09",
   "settings": {
     "edges": "round",
     "sides": [

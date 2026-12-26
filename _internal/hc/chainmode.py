@@ -93,6 +93,8 @@ class ChainMixin:
             self._chain_job = None
             if keep:
                 self._chain_apply()
+        if self._chain_changed and self._chain_obj() is not None:      # Verlauf und Datei bekommen das Ergebnis (startmenu._auto_flush)
+            self._set_dirty(True)
         if not keep and self._chain_changed and self._chain_obj() is not None:
             self._chain_def = self._chain_orig
             self._chain_apply(undo=False)
@@ -182,6 +184,7 @@ class ChainMixin:
             except Exception:   # noqa
                 pass
         self._chain_id = g.id
+        self._live_changed()                                     # auch die zweite, dritte ... Aenderung ist ungespeichert
         if was_sel:
             self.sel = [g if q is o else q for q in self.sel]
         self._selection_changed()

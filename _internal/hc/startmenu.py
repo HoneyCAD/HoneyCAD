@@ -29,6 +29,8 @@ CHIP_AERO = '#0c3a66'            # ... um dunkelblaue Schrift
 CHIP_AERO_HOT = '#1f74c4'        # ... unter der Maus
 TEXT_MUTED = '#9aa3b5'
 AUTOSAVE_MS = 2000               # so oft wird nachgesehen, ob etwas zu speichern ist
+LIVE_REST_S = 3.0                # offenes Generator-Fenster: erst sichern, wenn so lange nichts mehr verstellt wurde (0.184.3)
+LIVE_MAX_S = 20.0                # ... spaetestens aber nach dieser Zeit
 THUMB_SIZE = (420, 280)
 THUMB_EVERY_S = 20.0             # Vorschaubild hoechstens so oft neu
 THUMB_MAX_BYTES = 40 * 1024 * 1024       # groessere Dateien bekommen im Startmenue kein nachtraegliches Vorschaubild
@@ -678,6 +680,7 @@ class ProjectMixin:
     def project_new(self):
         """Neues, leeres Projekt mit zufaelligem Namen - wird sofort gespeichert. -> Pfad oder None"""
         from . import i18n
+        self._live_finish()
         self._auto_flush()
         folder = self._proj_dir()
         p = project_path(folder, random_name(folder, i18n.LANG))
@@ -702,6 +705,7 @@ class ProjectMixin:
         """Projekt laden. -> True / False"""
         from . import scene as sc
         from tkinter import messagebox
+        self._live_finish()
         self._auto_flush()
         try:
             self.configure(cursor='watch')
@@ -802,6 +806,9 @@ class ProjectMixin:
 
     def _auto_flush(self):
         """Jetzt speichern, falls etwas offen ist (vor Wechsel des Projekts, vor dem Beenden). -> True, wenn nichts mehr offen ist"""
+        if not self.dirty and self._projects and self.path and getattr(self, '_hist_win', None) is None \
+                and getattr(self, '_saved_sig', None) not in (None, self._state_sig()):
+            self._set_dirty(True)                                # Netz (0.184.3): geaendert, ohne dass es jemand gemeldet hat
         if not (self.autosave_on() and self.path and self.dirty):
             return not self.dirty
         if getattr(self, '_hist_win', None) is not None:         # Verlauf-Rueckblick offen: erst den Entwurf zurueck - sonst
@@ -809,11 +816,39 @@ class ProjectMixin:
         t0 = time.perf_counter()
         if not self._write(self.path):
             return False
-        self._hist_flush()                                       # neue Staende des Verlaufs in die Datei daneben
+        if not self._live_open():                                # offenes Generator-Fenster: der Verlauf bekommt das Ergebnis, nicht
+            self._hist_flush()                                   # jeden Zwischenschritt. Sonst: neue Staende in die Datei daneben
         self._auto_last = time.perf_counter() - t0
         self._set_dirty(False)
         self._thumb_dirty = True
         return True
+
+    # Was sich aendert, OHNE dass push_undo gerufen wird (weitere Schritte im selben Rueckgaengig-Schritt), muss selbst "ungespeichert"
+    # melden: das Autosichern laeuft mittendrin und setzt "gespeichert" - bis 0.184.2 ging alles danach beim Schliessen verloren.
+    def _live_changed(self):
+        """Ein offenes Generator-Fenster hat das Teil im Entwurf neu gebaut (oder zurueckgenommen): ungespeichert, gleich sichern"""
+        now = time.perf_counter()
+        if not self.dirty:
+            self._live_t0 = now                                  # seit wann steht etwas nicht in der Datei?
+        self._set_dirty(True)
+        self._auto_next = max(self._auto_next, min(now + LIVE_REST_S, getattr(self, '_live_t0', now) + LIVE_MAX_S))
+
+    def _live_open(self):
+        """Ist ein Generator-Fenster offen, in dem schon etwas verstellt wurde? (nur ansehen haelt den Verlauf nicht auf)"""
+        return any(getattr(self, w + '_win', None) is not None and getattr(self, w + '_changed', False) for w in ('_mech', '_sign', '_chain'))
+
+    def _live_finish(self):
+        """Vor Beenden, neuem oder anderem Projekt: offene Generator-Fenster wie mit „Fertig“ schliessen (eine wartende Aenderung oder
+        eine laufende Rechnung kommt noch in den Entwurf), ein noch nicht abgelegtes Teil zuruecknehmen"""
+        for w, close in (('_mech_win', '_mech_close'), ('_sign_win', '_sign_close'), ('_chain_win', '_chain_close')):
+            if getattr(self, w, None) is not None:
+                getattr(self, close)(keep=True)
+        if getattr(self, 'place', None):
+            self._place_cancel()
+
+    def _state_sig(self):
+        """Kennung des Entwurfs (Objekte und ihre Fassung) fuer das Netz in _auto_flush"""
+        return tuple((o.id, o.version) for o in self.objs)
 
     def _auto_schedule(self):
         try:
@@ -830,7 +865,9 @@ class ProjectMixin:
             return
         try:
             now = time.perf_counter()
+            from . import busy                                   # nicht mitten im Ziehen, Platzieren oder Rechnen: danach ist es noch offen
             if self._projects and self.autosave_on() and self.path and not getattr(self, 'drag', None) and now >= self._auto_next \
+                    and not getattr(self, 'place', None) and not busy.active() \
                     and getattr(self, '_hist_win', None) is None:    # nicht waehrend des Verlauf-Rueckblicks (seit 0.139.1)
                 if self.dirty:
                     self._auto_flush()

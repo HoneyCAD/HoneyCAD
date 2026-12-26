@@ -1,9 +1,9 @@
 {
-  "app": "0.184.2",
+  "app": "0.184.3",
   "format": "HoneyCAD-Profil",
   "generator": "Kettengeflecht_Drachenschuppen",
   "name": "Standard",
-  "saved": "2026-12-26 08:16:15",
+  "saved": "2026-12-26 08:48:09",
   "settings": {
     "bar": 1.5,
     "chamfer": true,

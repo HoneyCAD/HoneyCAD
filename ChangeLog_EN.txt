@@ -2,6 +2,12 @@ HoneyCAD - Changes
 ==================
 (Latest version first. Only new features and important changes, each described briefly. German version: ChangeLog_DE.txt)
 
+0.184.3 - 2026-12-26
+- Important: changes in the generator window are now always saved. Until now, everything adjusted after the first few seconds could be lost.
+  The same applies to long drags on sliders, to rounding edges and to placing new parts.
+- “Cancel” now also takes a change back in the saved file.
+- When you quit or switch projects, an open generator window is applied first.
+
 0.184.2 - 2026-12-26
 - “Relief from image”: the fill amount is now printed on the outside of the mold, in grams on the box for silicone. The silicone mold also gets
   the amount for the later cast pressed into its side. Below the preview you see how much plaster and water to mix.

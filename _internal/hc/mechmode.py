@@ -111,6 +111,8 @@ class MechMixin:
                     th.join(60.0)
                     self.configure(cursor='')
                 self._mech_apply()
+        if self._mech_changed and self._mech_obj() is not None:      # Verlauf und Datei bekommen das Ergebnis (startmenu._auto_flush)
+            self._set_dirty(True)
         if not keep and self._mech_fresh and self._mech_obj() is not None:
             o = self._mech_obj()
             self.objs.remove(o)
@@ -261,6 +263,7 @@ class MechMixin:
             except Exception:   # noqa
                 pass
         self._mech_id = g.id
+        self._live_changed()                                     # auch die zweite, dritte ... Aenderung ist ungespeichert
         if was_sel:
             self.sel = [g if q is o else q for q in self.sel]
         self._selection_changed()

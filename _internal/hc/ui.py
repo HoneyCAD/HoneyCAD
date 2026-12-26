@@ -5791,6 +5791,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             self.sel = []
             if self.undo_stack:
                 self.undo_stack.pop()
+            self._set_dirty(True)                             # das Teil kann schon in der Datei stehen
             self._selection_changed()
 
     # ================================================================= Zeichnen
@@ -6987,6 +6988,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
 
     def push_undo(self):
         if getattr(self, '_no_undo', False):
+            self._set_dirty(True)                             # auch ohne neuen Schritt geaendert (Autosichern kann dazwischen gelaufen sein)
             return                                            # Schieberegler: der ganze Zug ist EIN Rueckgaengig-Schritt
         if self._hist_win is not None:
             self._hist_close()                                # eine Aenderung beendet das Zurueckschauen (Entwurf steht wieder da)
@@ -7080,6 +7082,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
 
     def _set_dirty(self, v):
         self.dirty = v
+        if not v:
+            self._saved_sig = self._state_sig()               # was jetzt in der Datei steht (Netz in startmenu._auto_flush)
         self._update_title()
 
     def _update_title(self):
@@ -11077,6 +11081,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
             return
         if push:
             self.push_undo()
+        else:
+            self._set_dirty(True)                           # Regler weiter gezogen: gleicher Schritt, aber wieder ungespeichert
         self.configure(cursor='watch')
         self.hint('Kanten werden berechnet ...')
         self.update_idletasks()
@@ -11738,6 +11744,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
 
     # ================================================================= Dateien
     def _confirm_discard(self):
+        self._live_finish()                          # offenes Generator-Fenster: letzte Aenderung uebernehmen
         if getattr(self, '_projects', False):
             self._auto_flush()                       # Projekte werden von selbst gesichert: keine Rueckfrage noetig
         if not self.dirty or not self.objs:
@@ -11969,6 +11976,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         if not self._addons_may_leave():             # z. B. Malmodus mit noch nicht uebernommenem Gemaltem (seit 0.152.0)
             return False
         self._win_remember()
+        self._live_finish()                          # offenes Generator-Fenster: letzte Aenderung uebernehmen
         if self._projects:
             self._auto_flush()                       # offenes Projekt sichern, Vorschaubild auffrischen
             if not self.dirty:

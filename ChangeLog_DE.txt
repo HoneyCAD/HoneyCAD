@@ -2,6 +2,12 @@ HoneyCAD - Änderungen
 =====================
 (Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben. Englische Fassung: ChangeLog_EN.txt)
 
+0.184.3 - 2026-12-26
+- Wichtig: Änderungen im Generator-Fenster werden jetzt immer gesichert. Bisher konnte alles verloren gehen, was nach den ersten Sekunden
+  verstellt wurde. Das Gleiche gilt für lange Züge an Schiebereglern, für das Abrunden und für das Platzieren neuer Teile.
+- „Abbrechen“ nimmt eine Änderung auch in der gespeicherten Datei zurück.
+- Beim Beenden oder Wechseln des Projekts wird ein offenes Generator-Fenster zuerst fertig übernommen.
+
 0.184.2 - 2026-12-26
 - „Relief aus Bild“: Außen an der Form steht jetzt die Füllmenge, beim Kasten für Silikon in Gramm. Auch die Silikonform bekommt die Menge für
   den späteren Guss in ihre Seite gedrückt. Unter der Vorschau steht, wie viel Gips und Wasser du anmischst.

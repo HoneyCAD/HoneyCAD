@@ -1,0 +1,30 @@
+{
+  "app": "0.187.1",
+  "format": "HoneyCAD-Profil",
+  "generator": "Tannenbaumclip",
+  "name": "Standard",
+  "saved": "2026-12-27 12:16:05",
+  "settings": {
+    "color": "#9aa0ab",
+    "fin_a": 30.0,
+    "fin_t": 0.8,
+    "fine": 1,
+    "fins": 0,
+    "head": true,
+    "head_d": 18.0,
+    "head_t": 2.0,
+    "hole": 8.0,
+    "layout": "print",
+    "mat": "petg",
+    "over": 0.4,
+    "p_max": 6.0,
+    "p_min": 2.0,
+    "parts": "a",
+    "pitch": 0.0,
+    "stagger": true,
+    "style": "cn_fir",
+    "tol": 0.15
+  },
+  "title": "Tannenbaumclip",
+  "version": 1
+}

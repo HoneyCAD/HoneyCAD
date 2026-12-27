@@ -1077,7 +1077,7 @@ class McpTools:
 
     @tool('list_generators', 'Parametrische Generatoren: Zahnräder (Planetengetriebe, Schnecke, Kegelräder, Schraubenräder, Zahnstange), '
           'Zahnriemen und Scheiben, Schraube/Mutter mit Gewinde, Loch-Schraube (Schraube als Loch zum Ausschneiden), Federn (Druck-, Kegel-, Zug-, Schenkel-, Spiral-, Blatt-, Wellen-, '
-          'Mäander-, Planarfeder), Vase (Grundformen, Muster, Bild als Relief, Ornamente), Haken, Rührbesen für Bohrmaschinen (stir: Bügel oder Blätter, gerade/verdreht, Bogen oder flacher Boden, auf Wunsch geteilt mit Steckern und Ring), Rohradapter (pipe: je Ende Außen- oder Innenmaß des Rohrs, Verjüngung, Anschlag, Biegung), Würfel (dice: W4 bis W30 oder ganzer Satz, Augen oder Zahlen, auf Wunsch gezinkt), Scharniere (Kegel, Stift/Schraube, Aushebe-, Clip-, Rast-, Filmscharnier), Hirth-Verzahnung, QR-Code (text = Inhalt), Text-Großbuchstabe (bigletter: großer Anfangsbuchstabe + Name; auf, bündig oder getrennt mit Stiften), Blindenschrift (text = Inhalt, lang = de/en/fr/es/it/nl/pt; Punkte nach Norm auf einer Platte), Schraubdom (M1-M12: Gewinde, Einsatz, Kernloch, Mutter, Durchgang), Ventilkappe (Auto-, Dunlop-, Presta-Ventil). Ohne style: Übersicht aller Generatoren. Mit style: alle Einstellungen dieses Generators mit '
+          'Mäander-, Planarfeder), Vase (Grundformen, Muster, Bild als Relief, Ornamente), Haken, Rührbesen für Bohrmaschinen (stir: Bügel oder Blätter, gerade/verdreht, Bogen oder flacher Boden, auf Wunsch geteilt mit Steckern und Ring), Rohradapter (pipe: je Ende Außen- oder Innenmaß des Rohrs, Verjüngung, Anschlag, Biegung), Würfel (dice: W4 bis W30 oder ganzer Satz, Augen oder Zahlen, auf Wunsch gezinkt), Scharniere (Kegel, Stift/Schraube, Aushebe-, Clip-, Rast-, Filmscharnier), Steckverbinder (cn_pin Rastbolzen, cn_hook Rasthaken/Doppelclip, cn_buckle Steckschnalle, cn_fir Tannenbaumclip, cn_rivet Spreizniet, cn_plug Gehäusestecker, cn_button Druckknopf, cn_bayonet Bajonettverschluss, cn_slide Schwalbenschwanz/T-Profil/Puzzle; parts = both/a/b/cut, cut legt die Aussparung als Loch-Objekt ab), Hirth-Verzahnung, QR-Code (text = Inhalt), Text-Großbuchstabe (bigletter: großer Anfangsbuchstabe + Name; auf, bündig oder getrennt mit Stiften), Blindenschrift (text = Inhalt, lang = de/en/fr/es/it/nl/pt; Punkte nach Norm auf einer Platte), Schraubdom (M1-M12: Gewinde, Einsatz, Kernloch, Mutter, Durchgang), Ventilkappe (Auto-, Dunlop-, Presta-Ventil). Ohne style: Übersicht aller Generatoren. Mit style: alle Einstellungen dieses Generators mit '
           'Grenzen, Auswahlwerten und Vorgaben, dazu Beschreibung und Druck-Hinweis - zum Bauen mit add_generator.',
           S({'style': {'type': 'string'}}), write=False, title='Generatoren auflisten')
     def t_list_generators(self, style=None):
@@ -1156,7 +1156,7 @@ class McpTools:
             raise ToolError('Das Teil ließ sich nicht aufbauen (%s)' % repr(ex)[:100])
         mg.place_like(g, o)
         g.hidden = o.hidden
-        g.hole = o.hole                                          # Loch bleibt Loch (Loch-Schraube)
+        g.hole = mg.keep_hole(d, mg.get(o), o.hole)
         g.touch()
         app.push_undo()
         was_sel = any(q is o for q in app.sel)

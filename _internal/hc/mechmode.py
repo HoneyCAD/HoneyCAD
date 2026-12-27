@@ -176,7 +176,7 @@ class MechMixin:
 
     def _mech_show(self, res):
         d = res['defn']
-        own = d['color'] != mg.DEF[d['style']]['color']          # selbst gewaehlte Farbe: alles in dieser Farbe
+        own = d['color'] != mg.DEF[d['style']]['color'] and d['style'] not in mg.CONNECTORS      # selbst gewaehlte Farbe: alles in dieser Farbe (Steckverbinder: Gegenstueck heller)
         items = [(m, d['color'] if own or len(res['parts']) == 1 else c) for m, c, _n in res['parts']]
         if d['style'] in mg.MULTICOLOR:                          # Teile behalten ihre Farben (QR: Platte hell, Code dunkel)
             items = [(m, c) for m, c, _n in res['parts']]
@@ -252,7 +252,7 @@ class MechMixin:
         g.hidden, g.locked = o.hidden, o.locked
         if o.params.get('offs'):                      # Toleranz (hc.offset) bleibt beim Bearbeiten erhalten
             g.params['offs'] = o.params['offs']
-        g.hole = o.hole                                          # Loch bleibt Loch, festes Teil bleibt fest (Wahl des Nutzers)
+        g.hole = mg.keep_hole(self._mech_def, mg.get(o), o.hole)
         g.touch()
         old = o.base_polys() if hasattr(o, 'base_polys') else None
         was_sel = o in self.sel

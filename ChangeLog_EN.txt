@@ -2,6 +2,21 @@ HoneyCAD - Changes
 ==================
 (Latest version first. Only new features and important changes, each described briefly. German version: ChangeLog_DE.txt)
 
+0.187.1 - 2026-12-27
+- Connectors adjusted after the first test print: T-profile and puzzle connector slide together easily, the T-profile has a springy catch and
+  can be opened again by hand. The bayonet lock turns more easily and clicks in more gently. The dovetail holds a little more firmly.
+- Side-release buckle: the counterpart now prints without supports.
+- For the bayonet lock and the sliding joints the window now also shows the fit and the force needed to turn or release them.
+
+0.187.0 - 2026-12-27
+- New folder “Connectors” under “Generator” with twelve tiles: snap pin, snap hook, double clip, side-release buckle for straps, fir tree
+  clip and push rivet as used in cars, connector housing with latch lever, snap button, bayonet lock, dovetail, T-profile and puzzle
+  connector. All dimensions, catch, material and tolerance are adjustable and can still be changed later.
+- The preview shows the parts ready for printing, apart or plugged in. Below it you see how much the arms strain when snapping in and how
+  much force plugging in takes. The window warns you if something would break.
+- “Cutout” places a finished hole including the tolerance, so you can build the connection into your own parts.
+- All generators: a tilted part stays tilted when you change it later.
+
 0.186.4 - 2026-12-27
 - Temporary files: HoneyCAD now keeps them only in its own folder (_temp), no longer in the Windows temp folder. The folder is emptied
   after every calculation and on exit, after a crash at the next start.

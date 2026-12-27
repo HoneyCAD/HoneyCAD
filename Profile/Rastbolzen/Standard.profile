@@ -1,0 +1,32 @@
+{
+  "app": "0.187.1",
+  "format": "HoneyCAD-Profil",
+  "generator": "Rastbolzen",
+  "name": "Standard",
+  "saved": "2026-12-27 12:16:05",
+  "settings": {
+    "base": true,
+    "base_d": 18.0,
+    "base_t": 3.0,
+    "color": "#f2b632",
+    "d": 12.0,
+    "fine": 1,
+    "fingers": 2,
+    "grip": 16.0,
+    "layout": "print",
+    "lead": 25.0,
+    "lie": true,
+    "lip": 0.65,
+    "mat": "petg",
+    "parts": "both",
+    "ret": 45.0,
+    "seat": "through",
+    "slot": 0.0,
+    "slot_l": 0.0,
+    "style": "cn_pin",
+    "tol": 0.15,
+    "wall": 3.0
+  },
+  "title": "Rastbolzen",
+  "version": 1
+}

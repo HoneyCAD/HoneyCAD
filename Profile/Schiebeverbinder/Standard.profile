@@ -1,0 +1,32 @@
+{
+  "app": "0.187.1",
+  "format": "HoneyCAD-Profil",
+  "generator": "Schiebeverbinder",
+  "name": "Standard",
+  "saved": "2026-12-27 12:16:05",
+  "settings": {
+    "angle": 60.0,
+    "base_t": 3.0,
+    "click": 0.18,
+    "color": "#f08c2a",
+    "count": 1,
+    "cover": 2.4,
+    "fine": 1,
+    "h": 6.0,
+    "layout": "print",
+    "length": 30.0,
+    "margin": 4.0,
+    "mat": "petg",
+    "parts": "both",
+    "pitch": 0.0,
+    "profile": "dove",
+    "stop": true,
+    "stop_t": 2.4,
+    "style": "cn_slide",
+    "taper": 0.0,
+    "tol": 0.15,
+    "w": 16.0
+  },
+  "title": "Schiebeverbinder",
+  "version": 1
+}

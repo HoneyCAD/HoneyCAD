@@ -2,6 +2,22 @@ HoneyCAD - Änderungen
 =====================
 (Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben. Englische Fassung: ChangeLog_EN.txt)
 
+0.187.1 - 2026-12-27
+- Steckverbinder nach dem ersten Probedruck angepasst: T-Profil und Puzzle-Verbinder schieben sich leicht ineinander, das T-Profil hat eine
+  federnde Raste und geht von Hand wieder auf. Der Bajonettverschluss dreht sich leichter und rastet sanfter ein. Der Schwalbenschwanz hält
+  etwas fester.
+- Steckschnalle: Das Gegenstück lässt sich jetzt ohne Stützen drucken.
+- Das Fenster nennt bei Bajonett und Schiebeverbindern jetzt auch die Passung und die Kraft zum Drehen oder Lösen.
+
+0.187.0 - 2026-12-27
+- Neuer Ordner „Steckverbinder“ unter „Generator“ mit zwölf Kacheln: Rastbolzen, Rasthaken, Doppelclip, Steckschnalle für Gurtband,
+  Tannenbaumclip und Spreizniet wie im Auto, Gehäusestecker mit Rasthebel, Druckknopf, Bajonettverschluss, Schwalbenschwanz, T-Profil und
+  Puzzle-Verbinder. Alle Maße, Raste, Werkstoff und Toleranz sind einstellbar und auch später noch änderbar.
+- Die Vorschau zeigt die Teile zum Drucken, auseinander oder eingesteckt. Darunter steht, wie stark sich die Arme beim Einrasten dehnen und
+  wie viel Kraft das Stecken braucht. Würde etwas brechen, warnt das Fenster.
+- „Aussparung“ legt ein fertiges Loch mit Toleranz ab, um die Verbindung in eigene Teile einzubauen.
+- Alle Generatoren: Ein gekipptes Teil bleibt gekippt, wenn du es nachträglich änderst.
+
 0.186.4 - 2026-12-27
 - Zwischendateien: HoneyCAD legt sie nur noch in seinem eigenen Ordner ab (_temp), nicht mehr im Temp-Ordner von Windows. Der Ordner wird
   nach jeder Rechnung und beim Beenden geleert, nach einem Absturz beim nächsten Start.

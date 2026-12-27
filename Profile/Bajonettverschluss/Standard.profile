@@ -1,0 +1,31 @@
+{
+  "app": "0.187.1",
+  "format": "HoneyCAD-Profil",
+  "generator": "Bajonettverschluss",
+  "name": "Standard",
+  "saved": "2026-12-27 12:16:05",
+  "settings": {
+    "base_t": 3.0,
+    "click": 0.15,
+    "color": "#27b5b0",
+    "d": 30.0,
+    "depth": 12.0,
+    "fine": 1,
+    "hand": "r",
+    "layout": "print",
+    "lug_b": 8.0,
+    "lug_h": 2.0,
+    "lug_t": 2.5,
+    "lugs": 3,
+    "mat": "petg",
+    "open_a": true,
+    "open_b": true,
+    "parts": "both",
+    "style": "cn_bayonet",
+    "tol": 0.15,
+    "turn": 45.0,
+    "wall": 2.4
+  },
+  "title": "Bajonettverschluss",
+  "version": 1
+}

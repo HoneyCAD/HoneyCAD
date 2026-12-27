@@ -1,0 +1,30 @@
+{
+  "app": "0.187.1",
+  "format": "HoneyCAD-Profil",
+  "generator": "Rasthaken",
+  "name": "Standard",
+  "saved": "2026-12-27 12:16:05",
+  "settings": {
+    "arm_t": 0.0,
+    "base": "plate",
+    "base_m": 5.0,
+    "base_t": 3.0,
+    "color": "#3b6fd6",
+    "count": 2,
+    "fine": 1,
+    "grip": 14.0,
+    "layout": "print",
+    "lead": 28.0,
+    "lip": 1.2,
+    "mat": "petg",
+    "parts": "both",
+    "ret": 60.0,
+    "seat": "through",
+    "style": "cn_hook",
+    "tol": 0.15,
+    "wall": 3.0,
+    "width": 8.0
+  },
+  "title": "Rasthaken",
+  "version": 1
+}

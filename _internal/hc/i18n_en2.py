@@ -5314,7 +5314,340 @@ EN2.update({
     # Zeichnung, Start, parametrischer Import
     'Welt-': 'World ', 'Grafik (GPU) starten ...': 'Starting graphics (GPU) ...', 'Parametrischer Import: %s': 'Parametric import: %s',
 })
+# 0.187.0 Steckverbinder (hc.snapcalc)
+EN2.update({
+    'rund %s N': 'about %s N',
+    'Längerer Bolzen, breiterer Schlitz oder kleinerer Überstand helfen.':
+        'A longer pin, a wider slot or a smaller overhang helps.',
+    'Längerer oder dünnerer Arm oder kleinerer Überstand helfen.': 'A longer or thinner arm or a smaller overhang helps.',
+    'Längere oder dünnere Arme oder eine kleinere Raste helfen.': 'Longer or thinner arms or a smaller catch help.',
+    'Dünnere Lamellen oder weniger Übermaß helfen.': 'Thinner fins or less oversize help.',
+    'Dünnere oder längere Flügel oder weniger Überstand helfen.': 'Thinner or longer wings or less overhang help.',
+    'Tieferer Stecker, dünnerer Hebel oder kleinere Raste helfen.': 'A deeper plug, a thinner lever or a smaller catch helps.',
+    'Größere Scheibe, dünnere Stege oder kleinerer Überstand helfen.': 'A larger disc, thinner bars or a smaller overhang help.',
+    'Dehnung beim Einrasten': 'Strain when snapping in',
+    ', Lösen rund %s N': ', release about %s N',
+    'Kraft beim Einstecken': 'Insertion force',
+    'Die Raste steht nicht weit genug über: Sie muss mindestens 0.1 mm größer sein als die Toleranz.':
+        'The catch does not stick out far enough: it must be at least 0.1 mm larger than the tolerance.',
+    'Steckteil': 'Plug',
+    'Das ist ein Loch-Objekt: mit der Oberseite bündig an die Fläche deines Teils setzen und beides gruppieren. Die Toleranz ist schon drin.':
+        'This is a hole object: place its top flush with the surface of your part and group both. The tolerance is already included.',
+    'Der Schlitz ist zu schmal: Die Finger stoßen aneinander, bevor der Bolzen durchpasst.':
+        'The slot is too narrow: the fingers touch each other before the pin fits through.',
+    'Loch im Gegenstück': 'Hole in the counterpart',
+    'Stehend gedruckt brechen die Finger leicht zwischen den Schichten ab. Besser liegend drucken.':
+        'Printed upright, the fingers easily break off between the layers. Better print it lying down.',
+    'Rastbolzen': 'Snap pin',
+    'Hülse': 'Sleeve',
+    'Öffnung im Gegenstück': 'Opening in the counterpart',
+    'Federarm': 'Spring arm',
+    'Haken liegt flach, ohne Stützen': 'hook lies flat, no supports',
+    'Unter 0.8 mm druckt der Arm mit nur einer Linie und bricht leicht.':
+        'Below 0.8 mm the arm prints with a single line and breaks easily.',
+    'Doppelclip': 'Double clip',
+    'Rasthaken': 'Snap hook',
+    'Für dieses schmale Band sind die Arme zu lang oder die Raste ist zu groß. Beides kleiner machen oder ein breiteres Band wählen.':
+        'For this narrow strap the arms are too long or the catch is too large. Make both smaller or choose a wider strap.',
+    'Größe zusammengesteckt': 'Size when closed',
+    'Schlitz für das Band': 'Slot for the strap',
+    'Federarme': 'Spring arms',
+    'Schnalle, Stecker': 'Buckle, plug',
+    'Schnalle, Gegenstück': 'Buckle, socket',
+    'Lamellen': 'Fins',
+    'Länge ab der Kopfscheibe': 'Length from the head',
+    'liegt auf der flachen Seite, ohne Stützen': 'lies on its flat side, no supports',
+    'Unter 0.8 mm drucken die Lamellen mit nur einer Linie und brechen leicht.':
+        'Below 0.8 mm the fins print with a single line and break easily.',
+    'Zu wenige Lamellen für diesen Klemmbereich.': 'Too few fins for this thickness range.',
+    'Tannenbaumclip': 'Fir tree clip',
+    'Probeplatte': 'Test plate',
+    'Der Überstand muss mindestens 0.2 mm größer sein als die doppelte Toleranz, sonst hält der Niet nicht.':
+        'The overhang must be at least 0.2 mm larger than twice the tolerance, otherwise the rivet does not hold.',
+    'Für dieses Loch ist kein Platz: dünnere Flügel, kleinerer Überstand oder ein größeres Loch.':
+        'This hole leaves no room: use thinner wings, a smaller overhang or a larger hole.',
+    'Die Flügel sind zu kurz für den Stift.': 'The wings are too short for the pin.',
+    'Flügel': 'Wings',
+    'Hülse und Stift liegen auf der flachen Seite, ohne Stützen': 'sleeve and pin lie on their flat side, no supports',
+    'Die Löcher für die Kontakte liegen zu dicht: Lochdurchmesser kleiner oder Abstand und Höhe größer.':
+        'The contact holes are too close together: make the holes smaller or the spacing and height larger.',
+    'Der Hebel ist für diesen schmalen Stecker zu lang.': 'The lever is too long for this narrow plug.',
+    'Schacht in der Buchse': 'Cavity in the socket',
+    'Kontakte': 'Contacts',
+    'Rasthebel': 'Latch lever',
+    'Stecker liegt flach, Buchse steht mit der Öffnung nach oben, ohne Stützen':
+        'plug lies flat, socket stands with its opening up, no supports',
+    'Buchse': 'Socket',
+    'Der Hals des Knopfs wird zu dünn: Knopf größer oder Überstand kleiner.':
+        'The neck of the button gets too thin: make the button larger or the overhang smaller.',
+    'Die Scheibe ist zu klein für diesen Knopf.': 'The disc is too small for this button.',
+    'Höhe geschlossen': 'Height when closed',
+    'Federstege': 'Spring bars',
+    'beide Teile liegen flach, ohne Stützen': 'both parts lie flat, no supports',
+    'Knopf': 'Button',
+    'Scheibe mit Federn': 'Disc with springs',
+    'Die Nocken stehen nicht weit genug über: mindestens 0.5 mm mehr als die Toleranz.':
+        'The lugs do not stick out far enough: at least 0.5 mm more than the tolerance.',
+    'So viele breite Nocken passen nicht auf den Umfang: weniger oder schmalere wählen.':
+        'That many wide lugs do not fit around the circumference: choose fewer or narrower ones.',
+    'Durchgang': 'Passage',
+    'Drehen': 'Turning',
+    'Tragende Fläche': 'Load-bearing area',
+    'Eine kleinere Raste hilft.': 'A smaller catch helps.',
+    'Stecker steht auf dem Rand, Gegenstück mit der Öffnung nach oben, ohne Stützen':
+        'plug stands on its rim, counterpart with its opening up, no supports',
+    'Der Keil ist begrenzt, sonst bliebe vorn nichts übrig.':
+        'The taper is limited, otherwise nothing would be left at the front.',
+    'Schieben': 'Sliding',
+    'Eine kleinere Raste oder eine dünnere Decke hilft.': 'A smaller catch or a thinner cover helps.',
+    '%s %% (Richtwert %s: %s %% für oft, %s %% für einmal)':
+        '%s %% (guide value %s: %s %% for frequent use, %s %% for one-time use)',
+    'Ø %s mm, rastet %s mm ein': 'Ø %s mm, engages %s mm',
+    '%s mm breit, %s mm tief': '%s mm wide, %s mm deep',
+    'Lösen': 'Release',
+    'nur durch Zusammendrücken der Finger': 'only by squeezing the fingers together',
+    'Bolzen liegt auf der abgeflachten Seite, ohne Stützen': 'pin lies on its flattened side, no supports',
+    'Bolzen steht, die Schichten liegen quer zu den Fingern': 'pin stands upright, the layers run across the fingers',
+    '%s mm dick am Fuß, %s mm am Ende, rastet %s mm ein': '%s mm thick at the root, %s mm at the end, engages %s mm',
+    'nur durch Zurückdrücken der Haken': 'only by pushing the hooks back',
+    'Die Raste ist auf %s mm begrenzt, mehr verdeckt die Seitenwand nicht.':
+        'The catch is limited to %s mm, the side wall does not cover more.',
+    '%s mm lang, %s mm dick am Fuß, rasten %s mm ein': '%s mm long, %s mm thick at the root, engage %s mm',
+    'beide Hälften liegen flach, ohne Stützen (Decke überbrückt %s mm)':
+        'both halves lie flat, no supports (the top bridges %s mm)',
+    'Der Kopf ist auf %s mm vergrößert, sonst rutscht er durchs Loch.':
+        'The head has been enlarged to %s mm, otherwise it slips through the hole.',
+    'Ø %s mm, für %s bis %s mm Materialdicke': 'Ø %s mm, for %s to %s mm material thickness',
+    '%d je Seite, alle %s mm eine Raststufe': '%d per side, one step every %s mm',
+    'Ø %s mm, für %s mm Materialdicke': 'Ø %s mm, for %s mm material thickness',
+    '%s mm dick, %s mm lang': '%s mm thick, %s mm long',
+    'steht auf jeder Seite %s mm hinter dem Material über, der Stift sperrt die Flügel':
+        'sticks out %s mm on each side behind the material, the pin locks the wings',
+    'Der Stecker ist zu kurz für den Rasthebel: mindestens %s mm Stecktiefe.':
+        'The plug is too short for the latch lever: at least %s mm insertion depth.',
+    '%d Löcher Ø %s mm, Abstand %s mm': '%d holes Ø %s mm, spacing %s mm',
+    '%s mm dick, rastet %s mm ein': '%s mm thick, engages %s mm',
+    'Für Nählöcher ist neben den Stegen kein Platz: Scheibe größer machen.':
+        'There is no room for sewing holes next to the bars: make the disc larger.',
+    '%s mm lang, %s mm dick, geben %s mm nach': '%s mm long, %s mm thick, give way by %s mm',
+    'Der Knopf schaut hinten %s mm heraus. Die Scheibe mit den Stegen dicker machen, dann verschwindet er.':
+        'The button sticks out %s mm at the back. Make the disc with the bars thicker to hide it.',
+    'Der Stecker ist zu kurz für diese Nocken: mindestens %s mm Stecktiefe.':
+        'The plug is too short for these lugs: at least %s mm insertion depth.',
+    'Der Drehwinkel ist auf %s° angepasst, damit Nocken und Raste Platz haben.':
+        'The turning angle has been adjusted to %s° so that the lugs and the catch have room.',
+    'keiner': 'none',
+    '%s° bis zum Anschlag, %d Nocken': '%s° to the stop, %d lugs',
+    '%s mm² je Nocke': '%s mm² per lug',
+    'Der Abstand der Profile ist auf %s mm vergrößert.': 'The spacing of the profiles has been increased to %s mm.',
+    'Dieses Profil ließ sich nicht aufbauen.': 'This profile could not be built.',
+    '%s × %s mm, Nut %s mm breit': '%s × %s mm, groove %s mm wide',
+    'beide Teile stehen auf der Stirnseite, ohne Stützen': 'both parts stand on their end face, no supports',
+    'Zu stark gebogen, das bricht wahrscheinlich beim ersten Stecken.':
+        'Bent too far, this will probably break the first time you plug it in.',
+    'Aussparung': 'Cutout',
+    'Der Schlitz ist auf %s mm Breite begrenzt, sonst bleibt von den Fingern nichts übrig.':
+        'The slot width is limited to %s mm, otherwise nothing is left of the fingers.',
+    'Der Schlitz ist auf %s mm begrenzt.': 'The slot is limited to %s mm.',
+    'Der Abstand der Lamellen ist auf %s mm vergrößert, sonst wachsen sie zusammen.':
+        'The fin spacing has been increased to %s mm, otherwise the fins would merge.',
+    'Der Hals wird zu dünn: Profil breiter, flacher oder steiler machen.':
+        'The neck gets too thin: make the profile wider, flatter or steeper.',
+    '%s mm bis zum Anschlag': '%s mm to the stop',
+    '%s mm, nach beiden Seiten offen': '%s mm, open at both ends',
+    'vorn %s mm schmaler, lässt sich leicht ansetzen': '%s mm narrower at the front, easy to start',
+    'Hält nur wenige Male Stecken aus.': 'Only survives being plugged in a few times.',
+    'Steckschnalle': 'Side-release buckle',
+    'Spreizniet': 'Push rivet',
+    'Gehäusestecker': 'Connector housing',
+    'Druckknopf': 'Snap button',
+    'Bajonettverschluss': 'Bayonet lock',
+    'Schiebeverbinder': 'Sliding joint',
+    'Auseinander': 'Apart',
+    'Beide Teile': 'Both parts',
+    'Nur Stecker': 'Plug only',
+    'Nur Gegenstück': 'Counterpart only',
+    'Aussparung (Loch)': 'Cutout (hole)',
+    'Nur der Clip': 'Clip only',
+    'Mit Probeplatte': 'With test plate',
+    'Loch geht durch': 'Hole goes through',
+    'Im Teil versteckt': 'Hidden in the part',
+    'Zwei Finger': 'Two fingers',
+    'Vier Finger': 'Four fingers',
+    'Einer federt': 'One flexes',
+    'Beide federn': 'Both flex',
+    'Mit Fußplatte': 'With base plate',
+    'Nach beiden Seiten': 'To both sides',
+    'Verstellbar': 'Adjustable',
+    'Fest vernäht': 'Sewn on',
+    'Schwalbenschwanz': 'Dovetail',
+    'T-Profil': 'T-profile',
+    'Puzzle (rund)': 'Puzzle (round)',
+    'Ein geschlitzter Bolzen, der in einem runden Loch einrastet. Die Finger federn beim Einstecken zusammen und schnappen dahinter wieder auf.':
+        'A slotted pin that snaps into a round hole. The fingers squeeze together when you push it in and spring open again behind it.',
+    'So drucken, wie es liegt, ohne Stützen. Was federt, liegt dabei in den Schichten und bricht nicht so leicht ab. PETG, ABS oder Nylon halten länger als PLA. Drucke zuerst eine Probe, jeder Drucker ist etwas anders.':
+        'Print it as it lies, no supports. The springy parts lie within the layers and do not break off so easily. PETG, ABS or nylon last longer than PLA. Print a test piece first, every printer is a little different.',
+    '„Aussparung“ legt ein fertiges Loch für den Stecker ab. So baust du die Verbindung in eigene Teile ein.':
+        '“Cutout” places a finished hole for the plug. That way you can build the connection into your own parts.',
+    'Bolzen': 'Pin',
+    'Länge im Gegenstück': 'Length inside the counterpart',
+    'Breite des Schlitzes (0 = von selbst)': 'Slot width (0 = automatic)',
+    'Tiefe des Schlitzes (0 = von selbst)': 'Slot depth (0 = automatic)',
+    'Liegend drucken (Seite abgeflacht)': 'Print lying down (one side flattened)',
+    'Überstand der Raste': 'Overhang of the catch',
+    'Einführschräge': 'Lead-in angle',
+    'Winkel der Raste': 'Angle of the catch',
+    '45° lässt sich wieder herausziehen. Ab etwa 60° hält die Raste fest, bis du die Finger zusammendrückst.':
+        '45° can be pulled out again. From about 60° the catch holds until you squeeze the fingers together.',
+    'Fuß und Gegenstück': 'Base and counterpart',
+    'Fußscheibe': 'Base disc',
+    'Durchmesser der Scheibe': 'Disc diameter',
+    'Dicke der Scheibe': 'Disc thickness',
+    'Versteckt: Die Raste liegt unsichtbar im Gegenstück und lässt sich nur herausziehen, nicht zusammendrücken.':
+        'Hidden: the catch sits invisibly inside the counterpart and can only be pulled out, not squeezed.',
+    'Wand der Hülse': 'Sleeve wall',
+    'Danach richtet sich, wie weit sich die Arme biegen dürfen. Unter der Vorschau steht, ob es hält.':
+        'This decides how far the arms may bend. The text below the preview tells you whether it will hold.',
+    'Federnde Haken, wie sie Gehäuse und Deckel zusammenhalten. Mit Fußplatte zum Anbauen an ein Teil oder als Doppelclip, der zwei Teile verbindet.':
+        'Springy hooks like those that hold housings and lids together. With a base plate to add to a part, or as a double clip that joins two parts.',
+    'Dicke am Fuß (0 = von selbst)': 'Thickness at the root (0 = automatic)',
+    '0 = von selbst: so dick, wie es der Werkstoff verträgt und die Hand noch schafft.':
+        '0 = automatic: as thick as the material can take and your hand can still manage.',
+    '45° lässt sich wieder herausziehen. Ab etwa 60° hält der Haken fest, bis du ihn zurückdrückst.':
+        '45° can be pulled out again. From about 60° the hook holds until you push it back.',
+    'Dicke der Fußplatte': 'Base plate thickness',
+    'Rand der Fußplatte': 'Base plate margin',
+    'Wand des Gegenstücks': 'Counterpart wall',
+    'Die Schnalle vom Rucksack: zusammenstecken, bis es klickt, und zum Öffnen beide Seiten drücken. Wähle einfach die Breite deines Gurtbands.':
+        'The buckle from your backpack: push it together until it clicks, and squeeze both sides to open it. Simply choose the width of your strap.',
+    'Beide Hälften flach drucken, ohne Stützen. Nicht für Klettern, Sicherung von Personen oder schwere Lasten. Was federt, liegt dabei in den Schichten und bricht nicht so leicht ab. PETG, ABS oder Nylon halten länger als PLA. Drucke zuerst eine Probe, jeder Drucker ist etwas anders.':
+        'Print both halves flat, no supports. Not for climbing, securing people or heavy loads. The springy parts lie within the layers and do not break off so easily. PETG, ABS or nylon last longer than PLA. Print a test piece first, every printer is a little different.',
+    'Gurtband': 'Strap',
+    'Breite des Gurtbands': 'Strap width',
+    'Üblich sind 15, 20, 25, 30, 38, 40 und 50 mm.': 'Common widths are 15, 20, 25, 30, 38, 40 and 50 mm.',
+    'Dicke des Gurtbands': 'Strap thickness',
+    'Gurt am Stecker': 'Strap on the plug',
+    'Gurt am Gegenstück': 'Strap on the socket',
+    'Schnalle': 'Buckle',
+    'Dicke des Steckers': 'Plug thickness',
+    'Dicke der Seitenwand': 'Side wall thickness',
+    'Raste (Überstand)': 'Catch (overhang)',
+    'Länge der Federarme (0 = von selbst)': 'Length of the spring arms (0 = automatic)',
+    'Der Befestigungsclip aus der Autoverkleidung: Einfach ins Loch drücken, die schrägen Lamellen halten ihn darin fest. Passt für verschiedene Materialdicken.':
+        'The fastener from car trim panels: just push it into the hole, the slanted fins hold it there. Fits a range of material thicknesses.',
+    'Liegend drucken, ohne Stützen. Was federt, liegt dabei in den Schichten und bricht nicht so leicht ab. PETG, ABS oder Nylon halten länger als PLA. Drucke zuerst eine Probe, jeder Drucker ist etwas anders.':
+        'Print it lying down, no supports. The springy parts lie within the layers and do not break off so easily. PETG, ABS or nylon last longer than PLA. Print a test piece first, every printer is a little different.',
+    'Loch und Material': 'Hole and material',
+    'Durchmesser des Lochs': 'Hole diameter',
+    'Im Auto üblich sind 6 bis 10 mm. Am besten das Loch mit dem Messschieber messen.':
+        '6 to 10 mm are common in cars. It is best to measure the hole with calipers.',
+    'Dünnste Materialdicke': 'Smallest material thickness',
+    'Größte Materialdicke': 'Largest material thickness',
+    'Übermaß gegenüber dem Loch': 'Oversize relative to the hole',
+    'Dicke der Lamellen': 'Fin thickness',
+    'Winkel zur Achse': 'Angle to the axis',
+    'Anzahl je Seite (0 = von selbst)': 'Number per side (0 = automatic)',
+    'Abstand der Lamellen (0 = von selbst)': 'Fin spacing (0 = automatic)',
+    'Links und rechts versetzt': 'Left and right staggered',
+    'Kopfscheibe': 'Head disc',
+    'Dicke des Kopfs': 'Head thickness',
+    'Zweiteiliger Niet wie an Stoßstange und Radhaus: Hülse ins Loch stecken, Stift eindrücken. Der Stift sperrt die Flügel hinter dem Material. Mit herausgezogenem Stift geht er wieder ab.':
+        'Two-part rivet like on bumpers and wheel arches: put the sleeve into the hole, push in the pin. The pin locks the wings behind the material. With the pin pulled out it comes off again.',
+    'Hülse und Stift liegend drucken, ohne Stützen. Was federt, liegt dabei in den Schichten und bricht nicht so leicht ab. PETG, ABS oder Nylon halten länger als PLA. Drucke zuerst eine Probe, jeder Drucker ist etwas anders.':
+        'Print sleeve and pin lying down, no supports. The springy parts lie within the layers and do not break off so easily. PETG, ABS or nylon last longer than PLA. Print a test piece first, every printer is a little different.',
+    'Dicke aller Teile zusammen': 'Thickness of all parts together',
+    'Alles messen, was zusammengehalten werden soll, zum Beispiel Verkleidung und Blech.':
+        'Measure everything that is to be held together, for example trim panel and sheet metal.',
+    'Überstand hinter dem Material': 'Overhang behind the material',
+    'Dicke der Flügel (0 = von selbst)': 'Wing thickness (0 = automatic)',
+    'Länge der Flügel (0 = von selbst)': 'Wing length (0 = automatic)',
+    'Gehäuse für einen Kabelstecker mit Rasthebel, wie am Kabelbaum im Auto. Er passt nur in einer Richtung hinein und geht erst wieder ab, wenn du den Hebel drückst.':
+        'Housing for a cable connector with a latch lever, like on a car wiring harness. It only fits one way round and only comes off when you press the lever.',
+    'Stecker liegend, Buchse mit der Öffnung nach oben drucken, ohne Stützen. Nur für kleine Spannungen (bis 24 V), nie für Netzstrom. Was federt, liegt dabei in den Schichten und bricht nicht so leicht ab. PETG, ABS oder Nylon halten länger als PLA. Drucke zuerst eine Probe, jeder Drucker ist etwas anders.':
+        'Print the plug lying down and the socket with its opening up, no supports. Only for low voltages (up to 24 V), never for mains power. The springy parts lie within the layers and do not break off so easily. PETG, ABS or nylon last longer than PLA. Print a test piece first, every printer is a little different.',
+    'Kontakte je Reihe': 'Contacts per row',
+    'Abstand': 'Spacing',
+    'Gedruckt wird nur das Gehäuse. Die Metallkontakte steckst oder klebst du ein.':
+        'Only the housing is printed. You push or glue in the metal contacts.',
+    'Höhe des Steckers': 'Plug height',
+    'Stecktiefe': 'Insertion depth',
+    'Griff hinter der Buchse': 'Grip behind the socket',
+    'Wand der Buchse': 'Socket wall',
+    'Dicke des Hebels (0 = von selbst)': 'Lever thickness (0 = automatic)',
+    'Druckknopf zum Annähen für Taschen, Hüllen und Kostüme. Zwei Stege in der Scheibe halten den Knopf fest.':
+        'Sew-on snap button for bags, covers and costumes. Two bars in the disc hold the button.',
+    'Beide Scheiben flach drucken, ohne Stützen. Was federt, liegt dabei in den Schichten und bricht nicht so leicht ab. PETG, ABS oder Nylon halten länger als PLA. Drucke zuerst eine Probe, jeder Drucker ist etwas anders.':
+        'Print both discs flat, no supports. The springy parts lie within the layers and do not break off so easily. PETG, ABS or nylon last longer than PLA. Print a test piece first, every printer is a little different.',
+    'Durchmesser der Scheiben': 'Disc diameter',
+    'Durchmesser des Knopfs': 'Button diameter',
+    'Dicke der Knopfscheibe': 'Thickness of the button disc',
+    'Dicke der Scheibe mit Federn': 'Thickness of the disc with springs',
+    'Dicke der Stege (0 = von selbst)': 'Bar thickness (0 = automatic)',
+    'Höhe der Federstege': 'Spring bar height',
+    'Nählöcher': 'Sewing holes',
+    'Durchmesser der Nählöcher': 'Sewing hole diameter',
+    'Einstecken, drehen, fest: wie beim Objektiv einer Kamera. Als Deckel, Rohrkupplung oder Halter, der sich ohne Schrauben lösen lässt.':
+        'Insert, turn, done: like a camera lens. Use it as a lid, a pipe coupling or a mount that comes off without screws.',
+    'So drucken, wie es steht, ohne Stützen. PLA geht hier gut, weil kaum etwas federt.':
+        'Print it as it stands, no supports. PLA works well here because hardly anything flexes.',
+    'Außendurchmesser des Steckers': 'Outside diameter of the plug',
+    'Dicke von Rand und Boden': 'Thickness of rim and floor',
+    'Stecker offen (Rohr)': 'Plug open (pipe)',
+    'Gegenstück offen (Rohr)': 'Counterpart open (pipe)',
+    'Überstand': 'Overhang',
+    'Drehwinkel': 'Turning angle',
+    'Raste am Ende (0 = keine)': 'Catch at the end (0 = none)',
+    'Beim Einrasten gibt der Ring ein wenig nach. Unter der Vorschau steht, ob es hält.':
+        'The ring gives way a little when it snaps in. The text below the preview tells you whether it will hold.',
+    'Zwei Teile, die ineinandergeschoben werden: Schwalbenschwanz, T-Profil oder rund wie ein Puzzleteil. Gut für Schienen, Halter und große Teile, die nicht auf die Druckplatte passen.':
+        'Two parts that slide into each other: dovetail, T-profile or round like a puzzle piece. Good for rails, mounts and large parts that do not fit on the print bed.',
+    'So drucken, wie es liegt, ohne Stützen. PLA geht hier gut, weil kaum etwas federt.':
+        'Print it as it lies, no supports. PLA works well here because hardly anything flexes.',
+    'Winkel der Flanken': 'Flank angle',
+    'Anzahl nebeneinander': 'Number side by side',
+    'Abstand (0 = so eng wie möglich)': 'Spacing (0 = as close as possible)',
+    'Anschlag am Ende': 'Stop at the end',
+    'Dicke des Anschlags': 'Stop thickness',
+    'Keil (läuft leichter ein)': 'Taper (slides in more easily)',
+    'Raste (0 = keine)': 'Catch (0 = none)',
+    'Grundkörper': 'Base body',
+    'Dicke an der Feder': 'Thickness at the tongue',
+    'Dicke über der Nut': 'Thickness above the groove',
+    'Rand an den Seiten': 'Margin at the sides',
+    'Zählt nur für die Raste. Ohne Raste ist jeder Werkstoff recht.':
+        'Only matters for the catch. Without a catch any material will do.',
+    'So viel Luft bleibt rundum zwischen Stecker und Gegenstück. 0.15 mm passt für gut eingestellte Drucker. Klemmt es, nimm 0.2 bis 0.3 mm. Wackelt es, nimm weniger.':
+        'This much clearance remains all around between plug and counterpart. 0.15 mm suits well-tuned printers. If it jams, use 0.2 to 0.3 mm. If it wobbles, use less.',
+    'Steckverbinder': 'Connectors',
+    'Puzzle-Verbinder': 'Puzzle connector',
+    'Teil mit Feder': 'Part with tongue',
+    'Teil mit Nut': 'Part with groove',
+    'Dicke von Boden und Deckel': 'Thickness of floor and top',
+})
+# ... Nachtrag
+EN2.update({
+    'So weite Decken hängen beim Drucken durch: schmaler machen oder „Loch geht durch“ wählen.':
+        'Ceilings this wide sag when printed: make it narrower or choose “Hole goes through”.',
+    'Die Vorderseite der Nut muss am Rand deines Teils liegen, sonst lässt sich nichts einschieben.':
+        'The front of the groove must lie at the edge of your part, otherwise nothing can slide in.',
+    'Nur %d Nählöcher haben Platz: Scheibe größer oder Löcher kleiner machen.': 'Only %d sewing holes fit: make the disc larger or the holes smaller.',
+    'mit der Öffnung nach unten drucken, die Decke überbrückt %s mm': 'print with the opening down, the ceiling bridges %s mm',
+})
 for _e in ('Kanten gefast (%s mm)|edges chamfered (%s mm)', 'Toleranz %s mm|tolerance %s mm', 'Toleranz entfernt|tolerance removed'):
     _d, _n = _e.split('|')
     EN2['%s ' + _d] = '%s ' + _n
     EN2['%d Objekte ' + _d.split(' (')[0]] = '%d objects ' + _n.split(' (')[0]
+
+# 0.187.1 Steckverbinder: Luft und Kraefte
+EN2.update({
+    '%s mm rundum, davon %s mm, weil stehend gedruckte Teile etwas dicker werden':
+        '%s mm all around, %s mm of it because parts printed upright come out slightly thicker',
+    'Für eine federnde Raste ist hier kein Platz, sie ist auf %s mm begrenzt.':
+        'There is no room for a springy detent here, it is limited to %s mm.',
+    'Kraft beim Drehen': 'Force when turning',
+    'Kraft beim Lösen': 'Force to release',
+    'Luft': 'Clearance',
+    'Lässt sich nur schwer drehen.': 'Hard to turn.',
+    'Stecker Ø %s mm, Bohrung Ø %s mm': 'Plug Ø %s mm, bore Ø %s mm',
+    'rund %s N am Rand': 'about %s N at the rim',
+})

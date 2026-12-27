@@ -67,7 +67,7 @@ Gedruckte Teile brauchen etwas Spiel, sonst klemmen sie. In HoneyCAD musst du da
 - **Im SVG-Generator:** ein Haken genügt, und alle Teile bekommen ringsum dieselbe Fuge. Aussparungen für Magnete haben ihr eigenes Spiel.
 - **Bei Schrauben:** HoneyCAD merkt sich den Wert, der zu deinem Drucker passt.
 
-### 77 Generatoren: Maße eintragen statt zeichnen
+### 89 Generatoren: Maße eintragen statt zeichnen
 Ein Generator baut dir ein fertiges Teil aus wenigen Zahlen. Regler ziehen oder Grundform wählen, und die Vorschau zeigt sofort
 das Ergebnis. Du kannst die Werte später jederzeit wieder ändern.
 
@@ -82,6 +82,7 @@ das Ergebnis. Du kannst die Werte später jederzeit wieder ändern.
 | **Zahnriemen** | Zahnriemen und passende Riemenscheiben |
 | **Federn** | Druck-, Zug-, Kegel-, Schenkel-, Spiral-, Blatt-, Wellen-, Mäander- und Planarfedern |
 | **Scharniere** | mit Kegeln oder Stift, Klavierband, Reibungs-, Aushebe-, Clip-, Rast-, 360°- und Filmscharnier |
+| **Steckverbinder** | Rastbolzen, Rasthaken, Doppelclip, Steckschnalle für Gurtband, Tannenbaumclip und Spreizniet wie im Auto, Gehäusestecker, Druckknopf, Bajonettverschluss, Schwalbenschwanz, T-Profil und Puzzle-Verbinder; das Fenster zeigt, ob die Arme das Einrasten aushalten |
 | **Vasen** | 12 Grundformen von der Amphore bis zur Schale |
 | **Haken** | 14 Arten, zum Beispiel Wand-, Garderoben-, Magnet-, Lochwand- und Klemmhaken |
 | **Rührwerkzeuge** | Rührbesen für die Bohrmaschine: Bügel oder volle Blätter, gerade oder verdreht, Bogen oder flacher Boden für kleine Becher, auf Wunsch geteilt mit Steckern und Ring |
@@ -354,7 +355,7 @@ Printed parts need a little play, otherwise they jam. In HoneyCAD you don't have
 - **In the SVG Generator:** tick one box and all parts get the same gap all around. Recesses for magnets have their own play.
 - **For screws:** HoneyCAD remembers the value that suits your printer.
 
-### 77 generators: enter dimensions instead of drawing
+### 89 generators: enter dimensions instead of drawing
 A generator builds a finished part from a few numbers. Drag a slider or pick a basic shape and the preview shows the result at
 once. You can change the values again at any time.
 
@@ -369,6 +370,7 @@ once. You can change the values again at any time.
 | **Timing belts** | belts and matching pulleys |
 | **Springs** | compression, extension, conical, torsion, spiral, leaf, wave, serpentine and planar springs |
 | **Hinges** | with cones or pin, piano hinge, friction, lift-off, clip, detent, 360° and living hinges |
+| **Connectors** | snap pin, snap hook, double clip, side-release buckle for straps, fir tree clip and push rivet as used in cars, connector housing, snap button, bayonet lock, dovetail, T-profile and puzzle connector; the window shows whether the arms survive snapping in |
 | **Vases** | 12 basic shapes from amphora to bowl |
 | **Hooks** | 14 kinds, for example wall, coat, magnet, pegboard and clamp hooks |
 | **Mixing tools** | mixing whisk for your drill: loops or solid paddles, straight or twisted, curved bottom or flat for small cups, optionally split with pins and a ring |

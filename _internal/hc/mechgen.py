@@ -33,6 +33,7 @@ from . import qrgen as qg
 from . import screwhole as sh
 from . import springcalc as sp
 from . import stircalc as stc
+from . import snapcalc as snc
 from . import surface as sf
 from . import valvecalc as vcap
 from . import vasecalc as vc
@@ -42,10 +43,11 @@ from .i18n import T
 
 STYLES = [('planet', 'Planetengetriebe'), ('worm', 'Schnecke mit Schneckenrad'), ('hypoid', 'Kegelräder (Hypoid)'),
           ('screwgear', 'Schraubenräder'), ('rack', 'Zahnstange'), ('hirth', 'Hirth-Verzahnung'), ('belt', 'Zahnriemen'), ('pulley', 'Zahnriemenscheibe'),
-          ('screw', 'Schraube mit Gewinde'), ('holescrew', 'Loch-Schraube'), ('nut', 'Mutter'), ('boss', 'Schraubdom')] + [(k, sp.LABEL[k]) for k in sp.STYLES] + [('bigletter', 'Text-Großbuchstabe'), ('vase', 'Vase')] + [(k, hk.LABEL[k]) for k in hk.STYLES] + [(k, hgc.LABEL[k]) for k in hgc.STYLES] + [('stir', 'Rührbesen'), ('relief', 'Relief aus Bild'), ('qr', 'QR-Code'), ('valve', 'Ventilkappe'), ('braille', 'Blindenschrift'), ('pipe', 'Rohradapter'), ('dice', 'Würfel')]
+          ('screw', 'Schraube mit Gewinde'), ('holescrew', 'Loch-Schraube'), ('nut', 'Mutter'), ('boss', 'Schraubdom')] + [(k, sp.LABEL[k]) for k in sp.STYLES] + [('bigletter', 'Text-Großbuchstabe'), ('vase', 'Vase')] + [(k, hk.LABEL[k]) for k in hk.STYLES] + [(k, hgc.LABEL[k]) for k in hgc.STYLES] + [(k, snc.LABEL[k]) for k in snc.STYLES] + [('stir', 'Rührbesen'), ('relief', 'Relief aus Bild'), ('qr', 'QR-Code'), ('valve', 'Ventilkappe'), ('braille', 'Blindenschrift'), ('pipe', 'Rohradapter'), ('dice', 'Würfel')]
 SPRINGS = set(sp.STYLES)                         # Federn: ein Teil, kein Gegenstueck
 HOOKS = set(hk.STYLES)                           # Haken: ein Teil, Tragkraft als Richtwert unter der Vorschau
 HINGES = set(hgc.STYLES)                         # Scharniere (seit 0.114.0)
+CONNECTORS = set(snc.STYLES)                     # Steckverbinder (seit 0.187.0)
 GROUPED = {'bigletter'}                          # Ablage als Gruppe benannter Teile (3MF-Export: je Teil ein Filament)
 MULTICOLOR = {'qr', 'braille', 'dice'} | GROUPED         # Teile behalten ihre Farben im Entwurf (QR/Braille: Platte hell, Code dunkel)
 SINGLE = {'pipe'}                                # immer genau ein Teil, trotzdem mit Toleranz (das Gegenstueck ist das Rohr)
@@ -719,6 +721,131 @@ FIELDS['pipe'] = _pp_end('a', 'Ende 1 (unten)') + [
     _nt('Stelle der Biegung', when=_PP_BEND), _ch('bend_at', ppc.PLACES, 3, when=_PP_BEND), _sl('bend_r', 'Radius an der Innenseite der Biegung', 1.0, 200.0, 0.5, when=_PP_BEND),
     _nt('Der Bogen kommt zur Länge dazu, die geraden Stücke für die Rohre bleiben gleich lang.', when=_PP_BEND),
 ]
+
+# ------------------------------------------------------------------ Steckverbinder (seit 0.187.0, Rechnung hc.snapcalc)
+_CN = dict(parts='both', layout='print', mat='petg')
+DEF.update({
+    'cn_pin': dict(_CN, d=12.0, grip=16.0, lip=0.65, ret=45.0, lead=25.0, fingers=2, slot=0.0, slot_l=0.0, lie=True, base=True, base_d=18.0,
+                   base_t=3.0, seat='through', wall=3.0, color='#f2b632'),
+    'cn_hook': dict(_CN, count=2, base='plate', grip=14.0, width=8.0, lip=1.2, arm_t=0.0, ret=60.0, lead=28.0, base_t=3.0, base_m=5.0,
+                    seat='through', wall=3.0, color='#3b6fd6'),
+    'cn_buckle': dict(_CN, strap=25.0, strap_t=1.5, strap_a='adj', strap_b='sewn', thick=5.0, wall=2.8, cover=1.8, lip=2.0, arm_l=0.0, arm_t=0.0,
+                      color='#3f8f6b'),
+    'cn_fir': dict(_CN, parts='a', hole=8.0, p_min=2.0, p_max=6.0, over=0.4, fin_t=0.8, fin_a=30.0, pitch=0.0, fins=0, stagger=True, head=True,
+                   head_d=18.0, head_t=2.0, color='#9aa0ab'),
+    'cn_rivet': dict(_CN, parts='a', hole=8.0, grip=4.0, lip=0.9, leg_t=0.0, leg_l=0.0, head_d=18.0, head_t=2.0, color='#9aa0ab'),
+    'cn_plug': dict(_CN, pins=4, rows=1, pitch=4.0, pin_d=2.2, height=9.0, depth=18.0, handle=8.0, wall=1.8, lip=1.2, arm_t=0.0, color='#e8554e'),
+    'cn_button': dict(_CN, disc=22.0, knob=7.0, lip=0.6, spring_t=0.0, spring_z=1.6, socket_t=5.5, base_t=1.6, holes=4, sew_d=1.8, color='#8cc84b'),
+    'cn_bayonet': dict(_CN, d=30.0, depth=12.0, lugs=3, lug_b=8.0, lug_h=2.0, lug_t=2.5, wall=2.4, turn=45.0, click=0.15, hand='r', base_t=3.0,
+                       open_a=True, open_b=True, color='#27b5b0'),
+    'cn_slide': dict(_CN, profile='dove', w=16.0, h=6.0, angle=60.0, length=30.0, count=1, pitch=0.0, taper=0.0, stop=True, stop_t=2.4, click=0.18,
+                     base_t=3.0, cover=2.4, margin=4.0, color='#f08c2a'),
+})
+HELP.update({
+    'cn_pin': 'Ein geschlitzter Bolzen, der in einem runden Loch einrastet. Die Finger federn beim Einstecken zusammen und schnappen dahinter wieder auf.',
+    'cn_hook': 'Federnde Haken, wie sie Gehäuse und Deckel zusammenhalten. Mit Fußplatte zum Anbauen an ein Teil oder als Doppelclip, der zwei Teile verbindet.',
+    'cn_buckle': 'Die Schnalle vom Rucksack: zusammenstecken, bis es klickt, und zum Öffnen beide Seiten drücken. Wähle einfach die Breite deines Gurtbands.',
+    'cn_fir': 'Der Befestigungsclip aus der Autoverkleidung: Einfach ins Loch drücken, die schrägen Lamellen halten ihn darin fest. Passt für verschiedene Materialdicken.',
+    'cn_rivet': 'Zweiteiliger Niet wie an Stoßstange und Radhaus: Hülse ins Loch stecken, Stift eindrücken. Der Stift sperrt die Flügel hinter dem Material. Mit herausgezogenem Stift geht er wieder ab.',
+    'cn_plug': 'Gehäuse für einen Kabelstecker mit Rasthebel, wie am Kabelbaum im Auto. Er passt nur in einer Richtung hinein und geht erst wieder ab, wenn du den Hebel drückst.',
+    'cn_button': 'Druckknopf zum Annähen für Taschen, Hüllen und Kostüme. Zwei Stege in der Scheibe halten den Knopf fest.',
+    'cn_bayonet': 'Einstecken, drehen, fest: wie beim Objektiv einer Kamera. Als Deckel, Rohrkupplung oder Halter, der sich ohne Schrauben lösen lässt.',
+    'cn_slide': 'Zwei Teile, die ineinandergeschoben werden: Schwalbenschwanz, T-Profil oder rund wie ein Puzzleteil. Gut für Schienen, Halter und große Teile, die nicht auf die Druckplatte passen.',
+})
+_CN_SAG = ' Was federt, liegt dabei in den Schichten und bricht nicht so leicht ab. PETG, ABS oder Nylon halten länger als PLA. Drucke zuerst eine Probe, jeder Drucker ist etwas anders.'
+PRINT.update({
+    'cn_pin': 'So drucken, wie es liegt, ohne Stützen.' + _CN_SAG,
+    'cn_hook': 'So drucken, wie es liegt, ohne Stützen.' + _CN_SAG,
+    'cn_buckle': 'Beide Hälften flach drucken, ohne Stützen. Nicht für Klettern, Sicherung von Personen oder schwere Lasten.' + _CN_SAG,
+    'cn_fir': 'Liegend drucken, ohne Stützen.' + _CN_SAG,
+    'cn_rivet': 'Hülse und Stift liegend drucken, ohne Stützen.' + _CN_SAG,
+    'cn_plug': 'Stecker liegend, Buchse mit der Öffnung nach oben drucken, ohne Stützen. Nur für kleine Spannungen (bis 24 V), nie für Netzstrom.' + _CN_SAG,
+    'cn_button': 'Beide Scheiben flach drucken, ohne Stützen.' + _CN_SAG,
+    'cn_bayonet': 'So drucken, wie es steht, ohne Stützen. PLA geht hier gut, weil kaum etwas federt.',
+    'cn_slide': 'So drucken, wie es liegt, ohne Stützen. PLA geht hier gut, weil kaum etwas federt.',
+})
+TOL_KIND.update({k: 'snap' for k in snc.STYLES})
+TOL_HINT['snap'] = ('So viel Luft bleibt rundum zwischen Stecker und Gegenstück. 0.15 mm passt für gut eingestellte Drucker. Klemmt es, nimm 0.2 bis 0.3 mm. '
+                    'Wackelt es, nimm weniger.')
+_cn2 = lambda d: d.get('parts') in ('both', 'b')     # noqa: E731
+_cnp = lambda d: d.get('parts') != 'cut'             # noqa: E731
+
+
+def _cn_parts(items, cols=2):
+    return [_hd('Teile'), _ch('parts', items, cols, rebuild=True), _ch('layout', snc.LAYOUT, 3, when=_cnp),
+            _nt('„Aussparung“ legt ein fertiges Loch für den Stecker ab. So baust du die Verbindung in eigene Teile ein.', when=lambda d: any(k == 'cut' for k, _t in items))]
+
+
+def _cn_mat(note='Danach richtet sich, wie weit sich die Arme biegen dürfen. Unter der Vorschau steht, ob es hält.'):
+    return [_hd('Werkstoff'), _ch('mat', [(k, sp.MAT[k][0]) for k in snc.MAT_ORDER], 3), _nt(note)]
+
+
+_cn_auto = _nt('0 = von selbst: so dick, wie es der Werkstoff verträgt und die Hand noch schafft.')
+FIELDS['cn_pin'] = _cn_parts(snc.PARTS) + [
+    _hd('Bolzen'), _sl('d', 'Durchmesser', 4.0, 60.0, 0.5, nd=2), _sl('grip', 'Länge im Gegenstück', 4.0, 100.0, 0.5, nd=2),
+    _ch('fingers', snc.FINGERS, 2, rebuild=True), _sl('slot', 'Breite des Schlitzes (0 = von selbst)', 0.0, 40.0, 0.1),
+    _sl('slot_l', 'Tiefe des Schlitzes (0 = von selbst)', 0.0, 100.0, 0.5), _ck('lie', 'Liegend drucken (Seite abgeflacht)', when=lambda d: d.get('fingers') == 2),
+    _hd('Raste'), _sl('lip', 'Überstand der Raste', 0.3, 3.0, 0.05, nd=2), _sl('lead', 'Einführschräge', 15.0, 45.0, 1.0, nd=0, unit='°'),
+    _sl('ret', 'Winkel der Raste', 30.0, 90.0, 1.0, nd=0, unit='°'), _nt('45° lässt sich wieder herausziehen. Ab etwa 60° hält die Raste fest, bis du die Finger zusammendrückst.'),
+    _hd('Fuß und Gegenstück'), _ck('base', 'Fußscheibe', rebuild=True), _sl('base_d', 'Durchmesser der Scheibe', 5.0, 100.0, 0.5, when=lambda d: d.get('base')),
+    _sl('base_t', 'Dicke der Scheibe', 1.0, 20.0, 0.5, when=lambda d: d.get('base')), _ch('seat', snc.SEATS, 2),
+    _nt('Versteckt: Die Raste liegt unsichtbar im Gegenstück und lässt sich nur herausziehen, nicht zusammendrücken.', when=lambda d: d.get('seat') == 'blind'),
+    _sl('wall', 'Wand der Hülse', 1.0, 15.0, 0.1, when=_cn2)] + _cn_mat()
+FIELDS['cn_hook'] = _cn_parts(snc.PARTS) + [
+    _hd('Haken'), _ch('base', snc.BASES, 2, rebuild=True), _ch('count', snc.ARMS, 2), _sl('grip', 'Länge im Gegenstück', 4.0, 100.0, 0.5, nd=2),
+    _sl('width', 'Breite', 3.0, 60.0, 0.5), _sl('arm_t', 'Dicke am Fuß (0 = von selbst)', 0.0, 8.0, 0.1), _cn_auto,
+    _hd('Raste'), _sl('lip', 'Überstand der Raste', 0.3, 4.0, 0.05, nd=2), _sl('lead', 'Einführschräge', 15.0, 45.0, 1.0, nd=0, unit='°'),
+    _sl('ret', 'Winkel der Raste', 30.0, 90.0, 1.0, nd=0, unit='°'), _nt('45° lässt sich wieder herausziehen. Ab etwa 60° hält der Haken fest, bis du ihn zurückdrückst.'),
+    _hd('Fuß und Gegenstück'), _sl('base_t', 'Dicke der Fußplatte', 1.0, 20.0, 0.5, when=lambda d: d.get('base') == 'plate'),
+    _sl('base_m', 'Rand der Fußplatte', 0.0, 40.0, 0.5, when=lambda d: d.get('base') == 'plate'), _ch('seat', snc.SEATS, 2),
+    _sl('wall', 'Wand des Gegenstücks', 1.0, 15.0, 0.1, when=_cn2)] + _cn_mat()
+FIELDS['cn_buckle'] = _cn_parts(snc.PARTS_TWO, 3) + [
+    _hd('Gurtband'), _sl('strap', 'Breite des Gurtbands', 15.0, 80.0, 1.0), _nt('Üblich sind 15, 20, 25, 30, 38, 40 und 50 mm.'),
+    _sl('strap_t', 'Dicke des Gurtbands', 0.5, 4.0, 0.1), _nt('Gurt am Stecker'), _ch('strap_a', snc.STRAPS, 2), _nt('Gurt am Gegenstück'), _ch('strap_b', snc.STRAPS, 2),
+    _hd('Schnalle'), _sl('thick', 'Dicke des Steckers', 3.0, 12.0, 0.5), _sl('cover', 'Dicke von Boden und Deckel', 1.0, 5.0, 0.1),
+    _sl('wall', 'Dicke der Seitenwand', 1.6, 6.0, 0.1), _sl('lip', 'Raste (Überstand)', 0.8, 4.0, 0.1),
+    _sl('arm_l', 'Länge der Federarme (0 = von selbst)', 0.0, 45.0, 0.5), _sl('arm_t', 'Dicke am Fuß (0 = von selbst)', 0.0, 5.0, 0.1), _cn_auto] + _cn_mat()
+FIELDS['cn_fir'] = _cn_parts(snc.PARTS_CAR, 3) + [
+    _hd('Loch und Material'), _sl('hole', 'Durchmesser des Lochs', 4.0, 25.0, 0.1), _nt('Im Auto üblich sind 6 bis 10 mm. Am besten das Loch mit dem Messschieber messen.'),
+    _sl('p_min', 'Dünnste Materialdicke', 0.5, 30.0, 0.5), _sl('p_max', 'Größte Materialdicke', 0.5, 40.0, 0.5),
+    _hd('Lamellen'), _sl('over', 'Übermaß gegenüber dem Loch', 0.1, 1.5, 0.05, nd=2), _sl('fin_t', 'Dicke der Lamellen', 0.4, 2.0, 0.05, nd=2),
+    _sl('fin_a', 'Winkel zur Achse', 20.0, 50.0, 1.0, nd=0, unit='°'), _sl('fins', 'Anzahl je Seite (0 = von selbst)', 0, 20, 1, nd=0, unit=''),
+    _sl('pitch', 'Abstand der Lamellen (0 = von selbst)', 0.0, 10.0, 0.1), _ck('stagger', 'Links und rechts versetzt'),
+    _hd('Kopf'), _ck('head', 'Kopfscheibe', rebuild=True), _sl('head_d', 'Durchmesser des Kopfs', 6.0, 50.0, 0.5, when=lambda d: d.get('head')),
+    _sl('head_t', 'Dicke des Kopfs', 0.8, 8.0, 0.1, when=lambda d: d.get('head'))] + _cn_mat()
+FIELDS['cn_rivet'] = _cn_parts(snc.PARTS_CAR, 3) + [
+    _hd('Loch und Material'), _sl('hole', 'Durchmesser des Lochs', 6.0, 25.0, 0.1), _sl('grip', 'Dicke aller Teile zusammen', 1.0, 40.0, 0.1),
+    _nt('Alles messen, was zusammengehalten werden soll, zum Beispiel Verkleidung und Blech.'),
+    _hd('Flügel'), _sl('lip', 'Überstand hinter dem Material', 0.5, 3.0, 0.05, nd=2), _sl('leg_t', 'Dicke der Flügel (0 = von selbst)', 0.0, 3.0, 0.05, nd=2),
+    _sl('leg_l', 'Länge der Flügel (0 = von selbst)', 0.0, 30.0, 0.5),
+    _hd('Kopf'), _sl('head_d', 'Durchmesser des Kopfs', 8.0, 50.0, 0.5), _sl('head_t', 'Dicke des Kopfs', 1.0, 8.0, 0.1)] + _cn_mat()
+FIELDS['cn_plug'] = _cn_parts(snc.PARTS) + [
+    _hd('Kontakte'), _sl('pins', 'Kontakte je Reihe', 1, 16, 1, nd=0, unit=''), _sl('rows', 'Reihen', 1, 4, 1, nd=0, unit=''), _sl('pitch', 'Abstand', 2.0, 15.0, 0.1, nd=2),
+    _sl('pin_d', 'Durchmesser der Löcher', 0.8, 10.0, 0.05, nd=2), _nt('Gedruckt wird nur das Gehäuse. Die Metallkontakte steckst oder klebst du ein.'),
+    _hd('Stecker'), _sl('height', 'Höhe des Steckers', 4.0, 60.0, 0.5), _sl('depth', 'Stecktiefe', 12.0, 60.0, 0.5), _sl('handle', 'Griff hinter der Buchse', 5.0, 30.0, 0.5),
+    _sl('wall', 'Wand der Buchse', 1.0, 6.0, 0.1), _hd('Rasthebel'), _sl('lip', 'Überstand der Raste', 0.4, 3.0, 0.05, nd=2),
+    _sl('arm_t', 'Dicke des Hebels (0 = von selbst)', 0.0, 4.0, 0.1), _cn_auto] + _cn_mat()
+FIELDS['cn_button'] = _cn_parts(snc.PARTS_TWO, 3) + [
+    _hd('Knopf'), _sl('disc', 'Durchmesser der Scheiben', 14.0, 60.0, 0.5), _sl('knob', 'Durchmesser des Knopfs', 4.0, 20.0, 0.1),
+    _sl('lip', 'Überstand der Raste', 0.3, 1.5, 0.05, nd=2), _sl('base_t', 'Dicke der Knopfscheibe', 0.8, 5.0, 0.1), _sl('socket_t', 'Dicke der Scheibe mit Federn', 2.6, 12.0, 0.1),
+    _hd('Federstege'), _sl('spring_t', 'Dicke der Stege (0 = von selbst)', 0.0, 3.0, 0.05, nd=2), _sl('spring_z', 'Höhe der Federstege', 0.8, 5.0, 0.1),
+    _hd('Nählöcher'), _sl('holes', 'Anzahl', 0, 8, 2, nd=0, unit=''), _sl('sew_d', 'Durchmesser der Nählöcher', 1.0, 4.0, 0.1, when=lambda d: d.get('holes', 0) > 0)] + _cn_mat()
+FIELDS['cn_bayonet'] = _cn_parts(snc.PARTS) + [
+    _hd('Maße'), _sl('d', 'Außendurchmesser des Steckers', 10.0, 200.0, 0.5, nd=2), _sl('depth', 'Stecktiefe', 6.0, 60.0, 0.5), _sl('wall', 'Wanddicke', 1.2, 12.0, 0.1),
+    _sl('base_t', 'Dicke von Rand und Boden', 1.0, 20.0, 0.5), _ck('open_a', 'Stecker offen (Rohr)'), _ck('open_b', 'Gegenstück offen (Rohr)'),
+    _hd('Nocken'), _sl('lugs', 'Anzahl', 2, 6, 1, nd=0, unit=''), _sl('lug_b', 'Breite', 3.0, 40.0, 0.5), _sl('lug_h', 'Überstand', 0.8, 6.0, 0.1), _sl('lug_t', 'Dicke', 1.0, 10.0, 0.1),
+    _hd('Drehen'), _sl('turn', 'Drehwinkel', 15.0, 150.0, 5.0, nd=0, unit='°'), _ch('hand', HAND, 2), _sl('click', 'Raste am Ende (0 = keine)', 0.0, 1.0, 0.01, nd=2)] + _cn_mat(
+    'Beim Einrasten gibt der Ring ein wenig nach. Unter der Vorschau steht, ob es hält.')
+_cn_r = lambda d: d.get('profile') != 'round'     # noqa: E731
+FIELDS['cn_slide'] = _cn_parts(snc.PARTS) + [
+    _hd('Profil'), _ch('profile', snc.PROFILES, 3, rebuild=True), _sl('w', 'Breite', 4.0, 80.0, 0.5, nd=2), _sl('h', 'Höhe', 2.0, 40.0, 0.5, nd=2, when=_cn_r),
+    _sl('angle', 'Winkel der Flanken', 45.0, 80.0, 1.0, nd=0, unit='°', when=lambda d: d.get('profile') == 'dove'),
+    _sl('length', 'Länge', 5.0, 200.0, 1.0), _sl('count', 'Anzahl nebeneinander', 1, 12, 1, nd=0, unit=''),
+    _sl('pitch', 'Abstand (0 = so eng wie möglich)', 0.0, 120.0, 0.5, when=lambda d: d.get('count', 1) > 1),
+    _hd('Halt'), _ck('stop', 'Anschlag am Ende', rebuild=True), _sl('stop_t', 'Dicke des Anschlags', 1.0, 15.0, 0.1, when=lambda d: d.get('stop')),
+    _sl('taper', 'Keil (läuft leichter ein)', 0.0, 5.0, 0.1, unit='°'), _sl('click', 'Raste (0 = keine)', 0.0, 0.5, 0.01, nd=2),
+    _hd('Grundkörper'), _sl('base_t', 'Dicke an der Feder', 1.0, 40.0, 0.5), _sl('cover', 'Dicke über der Nut', 1.0, 40.0, 0.1), _sl('margin', 'Rand an den Seiten', 2.0, 60.0, 0.5)] + _cn_mat(
+    'Zählt nur für die Raste. Ohne Raste ist jeder Werkstoff recht.')
 
 # ------------------------------------------------------------------ Scharniere (seit 0.114.0, Rechnung hc.hingecalc)
 _HG = dict(length=40.0, leaf_w=15.0, leaf_t=2.4, knuckle_d=6.4, knuckles=5, angle=180.0, corner_r=2.0, holes=2, hole_d=3.4,
@@ -1435,6 +1562,8 @@ def _calc(d):
         return hk.hook(d)
     if st in HINGES:
         return hgc.hinge(d)
+    if st in CONNECTORS:
+        return snc.connector(d)
     if st == 'hirth':
         return hz.hirth(d)
     if st == 'stir':
@@ -1634,6 +1763,16 @@ def tol_used(d):
     return d['style'] not in NO_TOL and (d['style'] != 'bigletter' or d['join'] == 'pins') and (d['style'] != 'stir' or d['build'] == 'split')
 
 
+def is_hole(d):
+    """Ist das Ergebnis ein Loch-Objekt (Ausschnitt-Werkzeug)?"""
+    return d['style'] in HOLE_STYLES or (d['style'] in CONNECTORS and d['parts'] == 'cut')
+
+
+def keep_hole(new, old_defn, old_hole):
+    """Beim Bearbeiten: ein Loch bleibt ein Loch und ein festes Teil fest (Wahl des Nutzers), ausser die Einstellung selbst wechselt es"""
+    return is_hole(new) if is_hole(new) != is_hole(old_defn) else old_hole
+
+
 def grouped(d):
     """Ablage als Gruppe benannter Teile? (3MF-Export: je Teil ein Filament)"""
     return d['style'] in GROUPED or (d['style'] == 'dice' and d['ink'] == 'fill')
@@ -1662,20 +1801,25 @@ def _make_group(res, name):
 
 
 def place_like(g, o):
-    """Neu gebautes Teil g an die Stelle des alten o: gleiche Unterseite, gleiche Drehung um z; bei Gruppen bleibt das erste Teil
-    (nicht die Mitte der Huelle) stehen."""
+    """Neu gebautes Teil g an die Stelle des alten o: gleiche Drehung und Kippung, die Unterseite des Teils bleibt stehen; bei Gruppen das
+    erste Teil (nicht die Mitte der Huelle). Aussparungen (Steckverbinder) behalten ihre Oberseite, die buendig an einer Flaeche sitzt,
+    Nuten auch ihr vorderes Ende."""
     def off(q):
         try:
             x, y = (q.params or {}).get('mech_c', '0,0').split(',')
             return float(x), float(y)
         except Exception:   # noqa
             return 0.0, 0.0
-    a = math.radians(o.rot[2])
-    ca, sa = math.cos(a), math.sin(a)
     (ox, oy), (nx, ny) = off(o), off(g)
-    ex, ey = ox - nx, oy - ny
-    g.pos = [o.pos[0] + ca * ex - sa * ey, o.pos[1] + sa * ex + ca * ey, o.pos[2] - o.size[2] / 2.0 + g.size[2] / 2.0]
-    g.rot = [0.0, 0.0, o.rot[2]]
+    d, old = get(g), get(o)
+    cut = bool(d and old and d['style'] in CONNECTORS and is_hole(d) and is_hole(old))
+    s = 0.5 if cut else -0.5
+    e = [ox - nx, oy - ny, s * (o.size[2] - g.size[2])]
+    if cut and d['style'] == 'cn_slide':
+        e[1] = -0.5 * (o.size[1] - g.size[1])
+    R = np.asarray(o.rot_mat(), dtype=float)[:3, :3]
+    g.pos = [float(p + q) for p, q in zip(o.pos, R @ np.array(e))]
+    g.rot = [float(v) for v in o.rot]
 
 
 def make_obj(defn=None, name=None):
@@ -1695,7 +1839,7 @@ def make_obj(defn=None, name=None):
         o = sc.mesh_from_array(np.concatenate(arrs), d['color'], name or label(d['style']),
                                [c for a, (_m, c, _n) in zip(arrs, res['parts']) for _i in range(len(a))])
         o.params = dict(o.params or {}, mech=json.dumps(d))
-        o.hole = d['style'] in HOLE_STYLES
+        o.hole = is_hole(d)
         o.pos = [0.0, 0.0, o.size[2] / 2.0]
         o.touch()
         return o, res
@@ -1703,7 +1847,7 @@ def make_obj(defn=None, name=None):
         arr = res.get('tris') if res.get('tris') is not None else tri_array(res['mesh'])
     o = sc.mesh_from_array(arr, d['color'], name or label(d['style']))
     o.params = dict(o.params or {}, mech=json.dumps(d))
-    o.hole = d['style'] in HOLE_STYLES                     # Loch-Schraube: Ausschnitt-Werkzeug
+    o.hole = is_hole(d)                                          # Loch-Schraube, Aussparung eines Steckverbinders: Ausschnitt-Werkzeug
     o.pos = [0.0, 0.0, o.size[2] / 2.0]
     o.touch()
     return o, res

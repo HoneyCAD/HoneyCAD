@@ -492,6 +492,23 @@ def _tile_labels(pg, tv, regs, box, place, area, all_regs=False):
     return place_labels(pg, _clusters(regs, to_page), to_page, mask, area, sizes)
 
 
+def _tile_list(t, alle, room):
+    """Ausschnitte einer Farbe als Text, hoechstens room mm breit (seit 0.186.3 - bei 9 Ausschnitten lief die Liste in den Namen):
+    einzeln, sonst Reihen zusammengefasst (A1–A3), alle zusammen A1–C3"""
+    full = ', '.join(tile_name(i, j) for i, j in t)
+    if text_w(full, 7.5) <= room or not t:
+        return full
+    if len(t) == len(alle):
+        return '%s–%s' % (tile_name(*t[0]), tile_name(*t[-1]))
+    runs = []
+    for i, j in t:
+        if runs and runs[-1][1] == (i - 1, j):
+            runs[-1][1] = (i, j)
+        else:
+            runs.append([(i, j), (i, j)])
+    return ', '.join(tile_name(*a) if a == b else ('%s, %s' if b[0] - a[0] == 1 else '%s–%s') % (tile_name(*a), tile_name(*b)) for a, b in runs)
+
+
 def _legend(pg, used, paint_of, tv, where, multi, y, min_mm2):
     total = sum(tv['area'].get(h, 0.0) for h in paint_of) or 1.0
     share = {}
@@ -504,6 +521,7 @@ def _legend(pg, used, paint_of, tv, where, multi, y, min_mm2):
     y += 3.0
     colw = (A4[0] - 2 * MARGIN) / 2
     half = (len(used) + 1) // 2
+    alle = {t for v in where.values() for t in v}
     for k, pid in enumerate(used):
         x = MARGIN + (k // half) * colw
         yy = y + (k % half) * 7.2
@@ -514,7 +532,8 @@ def _legend(pg, used, paint_of, tv, where, multi, y, min_mm2):
         info = ('%.0f %%' % a) if a >= 1 else ('%.1f %%' % a)
         if multi:
             t = sorted(where.get(pid, ()), key=lambda t: (t[1], t[0]))
-            info += '  ' + (', '.join(tile_name(i, j) for i, j in t) if t else '-')
+            room = colw - 4.0 - 7.0 * len(models.get(pid, [])) - 19.5 - text_w(cp.PAINT_NAME[pid], 8) - text_w(info + '  ', 7.5) - 2.0
+            info += '  ' + (_tile_list(t, alle, room) if t else '-')
         pg.text(x + colw - 4.0 - 7.0 * len(models.get(pid, [])), yy + 4.2, info, 7.5, (90, 90, 95), False, 'r')
         for m, h in enumerate(models.get(pid, [])):                 # Modellfarbe(n) dazu, klein
             pg.rect(x + colw - 4.0 - 7.0 * (m + 1) + 1.5, yy + 1.2, 4.5, 3.2, cp.hex_rgb(h), (150, 150, 155), 0.15)

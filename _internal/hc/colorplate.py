@@ -18,6 +18,8 @@ PAINT_RGB = np.array([p[2] for p in paints.PAINTS], dtype=float)
 DEFAULTS = dict(w=20.0, h=10.0, t=1.0, depth=0.9, per_col=10, unique=True, pages='auto', min_mm2=1.0)
 SHARE_DE = 6.0          # eindeutige Zuordnung: einen Stift teilen kostet so viel Farbabstand (CIEDE2000)
 TINY_MM2 = 1.5         # Farben mit so wenig sichtbarer Flaeche (Reste des SVG Generators): standardmaessig nicht bemalt
+CARRY = 0.1             # Grundplatte: unter mindestens diesem Anteil der uebrigen sichtbaren Flaeche liegt sie wirklich
+STEP_MM = 0.05          # so viel Hoehenunterschied zaehlt als "liegt tiefer"
 NEAR_BASE_DE = 5.0      # so nah an der Grundplatte (z. B. #050403 auf #000000): wird mitgedruckt, standardmaessig nicht bemalt
 LIMITS = dict(w=(8.0, 60.0), h=(5.0, 40.0), t=(0.4, 6.0), depth=(0.0, 4.0), per_col=(1, 40), min_mm2=(0.0, 50.0))
 
@@ -130,6 +132,48 @@ def _leaves(objs):
         yield o
 
 
+def _base_colors(A, ids, n, names, idx, ppm, mn, mx, z0):
+    """Farben der Grundplatte (wird gedruckt, nicht bemalt). Bis 0.186.2 galt jede Farbe als Platte, die bis auf den Boden reicht -
+    bei einem Motiv OHNE Platte beginnen aber alle Farben auf derselben Hoehe, und kein Haken war gesetzt. Jetzt: Platte ist, was
+    auf dem Boden steht UND unter anderen Farben liegt. Sonst wird nichts geraten (auch nicht bei tieferen schwarzen Konturen)."""
+    from PIL import Image, ImageDraw
+    zlo, zhi = A[:, :, 2].min(1), A[:, :, 2].max(1)
+    ln = np.maximum(np.linalg.norm(n, axis=1), 1e-12)
+    up, down = n[:, 2] > 0.2 * ln, n[:, 2] < -0.2 * ln
+    bot, low, high = {}, {}, {}                                 # je Farbe: Unterkante, tiefste und hoechste sichtbare Ebene
+    for k in range(1, len(names) + 1):
+        m = ids == k
+        bot[k] = float(zlo[m].min())
+        w = np.nonzero(m & up)[0]
+        w = w[np.argsort(zhi[w], kind='stable')]
+        c = np.cumsum(ln[w])
+        low[k], high[k] = (float(zhi[w[min(len(w) - 1, int(np.searchsorted(c, q * c[-1])))]]) for q in (0.05, 0.95))
+    floor = [k for k in bot if bot[k] <= z0 + 1e-3]
+    f = min(1.0, math.sqrt(4.0e5 / idx.size))                   # fuer die Anteile genuegt ein kleines Bild
+    h, w = max(1, int(idx.shape[0] * f)), max(1, int(idx.shape[1] * f))
+    small = idx[np.minimum(((np.arange(h) + 0.5) / f).astype(int), idx.shape[0] - 1)][:, np.minimum(((np.arange(w) + 0.5) / f).astype(int), idx.shape[1] - 1)]
+    seen = np.bincount(small.ravel(), minlength=len(names) + 1)
+    base = set()
+    for k in floor:
+        over = [g for g in bot if g != k and bot[k] <= bot[g] + STEP_MM and low[k] <= high[g] + STEP_MM
+                and (bot[k] < bot[g] - STEP_MM or low[k] < high[g] - STEP_MM)]
+        rest = int(seen[1:].sum() - seen[k])
+        if not over or not rest:
+            continue
+        t = np.nonzero((ids == k) & down)[0]
+        P = np.empty((len(t), 3, 2))
+        P[:, :, 0] = ((A[t, :, 0] - mn[0]) * ppm + 1) * f
+        P[:, :, 1] = ((mx[1] - A[t, :, 1]) * ppm + 1) * f
+        img = Image.new('L', (w, h), 0)
+        poly = ImageDraw.Draw(img).polygon
+        for p in P.round(2).tolist():
+            poly([tuple(p[0]), tuple(p[1]), tuple(p[2])], fill=1)
+        under = np.bincount(small[np.asarray(img) > 0], minlength=len(names) + 1)
+        if under[over].sum() >= CARRY * rest:
+            base.add(k)
+    return {names[k - 1] for k in base}
+
+
 def top_view(objs, max_px=6.0e6, ppm=None):
     """Draufsicht als Farbindex-Bild: dict(idx (H, W) uint8 - 0 = frei, k = colors[k - 1]; colors (hex); ppm (Pixel je mm);
     x0, y1 (Weltpunkt der linken oberen Ecke); zmin (Farben der Grundflaeche), area (mm2 je Farbe sichtbar))."""
@@ -171,26 +215,27 @@ def top_view(objs, max_px=6.0e6, ppm=None):
     for p, c in zip(P.round(2).tolist(), ids[order].tolist()):
         poly([tuple(p[0]), tuple(p[1]), tuple(p[2])], fill=c)
     idx = np.asarray(img).copy()
-    # Farben, die auf dem Boden liegen (z min des Motivs) - Grundplatte, wird gedruckt, nicht bemalt
-    zbot = A[:, :, 2].min(1)
-    z0 = float(mn[2])
-    base = {h for k, h in enumerate(names) if (ids == k + 1).any() and float(zbot[ids == k + 1].min()) <= z0 + 1e-3}
     cnt = np.bincount(idx.ravel(), minlength=len(names) + 1)
     area = {h: float(cnt[k + 1]) / ppm ** 2 for k, h in enumerate(names)}
+    base = _base_colors(A, ids, n, names, idx, ppm, mn, mx, float(mn[2]))
     return dict(idx=idx, colors=names, ppm=float(ppm), x0=float(mn[0]) - 1 / ppm, y1=float(mx[1]) + 1 / ppm, base=base,
                 area=area, size=(float(W_mm), float(H_mm)))
 
 
 def default_paint(tv):
-    """Zu bemalende Farben (Vorgabe): nicht die Grundplatte und nichts, was ihr zum Verwechseln aehnlich ist."""
+    """Zu bemalende Farben (Vorgabe): nicht die Grundplatte und nichts, was ihr zum Verwechseln aehnlich ist. Schwarz bleibt sonst
+    gewaehlt (Nutzer 2026-12-27: "schwarz bitte drin lassen. Sonst betrifft es zukuenftig motive, die anders aufgebaut sind").
+    Nie leer: bliebe nichts uebrig, sind alle gewaehlt."""
     base = sorted(tv['base'])
     rest = [h for h in tv['colors'] if h not in tv['base'] and tv['area'].get(h, 0.0) >= TINY_MM2]
-    if not base or not rest:
+    if not rest:
+        return list(tv['colors'])
+    if not base:
         return rest
     Lb = lab(np.array([hex_rgb(h) for h in base], float))
     Lr = lab(np.array([hex_rgb(h) for h in rest], float))
     d = de2000(Lr[:, None, :], Lb[None, :, :]).min(1)
-    return [h for h, v in zip(rest, d) if v >= NEAR_BASE_DE]
+    return [h for h, v in zip(rest, d) if v >= NEAR_BASE_DE] or rest
 
 
 def regions(tv, paint_of, min_mm2=1.0):

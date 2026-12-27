@@ -1,9 +1,9 @@
 {
-  "app": "0.186.2",
+  "app": "0.186.3",
   "format": "HoneyCAD-Profil",
   "generator": "Lochwandhaken",
   "name": "Standard",
-  "saved": "2026-12-26 22:14:26",
+  "saved": "2026-12-27 01:15:44",
   "settings": {
     "angle": 0.0,
     "arm_gap": 50.0,

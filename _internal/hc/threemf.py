@@ -58,27 +58,45 @@ class ExportError(Exception):
 
 # ------------------------------------------------------------------ Teile sammeln
 def _leaves(o, col=None):
-    """Teile eines Objekts als (Objekt, Farbe, Körper oder None, einfarbig, Versatz): eine Gruppe wird in ihre Teile zerlegt
+    """Teile eines Objekts als (Objekt, Farbe, Körper oder None, einfarbig, Versatz, Löcher): eine Gruppe wird in ihre Teile zerlegt
     (verschachtelte Gruppen auch), alles andere bleibt ganz (ein zusammengefügter oder gerundeter Körper ist bewusst ein Körper). Eine umgefärbte
-    Gruppe zeigt HoneyCAD einfarbig - dann bekommen alle ihre Teile diese Farbe (die äußerste Gruppe gilt, einfarbig = True)."""
+    Gruppe zeigt HoneyCAD einfarbig - dann bekommen alle ihre Teile diese Farbe (die äußerste Gruppe gilt, einfarbig = True).
+    Löcher = je Gruppenebene die Liste der Loch-Objekte: ein Loch schneidet nur seine eigene Gruppe (seit 0.186.3, vorher das ganze
+    Objekt - ein Rahmen mit Loch nahm das Motiv darin mit weg); eine Gruppe als Loch bleibt EIN Loch und wird nicht zerlegt."""
     if o.kind == 'group':
         col = col or o.recolor
         out = []
-        for p in sc.split_parts(o, raw=True) or []:       # (Lage wie in der Gruppe; Toleranz: _offset_leaves)
-            out.extend(_leaves(p, col))
+        parts = sc.split_parts(o, raw=True) or []         # (Lage wie in der Gruppe; Toleranz: _offset_leaves)
+        for p in parts:
+            if not p.hole:
+                out.extend(_leaves(p, col))
         if out:
             from . import offset
+            holes = [p for p in parts if p.hole and not p.hidden]
             if abs(offset.offs(o)) > 1e-12:
                 out = _offset_leaves(o, out, offset.clean(o.params.get('offs')))
+            elif holes:
+                out = [q[:5] + (q[5] + (holes,),) for q in out]
             return out
-    return [(o, col or o.color, None, col is not None, 0.0)]
+    return [(o, col or o.color, None, col is not None, 0.0, ())]
+
+
+def _hole_body(holes, where):
+    """Loch-Objekte einer Gruppenebene -> ein Körper"""
+    ms = []
+    for h in holes:
+        try:
+            ms.append(hw.manifold_of(h))
+        except hw.HollowError as ex:
+            raise ExportError('„%s“ in „%s“: %s' % (h.name, where, ex))
+    return _union(ms)
 
 
 def _offset_leaves(g, leaves, d):
     """Gruppe mit Toleranz (hc.offset, Merkmal offs): ihre Teile so, dass sie zusammen genau den versetzten Koerper ergeben.
     Kleiner (d < 0): jedes Teil am versetzten Ganzen abgeschnitten - die Grenzen der Teile zueinander bleiben, es entsteht kein
     Spalt. Groesser: jedes Teil selbst versetzt und am Ganzen abgeschnitten (Ueberschneidungen loest collect wie immer). Die Loecher
-    der Gruppe stecken schon im versetzten Ganzen (dort um d kleiner bzw. groesser) und fallen als eigene Teile weg."""
+    der Gruppe stecken schon im versetzten Ganzen (dort um d kleiner bzw. groesser), die ihrer Untergruppen schneiden vorher."""
     from . import offset
     O = hw.manifold_of(g)
     if isinstance(d, tuple):                              # je Achse verschieden: entlang der eigenen Achsen der Gruppe
@@ -94,13 +112,13 @@ def _offset_leaves(g, leaves, d):
         def grow(M):
             return offset.offset_manifold(M, d)
     out, reach = [], max(abs(v) for v in (d if isinstance(d, tuple) else (d,)))
-    for p, c, M, mono, far in leaves:
-        if p.hole:
-            continue
+    for p, c, M, mono, far, holes in leaves:
         Mp = M if M is not None else hw.manifold_of(p)
+        for h in holes:
+            Mp = Mp - _hole_body(h, g.name)
         if any(up):
             Mp = grow(Mp)
-        out.append((p, c, Mp ^ O, mono, far + reach))
+        out.append((p, c, Mp ^ O, mono, far + reach, ()))
     return out
 
 
@@ -194,16 +212,18 @@ def collect(objs, apply_holes=True):
         if o.hole:
             continue
         leaves = [q for q in _leaves(o) if not q[0].hidden]
-        H = _union([M0 if M0 is not None else hw.manifold_of(p) for p, _c, M0, *_m in leaves if p.hole])
+        cuts = {}
+        for q in leaves:
+            for h in q[5]:
+                if id(h) not in cuts:
+                    cuts[id(h)] = _hole_body(h, o.name)
         parts = []
-        for p, c, M0, mono, far in leaves:
-            if p.hole:
-                continue
+        for p, c, M0, mono, far, holes in leaves:
             try:
                 M, c, paint = _part_colors(p, c, M0, mono, far)
             except hw.HollowError as ex:
                 raise ExportError('„%s“ in „%s“: %s' % (p.name, o.name, ex))
-            for X in (H, H_top):
+            for X in [cuts[id(h)] for h in holes] + [H_top]:
                 if X is not None:
                     M = M - X
             if M.is_empty() or M.volume() < 1e-6:

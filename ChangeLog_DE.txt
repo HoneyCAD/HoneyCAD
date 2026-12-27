@@ -2,6 +2,12 @@ HoneyCAD - Änderungen
 =====================
 (Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben. Englische Fassung: ChangeLog_EN.txt)
 
+0.186.3 - 2026-12-27
+- Farbplatte: Alle Farben sind wieder vorausgewählt, auch bei einem Motiv ohne Grundplatte. Abgewählt ist nur eine echte Grundplatte.
+  Die Mal-Anleitung steht beim Öffnen immer auf „Auto“, und in ihrer Farbliste überlappen lange Einträge nicht mehr.
+- 3MF-Export und CYMK Mischer: Ein Loch in einer Gruppe, die selbst in einer Gruppe steckt, schneidet nur noch die eigene Gruppe.
+  Vorher konnten dadurch andere Teile in der Datei fehlen.
+
 0.186.2 - 2026-12-26
 - Kachel „Relief aus Bild“ (Reiter „Spezial“): startet jetzt mit „Nur das Relief“, 200 % Wölbung und 5 mm Höhe, also gleich als Bild zum
   Drucken. Im Menü „Gussform“ bleibt alles wie bisher.

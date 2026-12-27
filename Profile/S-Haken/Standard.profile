@@ -1,9 +1,9 @@
 {
-  "app": "0.186.2",
+  "app": "0.186.3",
   "format": "HoneyCAD-Profil",
   "generator": "S-Haken",
   "name": "Standard",
-  "saved": "2026-12-26 22:14:26",
+  "saved": "2026-12-27 01:15:44",
   "settings": {
     "arm_t": 5.0,
     "clip": 80.0,

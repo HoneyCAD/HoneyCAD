@@ -1,9 +1,9 @@
 {
-  "app": "0.186.2",
+  "app": "0.186.3",
   "format": "HoneyCAD-Profil",
   "generator": "Text-Schild",
   "name": "Standard",
-  "saved": "2026-12-26 22:14:26",
+  "saved": "2026-12-27 01:15:44",
   "settings": {
     "edge": "none",
     "edge_size": 0.4,

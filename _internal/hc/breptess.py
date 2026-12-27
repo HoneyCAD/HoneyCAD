@@ -525,8 +525,7 @@ def mesh(N, shape, lin, ang_deg, kinds=None, chord=None, lin_edges=None, ang_rou
     alte gewoelbte Flaechen) - ang_deg gilt dann fuer die Fasen und fuer alle Raender. (Die Randpunkte auszuduennen, damit
     auch die Raender grob werden, verfaelscht die Form: Kugelflaechen muessten dann neu vernetzt werden. Gemessen 0.109.0.)
     -> (Dreiecke (n,3,3) float32, Anzahl neu vernetzter Flaechen) oder (None, 0)."""
-    import os
-    import tempfile
+    from . import tmpdir
     from OCP.StlAPI import StlAPI_Writer
     try:
         N.BRepTools.Clean_s(shape)
@@ -597,8 +596,7 @@ def mesh(N, shape, lin, ang_deg, kinds=None, chord=None, lin_edges=None, ang_rou
             continue
         extra.append(tri)
         redone += 1
-    fd, path = tempfile.mkstemp(prefix='hc_brep_', suffix='.stl')
-    os.close(fd)
+    path = tmpdir.datei('hc_brep_', '.stl')
     T0 = np.zeros((0, 3, 3), dtype=np.float32)
     try:
         w = StlAPI_Writer()
@@ -611,10 +609,7 @@ def mesh(N, shape, lin, ang_deg, kinds=None, chord=None, lin_edges=None, ang_rou
                     rec = np.frombuffer(raw[84:84 + 50 * n].tobytes(), dtype=np.dtype([('n', '<f4', 3), ('v', '<f4', (3, 3)), ('a', '<u2')]))
                     T0 = np.ascontiguousarray(rec['v'])
     finally:
-        try:
-            os.remove(path)
-        except OSError:
-            pass
+        tmpdir.weg(path)
     parts = [T0] + extra
     parts = [p for p in parts if len(p)]
     if not parts:

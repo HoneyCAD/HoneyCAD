@@ -720,13 +720,11 @@ def job(T):
     import json
     import os
     import pickle
-    import shutil
     import subprocess
     import sys
-    import tempfile
-    from . import busy, worker
+    from . import busy, tmpdir, worker
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    tmp = tempfile.mkdtemp(prefix='hc_recon_')
+    tmp = tmpdir.neu('hc_recon_')
     fin, fout = os.path.join(tmp, 'in.npy'), os.path.join(tmp, 'out.pickle')
     proc = None
     try:
@@ -754,7 +752,7 @@ def job(T):
         if proc is not None and proc.poll() is None:
             proc.kill()
             proc.wait()
-        shutil.rmtree(tmp, ignore_errors=True)
+        tmpdir.weg(tmp)
 
 
 def _merge_groups(gid, prims, nb, A_, Nf, area, fit_all, tol, rounds=6):

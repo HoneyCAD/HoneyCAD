@@ -17,10 +17,8 @@ uebernommen: dann bleibt das Teil, wie es war."""
 import json
 import math
 import os
-import shutil
 import subprocess
 import sys
-import tempfile
 import time
 
 import numpy as np
@@ -209,7 +207,8 @@ class _Prozess:
 
     def __init__(self, name, job, eingabe, lesen):
         self.name, self.lesen, self.proc = name, lesen, None
-        self.tmp = tempfile.mkdtemp(prefix='hc_netz_')
+        from . import tmpdir
+        self.tmp = tmpdir.neu('hc_netz_')
         self.fin, self.fout = os.path.join(self.tmp, 'in.npz' if isinstance(eingabe, dict) else 'in.json'), os.path.join(self.tmp, 'out.npz')
         try:
             if isinstance(eingabe, dict):
@@ -248,11 +247,9 @@ class _Prozess:
                 self.proc.wait(5)
             except Exception:  # noqa
                 pass
-        for _ in range(40 if weg else 0):                   # (Windows gibt Dateien beendeter Prozesse erst einen Moment spaeter frei)
-            shutil.rmtree(self.tmp, ignore_errors=True)
-            if not os.path.exists(self.tmp):
-                break
-            time.sleep(0.05)
+        if weg:
+            from . import tmpdir
+            tmpdir.weg(self.tmp)
 
 
 def _cli(fin, fout):
@@ -528,8 +525,8 @@ def _angaben(s, r, polys=None):
 def _cli_suche(fin, fout):
     """Hilfsprozess 'netzrund': die ganze Suche. Jedes bessere Ergebnis steht sofort in <Ausgabe>.bestes - dauert es zu lange, nimmt der
     Aufrufer das."""
-    from . import csg
-    tempfile.tempdir = os.path.dirname(fin)                 # (die weiteren Hilfsprozesse raeumt der Aufrufer mit weg)
+    from . import csg, tmpdir
+    tmpdir.hilfe(fin)                                       # (die weiteren Hilfsprozesse raeumt der Aufrufer mit weg)
     with np.load(fin, allow_pickle=True) as z:
         T0, E, r, st, fase, lang = z['tris'], list(z['kanten']), float(z['r']), int(z['steps']), bool(z['fase']), float(z['lang'])
         ecken, zahl = z['ecken'], z['zahl']

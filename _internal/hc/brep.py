@@ -2172,7 +2172,7 @@ def strips(steps):
 def mesh_stl(shape, lin, ang_deg):
     """Koerper vernetzen und als Dreiecke (n,3,3) float32 holen - ueber eine binaere STL-Datei (das Auslesen Punkt fuer
     Punkt dauert in Python bei 100 000 Dreiecken rund eine Sekunde, so sind es Millisekunden)."""
-    import tempfile
+    from . import tmpdir
     N = _load()
     from OCP.StlAPI import StlAPI_Writer
     try:
@@ -2180,8 +2180,7 @@ def mesh_stl(shape, lin, ang_deg):
     except Exception:  # noqa
         pass
     N.BRepMesh_IncrementalMesh(shape, float(lin), False, math.radians(float(ang_deg)), True)
-    fd, path = tempfile.mkstemp(prefix='hc_brep_', suffix='.stl')
-    os.close(fd)
+    path = tmpdir.datei('hc_brep_', '.stl')
     try:
         w = StlAPI_Writer()
         w.ASCIIMode = False
@@ -2189,10 +2188,7 @@ def mesh_stl(shape, lin, ang_deg):
             return None
         raw = np.fromfile(path, dtype=np.uint8)
     finally:
-        try:
-            os.remove(path)
-        except OSError:
-            pass
+        tmpdir.weg(path)
     if len(raw) < 84:
         return None
     n = int(np.frombuffer(raw[80:84].tobytes(), dtype='<u4')[0])
@@ -3294,19 +3290,12 @@ def _side_start(spec):
     """Die Rundung am Stueck (ohne Scheiben) in einem zweiten Prozess starten."""
     import json
     import subprocess
-    import tempfile
     import time
+    from . import tmpdir
     _side_stop()
-    try:                                                    # Reste abgebrochener Laeufe (der Hilfsprozess wurde beendet) aufraeumen
-        import glob
-        import shutil
-        for d in glob.glob(os.path.join(tempfile.gettempdir(), 'hc_side_*')):
-            if time.time() - os.path.getmtime(d) > 3600.0:
-                shutil.rmtree(d, ignore_errors=True)
-    except Exception:  # noqa
-        pass
+    tmp = None
     try:
-        tmp = tempfile.mkdtemp(prefix='hc_side_')
+        tmp = tmpdir.neu('hc_side_')                        # (liegt im Ordner des Auftrags: Wird der abgebrochen, verschwindet beides)
         fin, fout = os.path.join(tmp, 'in.json'), os.path.join(tmp, 'out.npz')
         with open(fin, 'w', encoding='utf-8') as f:
             json.dump(dict(spec, nosplit=True, side=True, skip=[]), f, default=_json_plain)
@@ -3328,6 +3317,7 @@ def _side_start(spec):
         _SIDE[0] = dict(proc=proc, tmp=tmp, fin=fin, fout=fout, t0=time.perf_counter())
     except Exception:  # noqa
         _SIDE[0] = None
+        tmpdir.weg(tmp)
 
 
 def _pending_stop():
@@ -3392,8 +3382,8 @@ def _side_stop(sd=None):
             sd['proc'].wait(5)
     except Exception:  # noqa
         pass
-    import shutil
-    shutil.rmtree(sd['tmp'], ignore_errors=True)
+    from . import tmpdir
+    tmpdir.weg(sd['tmp'])
 
 
 def _kinks45(T, deg=45.0):
@@ -3690,10 +3680,12 @@ class _Server:
     """Der laufende Dauer-Hilfsprozess (einer je Programm); stuerzt er ab oder haengt er, wird er beendet und beim naechsten
     Auftrag neu gestartet."""
     proc = None
+    tmp = None                                              # was der Hilfsprozess selbst anlegt (seit 0.186.4)
 
     @classmethod
     def start(cls):
         import subprocess
+        from . import tmpdir
         if cls.proc is not None and cls.proc.poll() is None:
             return True
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -3704,8 +3696,12 @@ class _Server:
         kw = {}
         if os.name == 'nt':
             kw['creationflags'] = 0x08000000                # kein Konsolenfenster
+        tmpdir.weg(cls.tmp)
+        cls.tmp = None
         try:
-            cls.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw)
+            cls.tmp = tmpdir.neu('hc_dauer_')
+            cls.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                        env=dict(os.environ, HC_TEMP_LAUF=cls.tmp), **kw)
             from . import worker
             worker.binde(cls.proc)
         except Exception:  # noqa
@@ -3727,6 +3723,10 @@ class _Server:
                 p.kill()
             except Exception:  # noqa
                 pass
+        if cls.tmp:
+            from . import tmpdir
+            t, cls.tmp = cls.tmp, None
+            tmpdir.weg(t)
 
     @classmethod
     def run(cls, fin, fout, timeout, neben=None):
@@ -3811,15 +3811,15 @@ def _run(spec, timeout=None, neben=None):
     """Auftrag ausfuehren - im Dauer-Hilfsprozess mit Zeitgrenze und Absturzschutz (oder gleich hier, wenn IN_PROCESS).
     -> (Dreiecke (n,3,3) float64, info) oder (None, info); info['why'] nennt den Grund."""
     import json
-    import tempfile
     import time
+    from . import tmpdir
     if IN_PROCESS or IN_WORKER:
         out = job(spec)
         if out['ok']:
             out['info'].update({k: out[k] for k in ('ref', 'kant') if out.get(k) is not None})
         return (np.asarray(out['tris'], dtype=np.float64), out['info']) if out['ok'] else (None, out['info'])
     timeout = float(timeout or TIMEOUT)
-    tmp = tempfile.mkdtemp(prefix='hc_brep_')
+    tmp = tmpdir.neu('hc_brep_')
     fin, fout = os.path.join(tmp, 'in.json'), os.path.join(tmp, 'out.npz')
     skip = []
     t_end = time.perf_counter() + timeout
@@ -3869,15 +3869,7 @@ def _run(spec, timeout=None, neben=None):
             skip.append(last)
         return None, dict(why='Bibliothek stuerzt wiederholt ab', worker=True)
     finally:
-        for p in (fin, fout, fout + '.log', fout + '.done'):
-            try:
-                os.remove(p)
-            except OSError:
-                pass
-        try:
-            os.rmdir(tmp)
-        except OSError:
-            pass
+        tmpdir.weg(tmp)                                     # (abgebrochen: der Hilfsprozess haelt sein Protokoll noch einen Moment fest)
 
 
 def round_job(children, r, steps=8, timeout=None):

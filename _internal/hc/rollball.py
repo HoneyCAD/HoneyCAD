@@ -18,7 +18,6 @@ import math
 import os
 import subprocess
 import sys
-import tempfile
 import time
 
 import numpy as np
@@ -206,7 +205,8 @@ def _run(payload, in_process=False):
             return None
         return res
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    tmp = tempfile.mkdtemp(prefix='hc_roll_')
+    from . import tmpdir
+    tmp = tmpdir.neu('hc_roll_')
     fin, fout = os.path.join(tmp, 'in.npz'), os.path.join(tmp, 'out.npz')
     try:
         tube = payload['tube']
@@ -252,15 +252,7 @@ def _run(payload, in_process=False):
             return None
         return d['verts'], d['tris'], float(d['r'])
     finally:
-        for f in (fin, fout):
-            try:
-                os.remove(f)
-            except OSError:
-                pass
-        try:
-            os.rmdir(tmp)
-        except OSError:
-            pass
+        tmpdir.weg(tmp)
 
 
 def round_edges_opening(polys, r, steps=8, min_deg=22.0, progress=None, tube=None):

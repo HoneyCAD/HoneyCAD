@@ -6,12 +6,12 @@ Hilfsprozess liest Auftraege von der Standardeingabe (Datei mit der Arbeit, Date
 nicht, wird im Hauptprozess gerechnet - das Ergebnis ist dasselbe."""
 import os
 import pickle
-import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import time
+
+from hc import tmpdir
 
 MOST = 14                    # mehr Prozesse bringen nichts mehr, kosten aber Speicher
 
@@ -22,7 +22,7 @@ def count():
 
 class Farm:
     def __init__(self, n=None):
-        self.dir = tempfile.mkdtemp(prefix='hc_sep_')
+        self.dir = tmpdir.neu('hc_sep_')
         self.procs, self.nr, self.shared = [], 0, None
         self.closed = self.pause = False
         n = n or count()
@@ -33,7 +33,7 @@ class Farm:
         root = os.path.dirname(os.path.dirname(os.path.abspath(hc.__file__)))
         cmd = [sys.executable] if getattr(sys, 'frozen', False) else [sys.executable, os.path.join(root, 'honeycad.py')]
         kw = dict(creationflags=0x08000000) if os.name == 'nt' else {}
-        env = dict(os.environ, OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1', MKL_NUM_THREADS='1')
+        env = dict(os.environ, OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1', MKL_NUM_THREADS='1', HC_TEMP_LAUF=self.dir)
         try:
             from hc import worker
             for _ in range(n):
@@ -138,7 +138,7 @@ class Farm:
                     p.wait(5)
                 except Exception:   # noqa
                     pass
-            shutil.rmtree(self.dir, ignore_errors=True)
+            tmpdir.weg(self.dir)
         threading.Thread(target=clear, daemon=True).start()
 
 

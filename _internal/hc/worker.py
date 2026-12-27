@@ -7,7 +7,7 @@
 Aufruf:  honeycad --hc-worker <Aufgabe> <Eingabedatei> <Ausgabedatei>     (als Skript: python honeycad.py --hc-worker ...)
 Aufgaben: addon (Hilfsprozess eines Add-ons), ballround (Kantenabrundung zusammengefuegter Koerper, siehe hc.ballround), rollball (Rollkugel fuer einzelne Koerper, siehe
 hc.rollball), netzrund / netzkette / netzalt (Kantenabrundung eines ganzen Netzes, siehe hc.netzrund), brep / brepd (exakte Rundung, siehe hc.brep).
-Wer einen Hilfsprozess startet, ruft gleich danach binde(proc): Er endet dann mit dem Programm, auch wenn das abstuerzt."""
+Wer einen Hilfsprozess startet, ruft gleich danach binde(proc): Er endet dann mit dem Programm, auch wenn das abstuerzt. Zwischendateien: hc.tmpdir."""
 import os
 import sys
 
@@ -57,6 +57,14 @@ def binde(proc):
         return False
 
 
+def beenden():
+    """Alle gebundenen Hilfsprozesse sofort beenden (Programmende, damit ihre Zwischendateien frei sind - hc.tmpdir)"""
+    if _JOB[0]:
+        import ctypes
+        k32, job = _JOB[0]
+        k32.TerminateJobObject(ctypes.c_void_p(job), 1)
+
+
 def main(args):
     """args = [Aufgabe, Eingabe, Ausgabe] -> Rueckgabewert des Prozesses."""
     sys.setrecursionlimit(20000)
@@ -66,6 +74,8 @@ def main(args):
     if len(args) != 3:
         return 2
     job, fin, fout = args
+    from . import tmpdir
+    tmpdir.hilfe(fin)                                       # Zwischendateien in den Ordner des Auftrags (seit 0.186.4)
     try:
         if job == 'ballround':
             from . import ballround

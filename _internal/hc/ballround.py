@@ -2064,10 +2064,10 @@ class Rough:
         import os
         import subprocess
         import sys
-        import tempfile
+        from . import tmpdir
         self.proc = None
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        self.tmp = tempfile.mkdtemp(prefix='hc_ball_')
+        self.tmp = tmpdir.neu('hc_ball_')
         self.fin, self.fout = os.path.join(self.tmp, 'in.npz'), os.path.join(self.tmp, 'out.npz')
         self.t0 = time.perf_counter()
         try:
@@ -2104,11 +2104,11 @@ class Rough:
             self.stop()
 
     def stop(self):
-        import shutil
+        from . import tmpdir
         if self.proc is not None and self.proc.poll() is None:
             _kill_wait(self.proc)
         self.proc = None
-        shutil.rmtree(self.tmp, ignore_errors=True)
+        tmpdir.weg(self.tmp)
 
 
 def round_job(tris, r, steps=8, timeout=None, want=None, nur=None):
@@ -2118,13 +2118,13 @@ def round_job(tris, r, steps=8, timeout=None, want=None, nur=None):
     import os
     import subprocess
     import sys
-    import tempfile
+    from . import tmpdir
     tris = np.asarray(tris, dtype=np.float64).reshape(-1, 3, 3)
     if IN_PROCESS:
         return round_tris(tris, r, steps, want=want, nur=nur)
     timeout = float(timeout or TIMEOUT)
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    tmp = tempfile.mkdtemp(prefix='hc_ball_')
+    tmp = tmpdir.neu('hc_ball_')
     fin, fout = os.path.join(tmp, 'in.npz'), os.path.join(tmp, 'out.npz')
     try:
         np.savez(fin, tris=tris, r=float(r), steps=int(steps), nur=-1 if nur is None else int(nur),
@@ -2164,15 +2164,7 @@ def round_job(tris, r, steps=8, timeout=None, want=None, nur=None):
             return None, None, info
         return np.asarray(d['tris'], dtype=np.float64), np.asarray(d['cls'], dtype=np.int64), info
     finally:
-        for p in (fin, fout):
-            try:
-                os.remove(p)
-            except OSError:
-                pass
-        try:
-            os.rmdir(tmp)
-        except OSError:
-            pass
+        tmpdir.weg(tmp)
 
 
 def round_colored(tris, r, steps=8, ci=None, timeout=None, want=None, nur=None):

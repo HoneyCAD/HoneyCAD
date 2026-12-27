@@ -2,6 +2,11 @@ HoneyCAD - Änderungen
 =====================
 (Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben. Englische Fassung: ChangeLog_EN.txt)
 
+0.186.4 - 2026-12-27
+- Zwischendateien: HoneyCAD legt sie nur noch in seinem eigenen Ordner ab (_temp), nicht mehr im Temp-Ordner von Windows. Der Ordner wird
+  nach jeder Rechnung und beim Beenden geleert, nach einem Absturz beim nächsten Start.
+- Was ältere Versionen im Temp-Ordner von Windows liegen ließen, entfernt HoneyCAD im Hintergrund, sobald es einen Tag alt ist.
+
 0.186.3 - 2026-12-27
 - Farbplatte: Alle Farben sind wieder vorausgewählt, auch bei einem Motiv ohne Grundplatte. Abgewählt ist nur eine echte Grundplatte.
   Die Mal-Anleitung steht beim Öffnen immer auf „Auto“, und in ihrer Farbliste überlappen lange Einträge nicht mehr.

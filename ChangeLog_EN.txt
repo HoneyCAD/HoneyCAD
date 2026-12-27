@@ -2,6 +2,11 @@ HoneyCAD - Changes
 ==================
 (Latest version first. Only new features and important changes, each described briefly. German version: ChangeLog_DE.txt)
 
+0.186.4 - 2026-12-27
+- Temporary files: HoneyCAD now keeps them only in its own folder (_temp), no longer in the Windows temp folder. The folder is emptied
+  after every calculation and on exit, after a crash at the next start.
+- Whatever older versions left behind in the Windows temp folder is removed by HoneyCAD in the background once it is a day old.
+
 0.186.3 - 2026-12-27
 - Colour plate: all colours are preselected again, also for a motif without a base plate. Only a real base plate is left out. The painting
   guide always starts with “Auto”, and long entries in its colour list no longer overlap.

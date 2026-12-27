@@ -44,7 +44,7 @@ AGENT = 'HoneyCAD'
 PLATZ = 4.0                              # freier Platz, den ein Update braucht: Vielfaches der ZIP-Groesse (ZIP 1, entpackt 2,4, Reserve)
 
 # Werden beim Update NIE ueberschrieben / angefasst (Nutzerdaten und Build-Ordner)
-KEEP = {'einstellungen.json', 'modelle', 'test_modelle', '_update_tmp', '_backup', '00_backup', '_pip_tmp', 'dist',
+KEEP = {'einstellungen.json', 'modelle', 'test_modelle', '_temp', '_update_tmp', '_backup', '00_backup', '_pip_tmp', 'dist',
         'build', '__pycache__', '.git'}
 
 

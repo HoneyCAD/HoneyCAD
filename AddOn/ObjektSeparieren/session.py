@@ -13,11 +13,14 @@ from scipy.spatial import cKDTree
 from . import body as bd
 from . import cut
 from . import farm as fm
-from . import seams, sheet, voxel
+from . import review, seams, sheet, voxel
 from .body import SepError
+from .marks import Marks
 
 INSET = 0.4, 0.35               # Einsatz: mindestens so viel seiner Oberflaeche liegt an, und hoechstens so gross ist er im Vergleich zum anderen
 BEAR = 0.5                      # Gesicht: nur Teile, die mindestens diesen Anteil vom groessten Stueck tragen
+SCRAP = 0.1                     # zweite Pruefung: Reste der anderen Seite ab diesem Anteil am Quadrat des Nahtradius melden
+BARE = 0.25                     # und eine Naht, die zu weniger als diesem Anteil in einer Falte oder auf einer Farbgrenze liegt
 STEP = 1000
 
 
@@ -32,6 +35,7 @@ class Figure:
         self.progress = 0.0
         self.error = ''
         self.nodelab = None
+        self.tone = None                                          # Farbe des Modells je Punkt, False: keine
 
 
 class Choice:
@@ -40,6 +44,7 @@ class Choice:
     def __init__(self, fi, pid, psi, part=None, kind='part', flat=False):
         self.fi, self.pid, self.psi, self.part, self.kind, self.flat = fi, pid, psi, part, kind, flat
         self.keep = ()                                            # hier sollen spaeter Verbinder hinein
+        self.fine = False                                         # nach der Farbe schon nachgesehen (_refine)
 
     @property
     def uid(self):
@@ -87,7 +92,7 @@ def ease(body, M, scale=1.0, step=0.4, most=12.0):
     out = []
     for j in body.joints:
         A, B = M.get(j.a), M.get(j.b)
-        if A is None or B is None or not j.main or j.plug is None:
+        if A is None or B is None or not j.main or j.plug is None or j.detail:
             continue
         d, L = np.asarray(j.plug.d, float), j.plug.depth if j.plug.kind != 'none' else 2.0
         face = cKDTree(np.concatenate([x for k in body.joints if {k.a, k.b} == {j.a, j.b} for x in [body.V[k.loop]] + [c[0] for c in (k.caps or {}).values() if c is not None]]) * body.scale)      # Druckgroesse, auch wenn M schon in mm ist
@@ -126,7 +131,7 @@ def ease(body, M, scale=1.0, step=0.4, most=12.0):
     return out
 
 
-class Session:
+class Session(Marks):
     def __init__(self, obj, options=None, later=False):
         """later: das Modell erst in start() lesen (Fenster: bis loaded gibt es noch keine Figuren)"""
         self.obj, self.name = obj, obj.name or ''
@@ -147,6 +152,10 @@ class Session:
         self.faces, self.sure, self.guard = {}, {}, True          # Gesichter je Figur [(Mitte, Blickrichtung, Radius, Grenze)]: dort nie eine Stuetze
         self.laid, self._lays, self._pick, self._own = {}, {}, {}, {}      # Lagen fuer den Druck: je Teil sein Zustand, dazu die gefundenen Lagen
         self.together, self._pairs = True, {}                     # Paare (beide Beine) mit einem Verbinder
+        self.hues, self.turn = True, 0                            # Farbgrenzen helfen beim Finden der Naehte; Nummer der Suche
+        self.hand = set()                                         # (Figur, Verbindung) mit von Hand gelegter Naht
+        self._init_marks()
+        self._seen, self.proof = {}, {}                           # zweite Pruefung je Teil: Naht, alles zusammen
         if not later:
             self._load()
 
@@ -248,7 +257,7 @@ class Session:
 
     def _prepare(self):
         """Hintergrund: lesen, Figuren nacheinander aufbauen; waehrend die naechste aufgebaut wird, sucht _search schon Naehte"""
-        halt = lambda: self.stop  # noqa: E731
+        halt = lambda turn=self.turn: self.stop or self.turn != turn  # noqa: E731
         try:
             if not self.loaded:
                 self._load()
@@ -259,11 +268,11 @@ class Session:
         t = threading.Thread(target=self._search, args=(q, halt), daemon=True)
         t.start()
         for g in self.figs:
-            if g.state != 'wait' or self.stop:
+            if g.state != 'wait' or halt():
                 continue
             try:
                 g.state = 'build'
-                b = bd.Body(g.V, g.F, stop=halt, progress=lambda f, g=g: setattr(g, 'progress', 0.5 * f))
+                b = bd.Body(g.V, g.F, stop=halt, progress=lambda f, g=g: setattr(g, 'progress', 0.5 * f), rgb=self.rgb_of(g) if self.hues else None)
                 g.progress, g.body, g.state = 0.5, b, 'find'
                 q.put(g)
             except InterruptedError:
@@ -273,9 +282,50 @@ class Session:
         q.put(None)
         t.join()
 
+    def colored(self):
+        """Hat das Modell mehrere Farben, die beim Finden helfen koennten?"""
+        return self.cols is not None and len(set(self.cols)) > 1 and any(g.src is not None for g in self.figs)
+
+    def rgb_of(self, g):
+        """Farbe je Dreieck einer Figur (n, 3) von 0 bis 1 oder None"""
+        if self.cols is None or g.src is None:
+            return None
+        k = {c: i for i, c in enumerate(dict.fromkeys(self.cols))}
+        if len(k) < 2:
+            return None
+        t = np.array([rgb(c or self.color) for c in k], np.float32)
+        return t[np.fromiter((k[c] for c in self.cols), np.int64, len(self.cols))[g.src]]
+
+    def own_colors(self, i):
+        """Farben des Modells je Punkt der Figur i, wie sie jetzt ist, (n, 3) von 0 bis 1 oder None"""
+        g = self.figs[i]
+        if g.tone is None:
+            c = self.rgb_of(g)
+            g.tone = False if c is None else np.stack([np.bincount(g.F.ravel(), weights=np.repeat(c[:, k], 3), minlength=len(g.V)) for k in range(3)], 1).astype(
+                np.float32) / np.maximum(np.bincount(g.F.ravel(), minlength=len(g.V)), 1)[:, None].astype(np.float32)
+        return None if g.tone is False else g.tone if g.body is None else review.carry(g.body, g.tone)
+
+    def set_hues(self, on):
+        """Farbgrenzen beim Suchen beachten oder nur die Form -> True, wenn neu gesucht wird (nur solange nichts getrennt ist)"""
+        if bool(on) == self.hues or any(g.body is not None and g.body.joints for g in self.figs):
+            return False
+        self.hues = bool(on)
+        self.turn += 1                                            # haelt die laufende Suche an
+        if self.thread is not None:
+            self.thread.join()
+        for g in self.figs:
+            if g.state != 'small':
+                g.body, g.nodelab, g.state, g.progress, g.error = None, None, 'wait', 0.0, ''
+        self.undo, self.redo, self.choice, self._pairs = [], [], None, {}
+        self.version += 1
+        if self.thread is not None:
+            self.thread = threading.Thread(target=self._prepare, daemon=True)
+            self.thread.start()
+        return True
+
     def _search(self, q, halt):
         later = []
-        while not self.stop:
+        while not halt():
             g = q.get()
             if g is None:
                 break
@@ -362,7 +412,8 @@ class Session:
             return p.name
         from hc.i18n import T
         if uid % STEP:
-            return T('Teil %d') % self.count_of(uid)
+            j = self.joint(uid)
+            return T('Detail %d' if j is not None and j.detail else 'Teil %d') % self.count_of(uid)
         base = p.name if p is not None and p.name not in ('', 'Körper') else T('Körper')
         many = sum(1 for i, g in enumerate(self.figs) if g.state != 'small' and i not in self.small_home()) > 1
         return base + (' %d' % (uid // STEP + 1) if many else '')
@@ -475,7 +526,13 @@ class Session:
     def pick(self, fi, pid, part):
         """Vorschlag auswaehlen (feine Naht) -> Choice"""
         b = self.figs[fi].body
-        return self._choose(Choice(fi, pid, b.seam(part, pid), part))
+        return self._choose(self._refine(Choice(fi, pid, b.seam(part, pid), part)))      # gezeigt wird die Naht, die auch geschnitten wird
+
+    def _refine(self, c):
+        """Zweite Pruefung vor dem Schnitt: haengt nach der Farbe noch ein Fetzen der anderen Seite daran? Dann die Naht berichtigen"""
+        if c.part is not None and not c.flat and not c.keep and not c.fine:
+            c.psi, c.fine = review.refine(self.figs[c.fi].body, c.psi, c.pid, c.part.bar)[0], True
+        return c
 
     def rough(self, fi, part):
         """Schnelle Anzeige: feine Naht, wenn schon gerechnet, sonst grob"""
@@ -511,6 +568,22 @@ class Session:
         if snap:
             psi = b.trace(psi > 0, pid, width=4.0)
         return self._choose(Choice(fi, pid, psi, None, 'line', not snap))
+
+    def pick_path(self, fi, path, ring=False, far=None):
+        """Gezeichnete Naht (path.Path) schliessen und das Stueck auswaehlen. ring: die Punkte liegen schon ringsum;
+        far() -> Gegenpunkt auf der Rueckseite, falls die Naht hinten herum weiterlaufen soll"""
+        path.ring = bool(ring)
+        b = self.figs[fi].body
+        m = path.close(None if far is None or len(path.pts) < 2 or path.around() else far())
+        x = b.region(m, path.pid)
+        psi = b.trace(x, path.pid, width=1.3, snap=path.snap)
+        if path.snap:                                             # die feine Naht bleibt bei der gezeichneten
+            f = b.lab == path.pid
+            ar, F = b._areas()[f], b.F[f]
+            was, now = x[F].sum(1) >= 2, (psi[F] > 0).sum(1) >= 2
+            if float(ar[was & now].sum()) < 0.7 * float(ar[was].sum()) or float(ar[now].sum()) > 1.5 * float(ar[was].sum()):
+                psi = b.trace(x, path.pid, snap=False)
+        return self._choose(Choice(fi, path.pid, psi, None, 'path'))
 
     def _choose(self, c):
         """Auswahl uebernehmen, wenn wirklich etwas (und nicht alles) darin liegt"""
@@ -549,8 +622,10 @@ class Session:
             if hold:
                 self.farm.pause = False
         self.undo.append(many)
+        self._mark_at.pop(len(self.undo), None)
         while any(sum(m.count(i) for m in self.undo) > bd.STEPS for i in many):      # so weit zurueck reichen die Figuren
             self.undo.pop(0)
+            self._mark_at = {n - 1: q for n, q in self._mark_at.items() if n > 1}
         self.redo = []
         self.version += 1
         return r
@@ -563,8 +638,11 @@ class Session:
         col = self.next_color()
 
         def go(b):
+            self._refine(c)
             n = b.cut(c.psi, c.pid, dict(self.opt, **(opt or {})), name, c.flat, c.keep, c.part if c.part is not None and c.part.stand else None)
             b.pieces[n].color = col
+            if c.part is None:                                    # von Hand gelegt: wo die Naht laeuft, hat der Nutzer entschieden
+                self.hand.update((c.fi, j.id) for j in b.joints if j.a == n)
             return n
         try:
             n = self._do(c.fi, go)
@@ -579,6 +657,20 @@ class Session:
         if j is None:
             raise SepError('Der Körper hat keinen eigenen Verbinder. Bitte ein abgetrenntes Teil wählen.')
 
+        deep = kw.pop('deep', None)
+        if j.detail:                                              # Details haben keinen Verbinder: nur Spiel und Tiefe
+            if 'tol' not in kw and deep is None:
+                raise SepError('Details stecken mit ihrem Fuß in der Figur und haben keinen Verbinder. Ändern lassen sich Tiefe und Spiel.')
+
+            def foot(b):
+                for q in b.joints:
+                    if q.a == j.a and q.detail:
+                        q.opt = dict(q.opt, tol=float(kw.get('tol', q.opt['tol'])))
+                        q.want = q.want if deep is None else float(deep)
+                b.fit_detail(j.a)
+            self._do(uid // STEP, foot)
+            return
+
         def go(b):
             k = next(q for q in b.joints if q.id == j.id)
             k.opt = dict(k.opt, **kw)
@@ -590,16 +682,17 @@ class Session:
 
     def connector_all(self, **kw):
         """Verbinder aller Teile auf einmal aendern -> Zahl der Teile"""
-        fis = [i for i, g in enumerate(self.figs) if g.body is not None and g.body.joints]
+        fis = [i for i, g in enumerate(self.figs) if g.body is not None and any(not j.detail for j in g.body.joints)]
 
         def go(b):
-            for j in b.joints:
+            J = [j for j in b.joints if not j.detail]
+            for j in J:
                 j.opt, j.plug = dict(j.opt, **kw), None
-            for j in sorted(b.joints, key=lambda j: not j.main):
+            for j in sorted(J, key=lambda j: not j.main):
                 b.fit(j)
         if fis:
             self._do(fis, go)
-        return sum(1 for i in fis for j in self.figs[i].body.joints if j.main)
+        return sum(1 for i in fis for j in self.figs[i].body.joints if j.main and not j.detail)
 
     def join(self, uid):
         """Teil wieder mit dem Teil verbinden, von dem es kam"""
@@ -672,10 +765,12 @@ class Session:
         a, b = (self.undo, self.redo) if back else (self.redo, self.undo)
         if not a:
             return False
+        n = len(self.undo) + (not back)
         many = a.pop()
         for i in many:
             self.figs[i].body.step(back)
         b.append(many)
+        self._marks_follow(back, n)
         self.version += 1
         self.choice = None
         return True
@@ -815,6 +910,51 @@ class Session:
         return out
 
     # ------------------------------------------------------------------ Pruefen, Uebernehmen
+    def seam_review(self, uid):
+        """Zweite Pruefung der fertigen Naht eines Teils (review.joint), einmal gerechnet -> dict oder None"""
+        j = self.joint(uid)
+        if j is None:
+            return None
+        key = self._sign(uid)[:3]
+        if self._seen.get(uid, (None,))[0] != key:
+            self._seen[uid] = key, review.joint(self.figs[uid // STEP].body, uid % STEP)
+        return self._seen[uid][1]
+
+    def _sign(self, uid):
+        """Woran man erkennt, dass sich an einem geprueften Teil etwas geaendert hat"""
+        j = self.joint(uid)
+        if j is None:
+            return None
+        q = j.plug
+        return j.id, hash(np.asarray(j.loop).tobytes()), self.figs[uid // STEP].body.scale, q.kind, q.shape, q.tol, q.a, q.depth, *q.c, *q.d, *q.u
+
+    def verify(self, uid=None):
+        """Zweite Pruefung nach dem Trennen: Naht (seam_review) und Volumenrechnung (check) -> [dict], dazu trouble = Grund oder None:
+        open (nicht geschlossen), fit (passt nicht zusammen), pull (laesst sich nicht herausziehen), scrap (Rest der anderen Seite daran),
+        bare (Naht liegt fast nur auf glatter Flaeche)"""
+        out = self.check(uid)
+        for r in out:
+            j = self.joint(r['id'])
+            q = r['seam'] = None if j is not None and j.detail else self.seam_review(r['id'])
+            t = 'open' if not r['closed'] else 'fit' if not r.get('fits', True) else 'pull' if not r.get('pulls_out', True) else None
+            if t is None and q is not None:
+                big = sum(a for a, _c in q['scraps'])
+                t = 'scrap' if big > SCRAP * (q['length'] / 6.2832) ** 2 else \
+                    'bare' if q['on'] < BARE and not j.flat and not self._stands(r['id'], j) and (r['id'] // STEP, j.id) not in self.hand else None
+            r['trouble'] = t
+            self.proof[r['id']] = self._sign(r['id']), r
+        return out
+
+    def _stands(self, uid, j):
+        """Schnitt am Sockel: Er wird mit Absicht glatt durch die Beine gelegt"""
+        P = self.figs[uid // STEP].body.pieces
+        return P[j.a].stand or P[j.b].stand
+
+    def proved(self, uid):
+        """Letztes Ergebnis von verify, wenn es noch gilt, sonst None"""
+        s, r = self.proof.get(uid, (None, None))
+        return r if r is not None and s == self._sign(uid) else None
+
     def hints(self, uid):
         """Hinweise zum Verbinder eines Teils: [(Schluessel, Wert)]"""
         j = self.joint(uid)
@@ -844,12 +984,13 @@ class Session:
             r = dict(id=u, closed=man(b, p.id) is not None and man(b, j.b if j else 0) is not None)
             if j is not None and r['closed']:
                 A, B = man(b, j.a), man(b, j.b)
-                L = j.plug.depth if j.plug.kind != 'none' else 2.0
+                L = j.plug.depth if j.plug.kind != 'none' or j.detail else 2.0
                 v = [abs((A.translate(tuple(float(x) for x in j.plug.d * s)) ^ B).volume()) for s in (0.0, 0.5 * L, L, L + 3.0)]
                 r['overlap_mm3'], r['pull_mm3'] = round(v[0], 3), round(max(v[1:]), 3)
                 ref = max(A.volume(), 1e-6)
-                r['fits'] = v[0] < max(0.5, 2e-3 * ref)
-                r['pulls_out'] = max(v[1:]) < max(0.5, 3e-3 * ref)
+                few = (0.01, 0.03) if j.detail else (2e-3, 3e-3)  # kleine Teile: ein Hauch am Rand gibt beim Druck nach
+                r['fits'] = v[0] < max(0.5, few[0] * ref)
+                r['pulls_out'] = max(v[1:]) < max(0.5, few[1] * ref)
             out.append(r)
         return out
 
@@ -864,7 +1005,8 @@ class Session:
             hid = np.arange(len(T)) >= len(f)
             for j in g.body.joints if not g.body.pieces[u % STEP].stand else ():
                 if j.a == u % STEP:                               # Flaechenvektor der Schnittflaeche: zeigt aus dem Teil heraus
-                    ax += cut.area_vector(g.body.V[j.loop]) * (1.0 if np.dot(cut.area_vector(g.body.V[j.loop]), j.plug.d) < 0 else -1.0)
+                    a = sum(cut.area_vector(g.body.V[q]) for q in j.lines())
+                    ax += a * (1.0 if np.dot(a, j.plug.d) < 0 else -1.0)
         more = [self.figs[i].V[self.figs[i].F] for i, h in self.small_home().items() if h == u]
         n = len(T)
         T = np.concatenate([T] + more) * z
@@ -954,13 +1096,14 @@ class Session:
         for k, fn in self._solids().items():
             T, h, ax = fn()
             fc = self.face_of(k)
-            sig = (len(T), hash(T.astype('f4').tobytes()), None if ax is None else tuple(np.round(ax, 4)), tuple(tuple(np.round(np.r_[c, f, r, m], 3)) for c, f, r, m in fc))
+            keep = self._whole(k)
+            sig = (keep, len(T), hash(T.astype('f4').tobytes()), None if ax is None else tuple(np.round(ax, 4)), tuple(tuple(np.round(np.r_[c, f, r, m], 3)) for c, f, r, m in fc))
             now[k] = sig
             if sig not in self._lays and sig not in jobs:
-                jobs[sig] = T, h, ax, fc
+                jobs[sig] = (T, h, ax, fc), keep
         if jobs:
             with ThreadPoolExecutor(max(2, min(len(jobs), os.cpu_count() or 4))) as ex:
-                run = {ex.submit(lay.best, *a): s for s, a in jobs.items()}
+                run = {ex.submit(lay.best, *a, keep=w): s for s, (a, w) in jobs.items()}
                 left = set(run)
                 while left:
                     done, left = wait(left, 0.03)
@@ -971,6 +1114,12 @@ class Session:
         while len(self._lays) > 200:
             self._lays.pop(next(iter(self._lays)))
         self.laid = now
+
+    def _whole(self, k):
+        """Ist das die ganze Figur, aus der hoechstens Details herausgeloest sind?"""
+        b = None if isinstance(k, str) else self.figs[k // STEP].body
+        J = [] if b is None else [j for j in b.joints if k % STEP in (j.a, j.b)]
+        return bool(J) and all(j.detail and j.b == k % STEP for j in J)
 
     def lay_list(self, k):
         """Gute Lagen eines Teils, die beste zuerst -> (Liste, Nummer der gewaehlten)"""

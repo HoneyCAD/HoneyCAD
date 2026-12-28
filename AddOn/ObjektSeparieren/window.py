@@ -12,13 +12,17 @@ from hc.i18n import T
 
 from . import session as ss
 from .body import SepError
+from .magictool import MagicTool
+from .seamtool import SeamTool
 from .tools import SepTools
 
 WARN = {'dark': '#e8833a'}                  # Hinweisfarbe je Design (hell und Aero: dunkler, lesbar)
 WARN_LIGHT = '#b4540a'
 TOOLS = (('part', 'Körperteil', 'k', 'Findet Arm, Bein, Kopf … samt dem natürlichen Übergang: darüberfahren, klicken, „Trennen“.'),
          ('brush', 'Pinsel', 'p', 'Auswahl von Hand malen. Umschalt = wegnehmen, Strg + Mausrad = Größe.'),
-         ('line', 'Linie', 'l', 'Mit gedrückter linker Taste eine Linie quer über ein Teil ziehen: dort wird gerade geschnitten. Umschalt = waagerecht oder senkrecht.'))
+         ('line', 'Linie', 'l', 'Mit gedrückter linker Taste eine Linie quer über ein Teil ziehen: dort wird gerade geschnitten. Umschalt = waagerecht oder senkrecht.'),
+         ('seam', 'Naht', 'n', 'Punkte entlang der gewünschten Naht setzen: Dazwischen rastet die Linie in Falten und auf Farbgrenzen ein.'),
+         ('magic', 'Magischer Pinsel', 'm', 'Auf ein Detail klicken oder es kurz übermalen: Augen, Embleme, Schnallen, Schnürsenkel. Der Rand wird gefunden und nur markiert. Umschalt = gehört nicht dazu.'))
 KINDS = (('part', 'Zapfen am Teil, Loch im Körper'), ('body', 'Zapfen am Körper, Loch im Teil'), ('pin', 'Loser Stift, Loch in beiden'),
          ('fil', 'Stück Filament (1.75 mm) als Stift'), ('none', 'Ohne Verbinder (nur kleben)'))
 SHAPES = (('square', 'Vierkant'), ('round', 'Rund'), ('hex', 'Sechskant'))
@@ -26,9 +30,18 @@ NOTES = {'thin': 'Für einen gedruckten Zapfen ist es hier zu schmal: Beide Seit
          'small': 'Der Zapfen passt, die Wand darum ist aber dünner als 1 mm.',
          'flip': 'Hier sitzt der Zapfen auf der anderen Seite, weil dort zu wenig Platz für das Loch ist.',
          'none': 'Hier ist kein Platz für einen Verbinder: bitte kleben.',
-         'stuck': 'Beim Zusammenstecken könnte dieses Teil anstoßen.'}
-DEFAULTS = dict(tool='part', brush=4.0, brush_mode='add', snap=True, snap_line=False, far=1.0, kind='part', shape='square', tol=0.2, size=1.0,
-                depth=1.0, gap=0.15, spread=False, paint=True, pairs=True)
+         'stuck': 'Beim Zusammenstecken könnte dieses Teil anstoßen.',
+         'tiny': 'Dieses Detail ist sehr fein: Mit einer 0.4-mm-Düse wird es kaum sauber. Eine größere Figur oder eine feinere Düse hilft.',
+         'flat': 'Tiefer geht es hier nicht: Dieses Detail liegt nur glatt auf und wird geklebt.',
+         'shallow': 'Hier ist die Figur zu dünn oder zu stark gewölbt: Das Detail reicht nicht so tief hinein wie gewünscht.'}
+TROUBLE = {'open': 'Das Teil ist nicht geschlossen. Bitte „Zurück“ und die Stelle etwas anders trennen.',
+           'fit': 'Zusammengesteckt stößt das Teil an seinen Nachbarn. Mehr Toleranz oder ein kleinerer Verbinder hilft.',
+           'pull': 'Das Teil lässt sich nicht gerade herausziehen. Bitte die Naht etwas anders legen.',
+           'scrap': 'An der Naht hängt nach der Farbe noch ein Rest der anderen Seite (eingekreist).',
+           'bare': 'Passt und hält, aber hier ist keine deutliche Falte: Die Naht läuft über glatte Fläche und kann sichtbar bleiben (eingekreist). Mit „Naht“ kannst du sie selbst ziehen.'}
+DEFAULTS = dict(tool='part', brush=4.0, brush_mode='add', snap=True, snap_line=False, snap_seam=True, far=1.0, kind='part', shape='square', tol=0.2, size=1.0,
+                depth=1.0, gap=0.15, spread=False, paint=True, pairs=True, hues=True, own=True, edges='auto',
+                deep=2.0, dtol=0.15)
 SHARE = 0.9                  # Anteil des Bildschirms
 
 
@@ -52,7 +65,7 @@ def change(a, b):
     return ('+%d %%' if p > 0 else '\u2212%d %%' if p < 0 else '%d %%') % abs(p)
 
 
-class SepWin(SepTools):
+class SepWin(SepTools, SeamTool, MagicTool):
     def __init__(self, api, obj):
         from hc import ui as U
         self.api, self.app, self.U = api, api.app, U
@@ -63,7 +76,8 @@ class SepWin(SepTools):
                 st[k] = v
         if st['tool'] not in [t[0] for t in TOOLS]:
             st['tool'] = 'part'
-        st['tol'], st['gap'] = DEFAULTS['tol'], DEFAULTS['gap']   # Spiel beginnt immer bei der Vorgabe
+        for k in ('tol', 'gap', 'edges', 'deep', 'dtol'):         # Spiel, Tiefe und Randsuche beginnen immer bei der Vorgabe
+            st[k] = DEFAULTS[k]
         self.st = st
         self.closed = False
         self.result = None
@@ -163,10 +177,14 @@ class SepWin(SepTools):
             for w in f.winfo_children():
                 w.destroy()
         self.f_grow.destroy()
+        if self.f_magic is not None:
+            self.f_magic.destroy()
+            self.f_magic = None
         self._build_left()
         self._build_right()
         self._build_grow()
         self.refresh()
+        self.redraw()                                             # auch der Hintergrund der Ansicht wechselt gleich mit
 
     def _head(self, parent, title):
         U = self.U
@@ -192,9 +210,9 @@ class SepWin(SepTools):
             b.bind('<Enter>', lambda _e: self.say(tip), add='+')
         return b
 
-    def _label(self, parent, text='', width=None, col=None, **pack):
+    def _label(self, parent, text='', width=None, col=None, height=0, **pack):
         U = self.U
-        lb = tk.Label(parent, text=T(text), bg=U.PANEL, fg=col or U.FG, font=U.FONT, anchor='w', justify='left', wraplength=width or self.lw)
+        lb = tk.Label(parent, text=T(text), bg=U.PANEL, fg=col or U.FG, font=U.FONT, anchor='w', justify='left', wraplength=width or self.lw, height=height)
         lb.pack(**dict(dict(fill='x'), **pack))
         return lb
 
@@ -269,6 +287,8 @@ class SepWin(SepTools):
         self.f_pairs = tk.Frame(L, bg=P)                          # nur zu sehen, wenn es ein Paar gibt
         self.f_pairs.pack(fill='x')
         self.v_pairs = tk.BooleanVar(value=self.st['pairs'])
+        self.v_hues = tk.BooleanVar(value=self.st['hues'])
+        self.c_hues = self._check(self.f_pairs, 'Farben des Modells als Hilfe nutzen (die Form entscheidet)', self.v_hues, lambda: self.set_hues(self.v_hues.get()))
         self.c_pairs = self._check(self.f_pairs, 'Paare zusammen lassen, zum Beispiel beide Beine (ein Verbinder statt zwei)', self.v_pairs, self._pairs_changed)
         r = tk.Frame(L, bg=P)
         r.pack(fill='x')
@@ -297,6 +317,10 @@ class SepWin(SepTools):
             if self.s is not None:
                 self.spread()
         self.far_show = self._slider(L, 'Auseinanderziehen', 0, 300, lambda: self.st['far'], far, '%', 1, 100.0)
+        self.f_own = tk.Frame(L, bg=P)
+        self.f_own.pack(fill='x')
+        self.v_own = tk.BooleanVar(value=self.st['own'])
+        self.c_own = self._check(self.f_own, 'Farben des Modells zeigen', self.v_own, lambda: self.show_own(self.v_own.get()))
         self._btn(L, 'Einpassen', lambda: self.view and self.view.fit(), T('Zeigt alles') + '  [' + T('Leertaste') + ']')
         self._tool_opts()
 
@@ -310,6 +334,14 @@ class SepWin(SepTools):
             b.configure(bg=U.HONEY if k == t else U.PANEL2, fg='#1b1b1b' if k == t else U.FG)
             b._bg = b._bg0 = U.HONEY if k == t else U.PANEL2
         self.brush_show = self.b_small = self.b_big = None
+        if t == 'magic':                                          # er hat sein eigenes Feld neben dem Menue
+            self.b_cut.pack_forget()
+            self.b_clear.pack_forget()
+            tk.Frame(o, bg=U.PANEL, height=1).pack()              # sonst behaelt der leere Rahmen seine alte Hoehe
+        elif not self.b_cut.winfo_manager():
+            self.b_cut.pack(fill='x', padx=1, pady=(6, 1), after=o)
+            self.b_clear.pack(fill='x', padx=1, pady=1, after=self.b_cut)
+        self._magic_panel()
         if t == 'part':
             r = tk.Frame(o, bg=U.PANEL)
             r.pack(fill='x')
@@ -324,19 +356,30 @@ class SepWin(SepTools):
                 self._radio(r, text, self.v_mode, val, lambda: self.st.update(brush_mode=self.v_mode.get()))
             self.v_snap = tk.BooleanVar(value=bool(self.st['snap']))
             self._check(o, 'Naht in die nächste Falte legen', self.v_snap, lambda: self.st.update(snap=self.v_snap.get()))
-        else:
+        elif t == 'seam':
+            r = tk.Frame(o, bg=U.PANEL)
+            r.pack(fill='x')
+            self._btn(r, 'Schließen', self.close_path, T('Naht schließen, wenn nötig hinten herum') + '  [' + T('Eingabetaste') + ']', side='left')
+            self._btn(r, 'Punkt weg', self.path_back, T('Letzten Punkt wegnehmen') + '  [' + T('Rücktaste') + ']', side='left')
+            self.v_snap = tk.BooleanVar(value=bool(self.st['snap_seam']))
+            self._check(o, 'In Falten und Farbgrenzen einrasten', self.v_snap, lambda: self._snap_seam(self.v_snap.get()))
+        elif t == 'line':
             self.v_snap = tk.BooleanVar(value=bool(self.st['snap_line']))
             self._check(o, 'Naht in die nächste Falte legen (sonst gerade)', self.v_snap, lambda: self.st.update(snap_line=self.v_snap.get()))
 
     def set_tool(self, k):
         self.st['tool'] = k
+        if k == 'magic' and self.s is not None:
+            self.s.choice = None
+        if k != 'seam':
+            self.drop_path()                                      # die Auswahl bleibt
         if self.hot is not None or self.preview:
             self.hot = self._node = None
             self.set_preview(False)
         self._tool_opts()
         if self.s is not None:
             self._show()
-            self.view.canvas.configure(cursor='crosshair' if k == 'line' else 'arrow')
+            self.view.canvas.configure(cursor='crosshair' if k in ('line', 'seam', 'magic') else 'arrow')
         self.say(next(t[3] for t in TOOLS if t[0] == k))
 
     def set_brush(self, v, show=True):
@@ -357,8 +400,14 @@ class SepWin(SepTools):
         r.pack(fill='x', pady=(3, 0))
         self.b_join = self._btn(r, 'Wieder verbinden', self.join, T('Fügt das gewählte Teil wieder fest an.') + '  [' + T('Entf') + ']', side='left')
         self.b_name = self._btn(r, 'Umbenennen', self.rename, 'Name des gewählten Teils ändern', side='left')
+        self.b_verify = self._btn(R, 'Trennung prüfen', self.verify, 'Prüft jedes Teil noch einmal: geschlossen, passt zusammen, lässt sich herausziehen, Naht sauber.')
         self._head(R, 'Verbinder')
         self.l_for = self._label(R, width=self.rw)
+        self.f_kind = tk.Frame(R, bg=P)                           # hier steht je nach Teil: Verbinder oder Fuss eines Details
+        self.f_kind.pack(fill='x')
+        self.f_plug, self.f_foot = tk.Frame(self.f_kind, bg=P), tk.Frame(self.f_kind, bg=P)
+        self.f_plug.pack(fill='x')
+        all_, R = R, self.f_plug
         self.v_kind, self.v_shape = tk.StringVar(), tk.StringVar()
         for val, text in KINDS:
             self._radio(R, text, self.v_kind, val, lambda: self.set_conn('kind', self.v_kind.get()), 'top', self.rw - int(26 * self.k))
@@ -373,6 +422,9 @@ class SepWin(SepTools):
             self._slider(R, 'Länge', 40, 200, lambda: c('depth'), lambda v: self.set_conn('depth', v), '%', 1, 100.0),
             self._slider(R, 'Spiel der Schnittflächen', 0.0, 0.5, lambda: c('gap'), lambda v: self.set_conn('gap', v), 'mm', 0.01, 1.0, 1.0)]
         self.b_all = self._btn(R, 'Für alle Teile übernehmen', self.conn_all, 'Alle Teile bekommen diese Verbinder-Einstellungen.')
+        self.foot_show = [self._slider(self.f_foot, 'Tiefe in der Figur', 0.4, 8.0, lambda: c('deep'), lambda v: self.set_conn('deep', v), 'mm', 0.1, 1.0, 50.0),
+                          self._slider(self.f_foot, 'Spiel rundum', 0.0, 0.6, lambda: c('tol'), lambda v: self.set_conn('tol', v), 'mm', 0.01, 1.0, 2.0)]
+        R = all_
         self.l_note = self._label(R, width=self.rw, col=self.warn_col())
         self._head(R, 'Größe der ganzen Figur')
         self.l_size = self._label(R, width=self.rw)
@@ -454,15 +506,20 @@ class SepWin(SepTools):
         s = self.s
         if s is None:
             return
-        on = s.choice is not None or self.hot is not None         # leuchtet erst, wenn es etwas zu trennen gibt
+        magic = self.magic_on()
+        if magic:
+            self._magic_buttons()
+        on = bool(s.marks) if magic else s.choice is not None or self.hot is not None         # leuchtet erst, wenn es etwas zu trennen gibt
         bg = self.U.HONEY if on else self.U.PANEL2
         if self.b_cut._bg0 != bg:
             self.b_cut._bg = self.b_cut._bg0 = bg
             self.b_cut.configure(bg=bg)
         self._on(self.b_cut, on)
-        self._on(self.b_clear, s.choice is not None)
-        self._on(self.b_undo, s.undo)
-        self._on(self.b_redo, s.redo)
+        self._on(self.b_clear, s.marks if magic else s.choice is not None)
+        self._on(self.b_undo, s.undo or magic and s.mundo)
+        self._on(self.b_redo, s.redo or magic and s.mredo)
+        if magic:
+            return
         c = self.cand
         self._on(self.b_small, c is not None and c[3] > 0)
         self._on(self.b_big, c is not None and c[3] < len(c[2]) - 1)
@@ -484,6 +541,13 @@ class SepWin(SepTools):
         else:
             self.c_pairs.pack_forget()
             self.f_pairs.configure(height=1)
+        col = self.s.colored()                                    # nur bei Modellen mit mehreren Farben; die Suche aendert man vor dem Trennen
+        for w, on, f in ((self.c_hues, col and not any(g.body is not None and g.body.joints for g in self.s.figs), self.f_pairs), (self.c_own, col, self.f_own)):
+            if on:
+                w.pack(anchor='w', fill='x')
+            else:
+                w.pack_forget()
+                f.configure(height=1)
         k, n, m = self.auto_count()
         busy = self.s.busy() is not None
         self.l_n.configure(text='' if busy or not m else str(k))
@@ -518,9 +582,12 @@ class SepWin(SepTools):
             hid = u in self.pgl.hidden
             eye = tk.Label(r, text=T('aus') if hid else T('an'), bg=bg, fg=U.MUTED if hid and not on else fg, font=U.FONT, cursor='hand2', width=4)
             eye.pack(side='right', padx=(2, 4))
-            warn = None
-            if self.s.hints(u):
+            warn, q = None, self.s.proved(u)
+            if self.s.hints(u) or q and q['trouble']:
                 warn = tk.Label(r, text='!', bg=bg, fg=fg if on else self.warn_col(), font=U.FONT_B)
+                warn.pack(side='right')
+            elif q:                                               # zweite Pruefung bestanden
+                warn = tk.Label(r, text='✓', bg=bg, fg=fg if on else U.MUTED, font=U.FONT_B)
                 warn.pack(side='right')
             c.bind('<Button-1>', lambda _e, u=u: self.recolor(u))
             eye.bind('<Button-1>', lambda _e, u=u: self.toggle(u))
@@ -534,6 +601,7 @@ class SepWin(SepTools):
             self.rows[u] = r
         self._on(self.b_join, self.cur is not None and self.s.joint(self.cur) is not None)
         self._on(self.b_name, self.cur is not None)
+        self._on(self.b_verify, any(u % ss.STEP for u in self.rows))
 
     def _glow(self, u):
         if self.pgl is not None and self.pgl.glow != u:
@@ -548,6 +616,7 @@ class SepWin(SepTools):
                 self._fill_list()
                 self._conn_refresh()
                 self._on(self.b_other, self.laid and u in self.s.laid)
+                self.redraw()                                     # Kreis um eine auffaellige Stelle
 
     def toggle(self, u):
         self.pgl.hidden ^= {u}
@@ -599,7 +668,7 @@ class SepWin(SepTools):
         if self._conn_new and k in self._conn_new:
             return self._conn_new[k]
         j = self._joint()
-        return j.opt[k] if j is not None else self.st[k]
+        return self.st[k] if j is None else j.want if k == 'deep' and j.detail else j.opt[k]
 
     _conn_new = None
 
@@ -644,21 +713,43 @@ class SepWin(SepTools):
     def _conn_refresh(self):
         j = self._joint()
         self.l_for.configure(text=T('von „%s“') % self.s.title(self.cur) if j is not None else T('für neue Teile'))
+        foot = j is not None and j.detail
+        if foot == bool(self.f_plug.winfo_manager()):             # Details haben keinen Verbinder, sondern einen Fuss
+            (self.f_plug if foot else self.f_foot).pack_forget()
+            (self.f_foot if foot else self.f_plug).pack(fill='x')
         self.v_kind.set(self._conn('kind'))
         self.v_shape.set(self._conn('shape'))
-        for f in self.conn_show:
+        for f in self.foot_show if foot else self.conn_show:
             f()
         h = self.s.hints(self.cur) if j is not None else []
-        self.l_note.configure(text=self.note_text(h[0]) if h else self.plug_text(j))
-        self.l_note.configure(fg=self.warn_col() if h else self.U.MUTED)
+        r = self.s.proved(self.cur) if j is not None else None
+        bad = bool(r and r['trouble'])
+        t = [self.note_text(h[0]) if h else self.plug_text(j), self.trouble_text(r) if bad else self.proof_text(j, r)]
+        self.l_note.configure(text='\n'.join(x for x in t if x), fg=self.warn_col() if h or bad else self.U.MUTED)
 
     def plug_text(self, j):
+        if j is not None and j.detail and j.move is not None:
+            return T('Steckt %s mm tief in der Figur, %s mm Spiel rundum') % (fmt(j.plug.depth, 1), fmt(j.plug.tol, 2))
         if j is None or j.plug.kind == 'none':
             return ''
         q = j.plug
         if q.kind == 'fil':
             return T('Loch für Filament, %s mm tief') % fmt(q.depth, 1)
         return T('Zapfen %s mm dick, %s mm lang, Wand darum mindestens %s mm') % (fmt(2 * q.a, 1), fmt(q.depth, 1), fmt(q.wall, 1))
+
+    @staticmethod
+    def trouble_text(r):
+        return T(TROUBLE[r['trouble']])
+
+    def proof_text(self, j, r):
+        """Ergebnis der zweiten Pruefung eines guten Teils"""
+        if j is None or r is None:
+            return ''
+        t = T('Geprüft: Das Teil ist geschlossen, passt und lässt sich herausziehen.')
+        if j.flat or r['seam'] is None:
+            return t
+        k = 'Die Naht liegt zu %d %% in Falten oder auf Farbgrenzen.' if self.s.colored() and self.s.hues else 'Die Naht liegt zu %d %% in Falten.'
+        return t + ' ' + T(k) % round(100 * r['seam']['on'])
 
     @staticmethod
     def note_text(h):
@@ -726,7 +817,7 @@ class SepWin(SepTools):
             self.set_scale(z / 100)
 
     def _remember(self):
-        self.api.settings['separate'] = {k: v for k, v in self.st.items() if k not in ('tol', 'gap')}      # Spiel: bei jedem Start die Vorgabe
+        self.api.settings['separate'] = {k: v for k, v in self.st.items() if k not in ('tol', 'gap', 'hues', 'edges', 'deep', 'dtol')}      # Spiel und Farbhilfe: bei jedem Start die Vorgabe
         try:
             self.api.save_settings()
         except Exception:   # noqa

@@ -4,14 +4,17 @@
 """Objekt separieren - Werkzeuge fuer eine KI (MCP-Server von HoneyCAD): ansehen, Vorschlaege, auswaehlen, trennen, Verbinder, Groesse,
 pruefen, uebernehmen. Arbeitet im Fenster des Nutzers (er sieht zu) oder unsichtbar mit derselben Sitzung (session.Session)."""
 import numpy as np
+from scipy.spatial import cKDTree
 
 from hc import render
 
 from . import body as bd
 from . import commit, lay
+from . import path as pt
 from . import session as ss
 from .body import SepError
 from .gl import SepGL
+from .seamtool import far
 from .tools import brush, lay_pose, line_choice
 from .view import fit_camera
 
@@ -21,13 +24,19 @@ KINDS = {'peg_on_part': 'part', 'peg_on_body': 'body', 'loose_pin': 'pin', 'fila
 NAMES = {v: k for k, v in KINDS.items()}
 NOTES = {'thin': 'zu schmal für einen gedruckten Zapfen: Loch für 1.75-mm-Filament als Stift', 'small': 'Zapfen passt, Wand aber unter 1 mm',
          'flip': 'Zapfen sitzt auf der anderen Seite, weil dort kein Platz für das Loch ist', 'none': 'kein Platz für einen Verbinder: kleben',
-         'stuck': 'könnte beim Zusammenstecken anstoßen'}
+         'stuck': 'könnte beim Zusammenstecken anstoßen', 'tiny': 'sehr feines Detail, mit einer 0.4-mm-Düse kaum sauber zu drucken',
+         'flat': 'Detail liegt nur glatt auf, tiefer geht es hier nicht: kleben', 'shallow': 'Detail reicht nicht so tief hinein wie gewünscht (Figur dünn oder stark gewölbt)'}
+TROUBLE = {'open': 'nicht geschlossen', 'fit': 'überschneidet sich zusammengesteckt mit dem Nachbarn', 'pull': 'lässt sich nicht gerade herausziehen',
+           'scrap': 'an der Naht hängt nach der Farbe noch ein Rest der anderen Seite (seam.scraps)', 'bare': 'dicht und steckbar, aber die Naht läuft fast nur über glatte Fläche (seam.bare_at) und kann sichtbar bleiben: gibt es dort eine Falte, mit split_seam selbst ziehen'}
 GUIDE = ('Ablauf: 1) split_view mode="candidates" zeigt nummerierte natürliche Körperteile (Naht liegt in Falten, Rillen, Stoffkanten); aus mehreren '
          'Richtungen ansehen. 2) Entweder split_auto (trennt die empfohlenen; mit candidates=[…] nur bestimmte) oder einzeln: split_select '
          '(candidate, pixel, point, polygon, brush, box) → split_grow für kleiner/größer → split_cut. Gerade Schnitte: split_line oder split_plane. '
+         'Findet das nichts Passendes: split_seam mit Punkten entlang der gewünschten Naht, dazwischen rastet sie in Falten und auf Farbgrenzen ein. '
+         'Kleine Details (Auge, Emblem, Schnalle, Schnürsenkel): split_mark markiert sie nur, der Rand wird gefunden; mit split_view mode="marks" nah ansehen, mit not_part=true oder steps bessern, '
+         'dann split_mark_cut. Sie bekommen keinen Verbinder, sondern einen Fuß, der in einer passenden Tasche steckt. '
          '3) split_view mode="parts" zeigt die Teile auseinandergezogen mit ihren Nummern. 4) split_connector ändert Zapfen/Loch, split_size vergrößert '
          'die GANZE Figur, wenn es an Verbindern eng ist (Vorschläge für 1 mm und 2 mm Wand). 5) split_rename: sinnvolle Namen (Kopf, linker Arm …). '
-         '6) split_check prüft rechnerisch, ob alles dicht ist, zusammenpasst und sich herausziehen lässt. 7) split_orient dreht jedes Teil für den Druck: '
+         '6) split_check prüft jede Trennung ein zweites Mal: dicht, passt zusammen, lässt sich herausziehen, Naht in Falten oder auf Farbgrenzen, keine Reste der anderen Seite. 7) split_orient dreht jedes Teil für den Druck: '
          'Verbinder zur Platte, wenig sichtbare Stützen, nie eine im Gesicht (split_view mode="print" zeigt es, rosa = Gesicht; stimmt es nicht: split_face). '
          '8) split_finish übernimmt ins Projekt, layout="print" genau so ausgerichtet. '
          'Weniger ist mehr: nur trennen, was den Druck oder das Bemalen leichter macht; nie mitten durch glatte Flächen, wenn eine Falte in der Nähe ist.')
@@ -177,12 +186,14 @@ def _plug(p, u):
         return None
     q = j.plug
     out = {'type': NAMES[q.kind], 'attached_to': u // ss.STEP * ss.STEP + j.b}
+    if j.detail:
+        out.update(type='foot' if j.move is not None else 'flat', depth_mm=round(q.depth, 2) if j.move is not None else 0.0, wanted_depth_mm=round(j.want, 2), play_mm=round(q.tol, 3))
     if q.kind != 'none':
         out.update(shape={'square': 'square', 'round': 'round', 'hex': 'hex'}[q.shape], thickness_mm=round(2 * q.a, 2), length_mm=round(q.depth, 2), wall_mm=round(q.wall, 2),
                    tolerance_mm=q.tol)
     out['pull_direction'] = _r(q.d, 3)
     out['at'] = _r(p.gl.mid + (np.asarray(q.c) / p.s.scale - p.gl.mid) * p.s.scale)
-    if NAMES[j.opt['kind']] != out['type']:
+    if not j.detail and NAMES[j.opt['kind']] != out['type']:
         out['wanted_type'] = NAMES[j.opt['kind']]
     h = p.s.hints(u)
     if h:
@@ -236,6 +247,8 @@ def _status(p):
         out['errors'] = bad
     if s.note:
         out['note'] = s.note
+    if s.colored():
+        out['use_colors'] = s.hues
     out['parts'] = _parts(p)
     out['figure'] = _size(p)
     if p.cands is not None:
@@ -246,7 +259,20 @@ def _status(p):
         if q:
             out['pairs'] = q
     out['selection'] = _sel_info(p) if s.choice is not None else None
+    if s.marks:
+        out['marks'] = _marks(p)
     out['undo_steps'], out['redo_steps'] = len(s.undo), len(s.redo)
+    return out
+
+
+def _marks(p):
+    """Markierte Details"""
+    s, out = p.s, []
+    for m in s.marks:
+        b = s.figs[m.fi].body
+        X = _to_world(p, b.V[b.F[(m.full(b)[b.F] > 0).sum(1) >= 2]].reshape(-1, 3))
+        out.append({'mark': m.id, 'active': m.id == s.active, 'part': m.fi * ss.STEP + m.part(b), 'area_mm2': round(m.area(b), 2), 'edge_found_percent': round(100 * m.on),
+                    'size_step': '%d of %d' % (m.k + 1, m.levels), 'edges': m.kind, 'bounds': {'min': _r(X.min(0)), 'max': _r(X.max(0))}})
     return out
 
 
@@ -294,11 +320,11 @@ def _view(p, view=None, yaw=None, pitch=None, mode='parts', explode=None, part=N
     from PIL import ImageDraw
     s, g = p.s, p.gl
     s_ = p.ready()
-    keep = dict(off=g.off, hidden=g.hidden, sel=g.sel, pre=g.pre, glow=g.glow, rot=g.rot, under=g.under, faces=g.faces, extra=g.extra)
-    far = (1.0 if mode == 'parts' else 0.0) if explode is None else max(0.0, float(explode))
+    keep = dict(off=g.off, hidden=g.hidden, sel=g.sel, pre=g.pre, glow=g.glow, rot=g.rot, under=g.under, faces=g.faces, extra=g.extra, own=g.own, marks=g.marks)
+    away = (1.0 if mode == 'parts' else 0.0) if explode is None else max(0.0, float(explode))
     try:
-        g.off = {i * ss.STEP + k: v for i, q in enumerate(s_.figs) if q.body is not None for k, v in q.body.offsets(far).items()}
-        g.glow, g.sel, g.pre = None, None, 0.0
+        g.off = {i * ss.STEP + k: v for i, q in enumerate(s_.figs) if q.body is not None for k, v in q.body.offsets(away).items()}
+        g.glow, g.sel, g.pre, g.own, g.marks = None, None, 0.0, 1.0 if mode in ('colors', 'marks') else 0.0, {}
         g.rot, g.under, g.faces, g.extra = {}, False, {}, None
         if mode == 'print':
             s.lay(p.pump_tick)
@@ -328,7 +354,10 @@ def _view(p, view=None, yaw=None, pitch=None, mode='parts', explode=None, part=N
         elif mode == 'selection' and s.choice is not None:
             c = s.choice
             g.sel = (c.fi, c.pid, 0.85, s.next_color()) if g.set_psi(c.fi, c.psi) else None
-        elif mode in ('plain', 'face'):
+        elif mode == 'marks':
+            g.sync()
+            s.paint_marks(g)
+        elif mode in ('plain', 'face', 'colors'):
             g.off = {}
             g.faces = s.faces if mode == 'face' else {}
         if cam is None:
@@ -361,16 +390,23 @@ def _view(p, view=None, yaw=None, pitch=None, mode='parts', explode=None, part=N
                 if q.body is not None:
                     m = (U >= 0) & (U // ss.STEP == fi) & (Tr >= 0)
                     lab[m] = label[fi][q.body.F[Tr[m]][:, 0]]
+        elif mode == 'marks':
+            lab = np.full(U.shape, -1)
+            for mk in sorted(s.marks, key=lambda k: -k.area(s.figs[k.fi].body)):
+                b = s.figs[mk.fi].body
+                m = (U >= 0) & (U // ss.STEP == mk.fi) & (Tr >= 0)
+                on = (mk.full(b)[b.F] > 0).sum(1) >= 2
+                lab[m] = np.where(on[Tr[m]], mk.id, lab[m])
         else:
             lab = U
         spots = _spots(lab)
-        if labels and mode not in ('plain', 'face'):
+        if labels and mode not in ('plain', 'face', 'colors'):
             d = ImageDraw.Draw(img)
             for i, (x, y, rad, _n) in spots.items():
                 if rad >= 3.5:
                     d.text((x, y), str(i), font=_font(22 if rad > 22 else 16 if rad > 10 else 12), fill='#ffffff', stroke_width=2, stroke_fill='#000000', anchor='mm')
         for i, (x, y, _r2, n) in sorted(spots.items(), key=lambda t: -t[1][3]):
-            rows.append({('candidate' if mode == 'candidates' else 'part'): i, 'px': [x, y], 'pixels': n})
+            rows.append({('candidate' if mode == 'candidates' else 'mark' if mode == 'marks' else 'part'): i, 'px': [x, y], 'pixels': n})
         p.nview += 1
         vid = 'v%d' % p.nview
         p.views[vid] = dict(cam=cam, off=g.off, rot=g.rot, hidden=g.hidden, version=s.version, w=img.width, h=img.height)
@@ -388,7 +424,9 @@ def _view(p, view=None, yaw=None, pitch=None, mode='parts', explode=None, part=N
 
 def _pic(p, out, mode, **k):
     """Bild an eine Antwort haengen"""
-    v = p.views[list(p.views)[-1]] if p.views and mode == 'selection' else None
+    v = p.views[list(p.views)[-1]] if p.views and mode in ('selection', 'marks') else None
+    if v is not None and mode == 'marks' and not k:               # derselbe Ausschnitt: Details sind klein
+        k = dict(cam=v['cam'])
     img, vid, _c, _rows = _view(p, mode=mode, **k) if k or v is None else _view(p, mode=mode, yaw=v['cam'].yaw, pitch=v['cam'].pitch, width=v['w'], height=v['h'])
     out.update({'__image__': img, 'view_id': vid})
     return out
@@ -421,7 +459,7 @@ class _At:
         self.g.off, self.g.hidden, self.g.rot = self.old
 
 
-def t_start(api, id, show_window=True):  # noqa: A002
+def t_start(api, id, show_window=True, use_colors=None):  # noqa: A002
     from . import current_window, open_window, usable
     global _p
     o = next((q for q in api.app.objs if q.id == id), None)
@@ -443,6 +481,15 @@ def t_start(api, id, show_window=True):  # noqa: A002
             raise ValueError('Gerade ist „%s“ (ID %d) in Arbeit – zuerst split_finish.' % (_p.obj.name, _p.obj.id))
         stop()
         p = _p = _err(Worker, api, o, open_window(o) if show_window else None)
+    if use_colors is not None and bool(use_colors) != p.s.hues:   # neu suchen: nur solange nichts getrennt ist
+        if p.win is not None:
+            p.win.v_hues.set(bool(use_colors))
+            p.win.set_hues(bool(use_colors))
+        else:
+            p.s.set_hues(bool(use_colors))
+        if p.s.hues != bool(use_colors):
+            raise ValueError('use_colors lässt sich nur ändern, solange nichts getrennt ist (split_undo oder split_join).')
+        p.cands = p.at = None
     _err(p.ready)
     out = _status(p)
     out.update(front='vorn = -Y (view "front")', guide=GUIDE)
@@ -635,6 +682,53 @@ def t_line(_a, start, end, snap=False, view_id=None, return_view=True):
     return _pic(p, out, 'selection') if return_view else out
 
 
+def t_seam(_a, points=None, pixels=None, ring=None, part=None, snap=True, view_id=None, return_view=True):
+    p = _cur()
+    s = p.ready()
+    if (points is None) == (pixels is None):
+        raise ValueError('Bitte entweder points (mm) oder pixels (Bildpunkte) angeben.')
+    v = _use_view(p, view_id) if pixels is not None else None
+    N = []
+    if pixels is not None:
+        want = _uid(p, part) if part is not None else None
+        with _At(p, v) as cam:
+            for q in pixels:
+                h = p.gl.pick(cam, q[0], q[1], 4)
+                if h is None or h.tri < 0:
+                    raise ValueError('Am Bildpunkt %s ist keine Oberfläche einer Figur.' % list(q))
+                want = h.uid if want is None else want
+                if h.uid != want:
+                    raise ValueError('Der Bildpunkt %s liegt auf einem anderen Teil.' % list(q))
+                b = s.figs[want // ss.STEP].body
+                N.append(int(b.lb[b.F[h.tri][0]]))
+        u = want
+    else:
+        u = _uid(p, part) if part is not None else None
+        for q in points:
+            k, _t, n = _nearest(p, q, part if u is None else u)
+            u = k if u is None else u
+            N.append(n)
+    fi, pid = u // ss.STEP, u % ss.STEP
+    g = s.figs[fi]
+    b, nodes = g.body, s._nodes(g)
+    w = pt.Path(b, pid, nodes, bool(snap))
+    for n in N:
+        _err(w.add, pt.near_fold(b, n, 0.01 * b.skin.size, nodes == pid) if snap else n)
+
+    def back():
+        if v is not None:
+            with _At(p, v) as cam:
+                return far(p.gl, cam, s, fi, w)
+        X = w.middle()                                            # ohne Bild: von dort gerade durch das Teil hindurch
+        n = b.skin.nq[int(np.argmin(np.where(nodes == pid, ((b.skin.P - X) ** 2).sum(1), np.inf)))]
+        return pt.behind(b, pid, X + n * b.skin.size, -n, X)
+    _err(s.pick_path, fi, w, bool(ring), back)
+    p.at = None
+    p.shown()
+    out = {'selected': _sel_info(p), 'next': 'split_cut trennt die Auswahl ab. Verläuft die Naht hinten falsch: mehr Punkte rund um das Teil angeben und ring=true.'}
+    return _pic(p, out, 'selection') if return_view else out
+
+
 def t_plane(_a, point, normal=None, axis=None, part=None, radius=None, snap=False, return_view=True):
     p = _cur()
     s = p.ready()
@@ -726,10 +820,14 @@ def t_auto(_a, count=None, candidates=None, pairs=None, preview=False, return_vi
     return _pic(p, out, 'parts', view='iso') if return_view else out
 
 
-def t_connector(_a, part=None, all_parts=False, return_view=False, **conn):
+def t_connector(_a, part=None, all_parts=False, depth_mm=None, return_view=False, **conn):
     p = _cur()
     s = p.ready()
     kw = _options(conn)
+    if depth_mm is not None and not all_parts:
+        if not 0.2 <= float(depth_mm) <= 50:
+            raise ValueError('depth_mm muss zwischen 0.2 und 50 liegen.')
+        kw['deep'] = float(depth_mm)
     if not kw:
         raise ValueError('Bitte mindestens eine Einstellung angeben: type, shape, tolerance, thickness_percent, length_percent, inner_gap.')
     if all_parts:
@@ -814,8 +912,17 @@ def t_part(_a, part):
 def t_check(_a, part=None):
     p = _cur()
     s = p.ready()
-    rows = s.check(_uid(p, part) if part is not None else None)
+    rows = [dict(r) for r in s.verify(_uid(p, part) if part is not None else None)]
     for r in rows:
+        q, t = r.pop('seam'), r.pop('trouble')
+        if q is not None:
+            r['seam'] = {'length_mm': round(q['length'], 1), 'in_crease_or_color_edge_percent': round(100 * q['on']), 'longest_bare_mm': round(q['bare'], 1)}
+            if q['place'] is not None:
+                r['seam']['bare_at'] = _r(_to_world(p, np.asarray(q['place'])[None])[0])
+            if q['scraps']:
+                r['seam']['scraps'] = [{'area_mm2': round(a, 1), 'at': _r(_to_world(p, np.asarray(c)[None])[0])} for a, c in q['scraps'][:5]]
+        if t:
+            r['problem'] = TROUBLE[t]
         r['name'] = s.title(r['id'])
         c = _plug(p, r['id'])
         r['connector'] = c['type'] if c else None
@@ -823,14 +930,116 @@ def t_check(_a, part=None):
             r['wall_mm'] = c['wall_mm']
         if c and 'warning' in c:
             r['warning'] = c['warning']
-    bad = [r['name'] for r in rows if not (r['closed'] and r.get('fits', True) and r.get('pulls_out', True))]
+    bad = [r['name'] for r in rows if 'problem' in r]
+    if p.win is not None and not p.win.closed:
+        p.win.refresh()
     return {'all_ok': not bad, 'problems': bad, 'parts': rows, 'figure': _size(p),
-            'legend': 'closed = druckbar geschlossen; fits = zusammengesteckt keine Überschneidung; pulls_out = lässt sich gerade herausziehen (mm³ = größte Überschneidung)'}
+            'legend': 'closed = druckbar geschlossen; fits = zusammengesteckt keine Überschneidung; pulls_out = lässt sich gerade herausziehen (mm³ = größte Überschneidung); seam = Lage der Naht. Farben können Fehler haben: '
+                      'scraps und bare_at mit split_view ansehen, bevor du etwas änderst.'}
 
 
-def t_undo(_a, steps=1, redo=False):
+def t_mark(_a, points=None, pixels=None, brush_mm=None, not_part=False, mark=None, edges=None, steps=None, delete=False, part=None, view_id=None, return_view=True):
+    p = _cur()
+    s = p.ready()
+    if points is not None and pixels is not None:
+        raise ValueError('Bitte entweder points (mm) oder pixels (Bildpunkte) angeben.')
+    if mark is not None:
+        s.active = _err(s.mark, int(mark)).id
+    if delete:
+        s.mark_drop(None if mark is None else int(mark))
+    elif points is not None or pixels is not None:
+        r = float(brush_mm) if brush_mm is not None else 0.012 * float(max(s.size()))
+        if not 0.05 <= r <= 50:
+            raise ValueError('brush_mm muss zwischen 0.05 und 50 liegen.')
+        want, X, N = _uid(p, part) if part is not None else None, [], []
+        if pixels is not None:
+            v = _use_view(p, view_id)
+            with _At(p, v) as cam:
+                Q = [np.asarray(pixels[0], float)]
+                for a, b in zip(pixels, pixels[1:]):              # Strich ohne Luecken
+                    a, b = np.asarray(a, float), np.asarray(b, float)
+                    n = max(1, int(np.ceil(np.linalg.norm(b - a) / 5)))
+                    Q += [a + (b - a) * i / n for i in range(1, n + 1)]
+                for q in Q:
+                    h = p.gl.pick(cam, q[0], q[1], 3)
+                    if h is None or h.tri < 0 or want is not None and h.uid != want:
+                        continue
+                    want = h.uid
+                    X.append(np.asarray(h.model, float))
+                    N.append(int(s.figs[want // ss.STEP].body.F[h.tri][0]))
+            if not X:
+                raise ValueError('An diesen Bildpunkten ist keine Oberfläche einer Figur.')
+        else:
+            k0, _t, _n = _nearest(p, points[0], want)
+            want = k0
+            b = s.figs[want // ss.STEP].body
+            f = np.flatnonzero(b.lab == want % ss.STEP)
+            t, Q = cKDTree(b.V[b.F[f]].mean(1)), [_to_model(p, points[0])]
+            for a, c in zip(points, points[1:]):
+                a, c = _to_model(p, a), _to_model(p, c)
+                n = max(1, int(np.ceil(np.linalg.norm(c - a) * s.scale / (0.4 * r))))
+                Q += [a + (c - a) * i / n for i in range(1, min(n, 400) + 1)]
+            for i in t.query(np.array(Q))[1]:
+                X.append(b.V[b.F[f[i]]].mean(0))
+                N.append(int(b.F[f[i]][0]))
+        fi = want // ss.STEP
+        to = {int(mark)} if mark is not None else s.mark_for(fi, N, bool(not_part))
+        if not_part and not to:
+            raise ValueError('not_part nimmt etwas von einer Markierung weg: zuerst ein Detail markieren (oder mark angeben).')
+        m, gone = _err(s.mark_find, fi, want % ss.STEP, np.array(X), r / s.scale, bool(not_part), edges or 'auto', to)
+        s.mark_put(m, gone)
+    elif edges is not None and s.active is not None:
+        m = s.mark(s.active)
+        m, gone = _err(s.mark_find, m.fi, m.part(s.figs[m.fi].body), m.at, m.r, False, edges, {m.id}, like=False)
+        s.mark_put(m, gone)
+    elif steps is None:
+        raise ValueError('Bitte points oder pixels angeben – oder zu einer Markierung steps, edges oder delete.')
+    if steps and s.active is not None and not delete:
+        for i in range(min(20, abs(int(steps)))):
+            m = _err(s.mark_level, s.active, 1 if steps > 0 else -1)
+            if m is None:
+                if not i:
+                    raise ValueError('%s geht es an dieser Stelle nicht.' % ('Größer' if steps > 0 else 'Kleiner'))
+                break
+            s.mark_put(m)
+    if p.win is not None and not p.win.closed and not p.win.magic_on():      # der Nutzer sieht, was markiert ist
+        p.win.set_tool('magic')
+    p.at = None
+    p.shown()
+    out = {'marks': _marks(p), 'next': 'Noch ist nichts getrennt. Übergelaufen: not_part=true auf die falsche Stelle; zu klein oder zu groß: steps. split_mark_cut trennt heraus.'}
+    return _pic(p, out, 'marks') if return_view and s.marks else out
+
+
+def t_mark_cut(_a, marks=None, depth_mm=None, play_mm=None, names=None, return_view=True):
+    p = _cur()
+    s = p.ready()
+    for a, v, lo, hi in (('depth_mm', depth_mm, 0.2, 50), ('play_mm', play_mm, 0.0, 2.0)):
+        if v is not None and not lo <= float(v) <= hi:
+            raise ValueError('%s muss zwischen %g und %g liegen.' % (a, lo, hi))
+    M = {int(i) for i in marks} if marks else None
+    for i in M or ():
+        _err(s.mark, i)
+    got, bad = _err(s.mark_cut, float(depth_mm if depth_mm is not None else 2.0), float(play_mm if play_mm is not None else 0.15), M)
+    for u, n in zip(got, names or ()):
+        if str(n).strip():
+            s.rename(u, str(n).strip())
+    p.at = None
+    p.changed()
+    R = {r['id']: r['trouble'] for u in got for r in s.verify(u)}
+    out = {'new_parts': [dict(_part_row(p, u), **({'problem': TROUBLE[R[u]]} if R.get(u) else {})) for u in got], 'failed': [{'mark': m.id, 'reason': e} for m, e in bad]}
+    if bad:
+        out['note'] = 'Was nicht ging, bleibt markiert: kleiner markieren oder in Stücken.'
+    return _pic(p, out, 'parts', view='iso') if return_view else out
+
+
+def t_undo(_a, steps=1, redo=False, marks=False):
     p = _cur()
     n = 0
+    if marks:                                                     # nur Schritte des Magischen Pinsels
+        while n < max(1, min(60, int(steps))) and p.s.mark_step(not redo):
+            n += 1
+        p.shown()
+        return {'steps_done': n, 'marks': _marks(p), 'undo_steps': len(p.s.mundo), 'redo_steps': len(p.s.mredo)}
     for _ in range(max(1, min(60, int(steps)))):
         if not p.s.step(not redo):
             break
@@ -986,11 +1195,12 @@ def register(api):
             'inner_gap': {'type': 'number', 'description': 'Spiel zwischen den Schnittflächen in mm (Standard 0.15; gilt ab 0.4 mm hinter der Naht, außen liegt der schmale Rand an)'}}
     add('split_start', 'beginnen: Figur in Körperteile zerlegen, die sich drucken und zusammenstecken lassen. Öffnet das Fenster (der Nutzer sieht zu), sucht natürliche Übergänge '
         '(5–30 s) und gibt Teile, Empfehlungen und eine Kurzanleitung zurück.',
-        S({'id': dict(whole, description='ID des Objekts (list_objects)'), 'show_window': dict(yes, description='Fenster zeigen (Standard true)')}, ['id']), t_start, title='Separieren beginnen')
+        S({'id': dict(whole, description='ID des Objekts (list_objects)'), 'show_window': dict(yes, description='Fenster zeigen (Standard true)'),
+           'use_colors': dict(yes, description='Farben des Modells beim Suchen als Hilfe nutzen (Standard true; false bei fehlerhafter Textur: nur die Form)')}, ['id']), t_start, title='Separieren beginnen')
     add('split_status', 'Stand: alle Teile mit Größe, Farbe, Verbinder und Warnungen, offene Empfehlungen, Auswahl, Größe der Figur mit Vorschlägen.', S(), t_status, False, 'Stand')
-    add('split_view', 'Bild ansehen. mode "candidates" = nummerierte Vorschläge auf der Figur, "parts" = Teile auseinandergezogen mit Nummern, "selection" = jetzige Auswahl mit Nahtlinie, '
-        '"print" = für den Druck ausgerichtet auf der Platte (schraffiert = braucht Stützen, rosa = Gesicht), "plain" = nur Form. Bildpunkte (x nach rechts, y nach unten) gelten danach für split_select und split_line.',
-        S({'mode': {'type': 'string', 'enum': ['candidates', 'parts', 'selection', 'print', 'plain']}, 'view': {'type': 'string', 'enum': sorted(VIEWS)}, 'yaw': num, 'pitch': num,
+    add('split_view', 'Bild ansehen. mode "candidates" = nummerierte Vorschläge auf der Figur, "colors" = Figur in ihren eigenen Farben, "parts" = Teile auseinandergezogen mit Nummern, "selection" = jetzige Auswahl mit Nahtlinie, '
+        '"print" = für den Druck ausgerichtet auf der Platte (schraffiert = braucht Stützen, rosa = Gesicht), "marks" = markierte Details mit Nummern (split_mark), "plain" = nur Form. Bildpunkte (x nach rechts, y nach unten) gelten danach für split_select und split_line.',
+        S({'mode': {'type': 'string', 'enum': ['candidates', 'parts', 'selection', 'print', 'plain', 'colors', 'marks']}, 'view': {'type': 'string', 'enum': sorted(VIEWS)}, 'yaw': num, 'pitch': num,
            'explode': {'type': 'number', 'description': 'Auseinanderziehen, 0 = zusammengesteckt, 1 = normal'}, 'part': dict(part, description='nur dieses Teil zeigen'),
            'candidates': {'type': 'array', 'items': whole, 'description': 'nur diese Vorschläge zeigen (Standard: die empfohlenen)'},
            'center': dict(v3, description='Bildmitte in mm'), 'extent': {'type': 'number', 'description': 'sichtbare Höhe in mm'}, 'labels': yes,
@@ -1010,6 +1220,26 @@ def register(api):
     add('split_deselect', 'Auswahl aufheben.', S(), t_deselect, title='Auswahl aufheben')
     add('split_line', 'gerader Schnitt entlang einer Linie im letzten Bild (quer über das Teil ziehen, beide Enden im Leeren). Wählt die kleinere Seite aus.',
         S({'start': px, 'end': px, 'snap': dict(yes, description='Naht danach in die nächste Falte legen'), 'view_id': vid, 'return_view': ret}, ['start', 'end']), t_line, title='Schnittlinie')
+    add('split_seam', 'Naht selbst zeichnen: Punkte entlang der gewünschten Naht, dazwischen rastet sie in Falten und auf Farbgrenzen ein. Reichen die Punkte nicht ringsum, läuft sie hinten '
+        'herum von selbst weiter. Wählt die kleinere Seite aus.',
+        S({'points': {'type': 'array', 'items': v3, 'minItems': 2, 'maxItems': 200, 'description': 'Punkte in mm (Projekt), der Reihe nach'},
+           'pixels': {'type': 'array', 'items': px, 'minItems': 2, 'maxItems': 200, 'description': 'oder Bildpunkte der letzten Ansicht'},
+           'ring': dict(yes, description='die Punkte liegen schon rings um das Teil'), 'part': part, 'snap': dict(yes, description='einrasten (Standard true), sonst kürzester Weg'),
+           'view_id': vid, 'return_view': ret}), t_seam, title='Naht zeichnen')
+    add('split_mark', 'Magischer Pinsel: ein kleines Detail (Auge, Emblem, Schnalle, Schnürsenkel) kurz antippen oder übermalen – der Rand wird aus der Form gefunden, Farben helfen nur. '
+        'Es wird nur markiert, noch nichts getrennt. Ein Strich in einer Markierung erweitert sie, not_part=true nimmt eine übergelaufene Stelle weg und rechnet die Grenze neu. '
+        'Vorher mit split_view (center, extent) nah heranholen.',
+        S({'pixels': {'type': 'array', 'items': px, 'minItems': 1, 'maxItems': 200, 'description': 'Punkt oder Strich in Bildpunkten der letzten Ansicht'},
+           'points': {'type': 'array', 'items': v3, 'minItems': 1, 'maxItems': 200, 'description': 'oder in mm (Projekt)'},
+           'brush_mm': {'type': 'number', 'description': 'Halbmesser des Pinsels: etwa halb so breit wie das Detail (Standard 1.2 % der Figur)'},
+           'not_part': dict(yes, description='diese Stelle gehört nicht dazu'), 'mark': dict(whole, description='Markierung ändern (Standard: die unter dem Strich)'),
+           'steps': dict(whole, description='nächster weiterer (> 0) oder engerer (< 0) Rand'),
+           'edges': {'type': 'string', 'enum': ['auto', 'hard', 'soft'], 'description': 'auto (Standard), hard = nur scharfe Kanten, soft = nur weiche Übergänge'},
+           'delete': dict(yes, description='Markierung mark entfernen, ohne mark: alle'), 'part': part, 'view_id': vid, 'return_view': ret}), t_mark, title='Detail markieren')
+    add('split_mark_cut', 'markierte Details heraustrennen. Jedes reicht depth_mm in die Figur hinein (ebener Boden, wo es geht) und steckt mit play_mm Spiel in einer passenden Tasche.',
+        S({'marks': {'type': 'array', 'items': whole, 'description': 'nur diese Markierungen (Standard: alle)'}, 'depth_mm': {'type': 'number', 'description': 'Standard 2'},
+           'play_mm': {'type': 'number', 'description': 'Spiel rundum, Standard 0.15; beliebig genau'}, 'names': {'type': 'array', 'items': {'type': 'string'}}, 'return_view': ret}),
+        t_mark_cut, title='Details heraustrennen')
     add('split_plane', 'gerader Schnitt durch eine Ebene: point (mm) und axis oder normal. radius begrenzt ihn auf die Stelle um point (z. B. nur ein Bein).',
         S({'point': v3, 'axis': {'type': 'string', 'enum': ['x', 'y', 'z']}, 'normal': v3, 'part': part, 'radius': num, 'snap': yes, 'return_view': ret}, ['point']), t_plane, title='Schnittebene')
     add('split_cut', 'Auswahl abtrennen (oder gleich candidate) und den Verbinder setzen. Die Naht folgt genau der Falte, beide Seiten passen spaltfrei aneinander.',
@@ -1019,7 +1249,7 @@ def register(api):
                 'pairs': {'type': 'string', 'enum': ['together', 'separate'], 'description': 'Nachbarglieder mit gemeinsamer Naht (beide Beine unter einem Rock): zusammen mit einem '
                           'Verbinder (Standard) oder einzeln; siehe pairs in split_status'}}, **conn)), t_auto, title='Automatisch trennen')
     add('split_connector', 'Verbinder eines Teils (part) oder aller Teile (all_parts) ändern: Art, Form, Toleranz, Dicke, Länge.',
-        S(dict({'part': part, 'all_parts': yes, 'return_view': ret}, **conn)), t_connector, title='Verbinder')
+        S(dict({'part': part, 'all_parts': yes, 'depth_mm': {'type': 'number', 'description': 'nur Details: Tiefe in der Figur (dazu tolerance = Spiel)'}, 'return_view': ret}, **conn)), t_connector, title='Verbinder')
     add('split_size', 'Größe der GANZEN Figur ansehen oder ändern (ohne Angabe: nur ansehen, mit Vorschlägen für 1 mm und 2 mm Wand um die Verbinder). Verbinder behalten ihre mm.',
         S({'percent': num, 'height_mm': num, 'longest_mm': num, 'wall_mm': {'type': 'number', 'enum': [1, 2], 'description': 'so groß, dass überall diese Wand bleibt'}, 'return_view': ret}),
         t_size, title='Figurgröße')
@@ -1028,7 +1258,7 @@ def register(api):
         S({'parts': {'type': 'array', 'minItems': 1, 'items': {'type': 'object', 'properties': {'part': part, 'name': {'type': 'string'}, 'color': {'type': 'string'}}, 'required': ['part']}}}, ['parts']),
         t_rename, title='Benennen')
     add('split_part', 'ein Teil genau: Maße, Volumen, Nachbarn, Verbinder, weitere Vorschläge darin.', S({'part': part}, ['part']), t_part, False, 'Teil ansehen')
-    add('split_check', 'rechnerisch prüfen: geschlossen, passt zusammengesteckt, lässt sich herausziehen, Wandstärke um den Verbinder.', S({'part': part}), t_check, False, 'Prüfen')
+    add('split_check', 'zweite Prüfung jeder Trennung: geschlossen, passt zusammengesteckt, lässt sich herausziehen, Wandstärke um den Verbinder, Lage der Naht, Reste der anderen Seite.', S({'part': part}), t_check, False, 'Prüfen')
     add('split_orient', 'Teile für den Druck ausrichten: Verbinder zur Platte (dort sieht man die Stützen später nicht), möglichst wenig sichtbare Stützstellen, nie eine im Gesicht. Je Teil '
         'mehrere Lagen zur Wahl mit Messwerten. part + choice nimmt eine andere, part + direction legt eine eigene fest, on=false setzt die Figur wieder zusammen.',
         S({'on': yes, 'part': part, 'choice': dict(whole, description='Nummer aus choices'), 'direction': dict(v3, description='diese Seite des Teils (an der Figur gesehen) kommt zur Platte'),
@@ -1037,7 +1267,7 @@ def register(api):
         'für Stützen gesperrt.', S({'pixel': px, 'point': dict(v3, description='Punkt in mm (Projekt)'), 'radius': num, 'direction': dict(v3, description='Blickrichtung (Standard: aus der Oberfläche)'),
                                     'add': dict(yes, description='weiteres Gesicht statt ersetzen'), 'protect': dict(yes, description='false = Schutz abschalten'), 'view_id': vid, 'return_view': ret}),
         t_face, title='Gesicht')
-    add('split_undo', 'Schritte zurücknehmen (redo=true: wiederholen).', S({'steps': {'type': 'integer', 'minimum': 1, 'maximum': 60}, 'redo': yes}), t_undo, title='Schritt zurück')
+    add('split_undo', 'Schritte zurücknehmen (redo=true: wiederholen).', S({'steps': {'type': 'integer', 'minimum': 1, 'maximum': 60}, 'redo': yes, 'marks': dict(yes, description='nur Schritte von split_mark')}), t_undo, title='Schritt zurück')
     add('split_finish', 'fertig: Teile als eigene Objekte ins Projekt übernehmen (apply=false: verwerfen). layout "assembled" = zusammengesetzt am alten Platz, "on_plate" = nebeneinander auf der '
         'Platte, "print" = für den Druck ausgerichtet wie split_orient (Standard, wenn schon ausgerichtet); colors "parts" = jedes Teil seine Farbe, "original" = wie vorher.',
         S({'apply': yes, 'layout': {'type': 'string', 'enum': ['assembled', 'on_plate', 'print']}, 'colors': {'type': 'string', 'enum': ['parts', 'original']}}), t_finish, title='Übernehmen')

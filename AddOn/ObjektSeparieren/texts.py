@@ -22,6 +22,25 @@ TEXTS = {
     'Linie': 'Line',
     'Mit gedrückter linker Taste eine Linie quer über ein Teil ziehen: dort wird gerade geschnitten. Umschalt = waagerecht oder senkrecht.':
         'Drag a line across a part with the left button held down: it is cut straight there. Shift = horizontal or vertical.',
+    'Naht': 'Seam',
+    'Punkte entlang der gewünschten Naht setzen: Dazwischen rastet die Linie in Falten und auf Farbgrenzen ein.':
+        'Set points along the seam you want: in between, the line snaps into creases and onto colour edges.',
+    'Schließen': 'Close',
+    'Naht schließen, wenn nötig hinten herum': 'Close the seam, around the back if needed',
+    'Punkt weg': 'Remove point',
+    'Letzten Punkt wegnehmen': 'Remove the last point',
+    'Rücktaste': 'Backspace',
+    'In Falten und Farbgrenzen einrasten': 'Snap into creases and colour edges',
+    'Weiter klicken: Die Linie rastet in Falten und auf Farbgrenzen ein.': 'Keep clicking: the line snaps into creases and onto colour edges.',
+    'Doppelklick oder Eingabetaste schließt die Naht, hinten herum von selbst. Die Rücktaste nimmt den letzten Punkt weg.':
+        'Double-click or Enter closes the seam, by itself around the back. Backspace removes the last point.',
+    'Die Naht ist geschlossen: Punkte ziehen, auf die Linie klicken für einen neuen Punkt, „Trennen“ oder Esc für eine neue Naht.':
+        'The seam is closed: drag points, click the line to add a point, “Split”, or Esc for a new seam.',
+    'Bitte auf demselben Teil bleiben.': 'Please stay on the same part.',
+    'Diese beiden Punkte hängen nicht zusammen.': 'These two points are not connected.',
+    'Bitte mindestens zwei Punkte setzen.': 'Please set at least two points.',
+    'Die Linie umschließt noch nichts. Bitte das Modell drehen und Punkte rund um das Teil setzen.':
+        'The line does not enclose anything yet. Please rotate the model and set points all around the part.',
     'Trennen': 'Split',
     'Schneidet die Auswahl ab und setzt den Verbinder.': 'Cuts off the selection and adds the connector.',
     'Eingabetaste': 'Enter',
@@ -38,6 +57,9 @@ TEXTS = {
     # Automatik
     'Automatisch': 'Automatic',
     'Paare zusammen lassen, zum Beispiel beide Beine (ein Verbinder statt zwei)': 'Keep pairs together, for example both legs (one connector instead of two)',
+    'Farben des Modells als Hilfe nutzen (die Form entscheidet)': 'Use the colours of the model as a hint (the shape decides)',
+    'Farben des Modells zeigen': 'Show the colours of the model',
+    'Die Übergänge werden neu gesucht …': 'Looking for the transitions again …',
     'Ein Teil weniger': 'One part less',
     'Ein Teil mehr': 'One part more',
     'Vorschau': 'Preview',
@@ -50,6 +72,24 @@ TEXTS = {
     'Die Übergänge werden noch gesucht.': 'Still looking for the transitions.',
     'Die Übergänge werden gesucht …': 'Looking for the transitions …',
     'Keine weiteren natürlichen Übergänge gefunden.': 'No further natural transitions found.',
+    # Zweite Pruefung
+    'Trennung prüfen': 'Check the split',
+    'Prüft jedes Teil noch einmal: geschlossen, passt zusammen, lässt sich herausziehen, Naht sauber.':
+        'Checks every part again: closed, fits together, can be pulled out, clean seam.',
+    'Es ist noch nichts abgetrennt.': 'Nothing has been split off yet.',
+    'Die Trennung wird geprüft …': 'Checking the split …',
+    'Bitte ansehen: %s.': 'Please take a look: %s.',
+    'Geprüft: Alle %d Teile sind geschlossen, passen zusammen und lassen sich herausziehen.': 'Checked: all %d parts are closed, fit together and can be pulled out.',
+    'Geprüft: Das Teil ist geschlossen, passt und lässt sich herausziehen.': 'Checked: the part is closed, fits and can be pulled out.',
+    'Die Naht liegt zu %d %% in Falten oder auf Farbgrenzen.': '%d %% of the seam lies in creases or on colour edges.',
+    'Die Naht liegt zu %d %% in Falten.': '%d %% of the seam lies in creases.',
+    'Das Teil ist nicht geschlossen. Bitte „Zurück“ und die Stelle etwas anders trennen.': 'The part is not closed. Please “Undo” and split this spot slightly differently.',
+    'Zusammengesteckt stößt das Teil an seinen Nachbarn. Mehr Toleranz oder ein kleinerer Verbinder hilft.':
+        'Plugged together, the part collides with its neighbour. More tolerance or a smaller connector helps.',
+    'Das Teil lässt sich nicht gerade herausziehen. Bitte die Naht etwas anders legen.': 'The part cannot be pulled out straight. Please place the seam slightly differently.',
+    'An der Naht hängt nach der Farbe noch ein Rest der anderen Seite (eingekreist).': 'Judging by the colour, a bit of the other side is still attached at the seam (circled).',
+    'Passt und hält, aber hier ist keine deutliche Falte: Die Naht läuft über glatte Fläche und kann sichtbar bleiben (eingekreist). Mit „Naht“ kannst du sie selbst ziehen.':
+        'Fits and holds, but there is no clear crease here: the seam runs across smooth surface and may stay visible (circled). With “Seam” you can draw it yourself.',
     # Schritte, Ansicht
     'Schritte': 'Steps',
     'Zurück': 'Undo',
@@ -215,4 +255,60 @@ TEXTS = {
     'Diese Figur ist noch nicht bereit.': 'This figure is not ready yet.',
     'Die Blickrichtung darf nicht null sein.': 'The viewing direction must not be zero.',
     'Die Richtung darf nicht null sein.': 'The direction must not be zero.',
+    # Magischer Pinsel
+    'Magischer Pinsel': 'Magic brush',
+    'Auf ein Detail klicken oder es kurz übermalen: Augen, Embleme, Schnallen, Schnürsenkel. Der Rand wird gefunden und nur markiert. Umschalt = gehört nicht dazu.':
+        'Click a detail or paint over it briefly: eyes, emblems, buckles, shoelaces. The edge is found and only marked. Shift = does not belong to it.',
+    'Detail anklicken oder kurz übermalen: Es wird nur markiert. Mit Umschalt gehört die Stelle nicht dazu.':
+        'Click a detail or paint over it briefly: it is only marked. With Shift, the spot does not belong to it.',
+    'Ränder': 'Edges',
+    'automatisch': 'automatic',
+    'harte': 'hard',
+    'weiche': 'soft',
+    'Entfernen': 'Remove',
+    'Entfernt die gewählte Markierung.': 'Removes the selected mark.',
+    'Alle entfernen': 'Remove all',
+    'Entfernt alle Markierungen.': 'Removes all marks.',
+    'Tiefe in der Figur': 'Depth inside the figure',
+    'Spiel rundum': 'Clearance all around',
+    'Markiertes heraustrennen': 'Cut out marked details',
+    'Schneidet alle markierten Details heraus. Sie bekommen einen Fuß, der in der Figur steckt.':
+        'Cuts out all marked details. They get a foot that sits inside the figure.',
+    'Nächster engerer Rand der gewählten Markierung': 'Next tighter edge of the selected mark',
+    'Nächster weiterer Rand der gewählten Markierung': 'Next wider edge of the selected mark',
+    '  [Strg+Z]': '  [Ctrl+Z]',
+    '  [Strg+Y]': '  [Ctrl+Y]',
+    'Magischer Pinsel beendet. Die Markierungen bleiben und sind mit [M] wieder da.': 'Magic brush closed. The marks are kept; press [M] to see them again.',
+    'Noch nichts markiert.': 'Nothing marked yet.',
+    'Ein Detail ist markiert.': 'One detail is marked.',
+    '%d Details sind markiert.': '%d details are marked.',
+    'Gewählt: %s mm², Rand zu %d %% gefunden': 'Selected: %s mm², %d %% of the edge found',
+    'Der Rand wird gesucht …': 'Finding the edge …',
+    'Umschalt nimmt etwas von einer Markierung weg. Bitte zuerst ein Detail markieren.': 'Shift takes something away from a mark. Please mark a detail first.',
+    'Von der Markierung ist nichts mehr übrig.': 'Nothing is left of the mark.',
+    'Markiert. Umschalt + Klick auf eine übergelaufene Stelle nimmt sie weg, – und + wechseln den Rand. „Markiertes heraustrennen“ schneidet.':
+        'Marked. Shift + click on a spot that spilled over removes it, – and + switch the edge. “Cut out marked details” does the cutting.',
+    'Hier ist kein Rand zu finden. Bitte etwas mehr oder mit anderem Pinsel markieren.':
+        'No edge can be found here. Please mark a bit more or use a different brush size.',
+    'Markierung entfernt.': 'Mark removed.',
+    'Alle Markierungen entfernt.': 'All marks removed.',
+    'Diese Markierung gibt es nicht.': 'This mark does not exist.',
+    'Ein Detail ist herausgetrennt.': 'One detail has been cut out.',
+    '%d Details sind herausgetrennt.': '%d details have been cut out.',
+    'Bei %d ging es nicht, sie bleiben markiert: %s': '%d could not be cut out and stay marked: %s',
+    'Das Detail reicht zu weit um die Figur herum und ließe sich nicht herausnehmen. Bitte in kleineren Stücken markieren.':
+        'The detail reaches too far around the figure and could not be taken out. Please mark it in smaller pieces.',
+    'Details stecken mit ihrem Fuß in der Figur und haben keinen Verbinder. Ändern lassen sich Tiefe und Spiel.':
+        'Details sit in the figure with their foot and have no connector. Depth and clearance can be changed.',
+    'Detail %d': 'Detail %d',
+    'Es gibt markierte Details, die noch nicht herausgetrennt sind. Trotzdem ohne sie übernehmen?':
+        'There are marked details that have not been cut out yet. Apply without them anyway?',
+    'Dieses Detail ist sehr fein: Mit einer 0.4-mm-Düse wird es kaum sauber. Eine größere Figur oder eine feinere Düse hilft.':
+        'This detail is very fine: a 0.4 mm nozzle will hardly print it cleanly. A larger figure or a finer nozzle helps.',
+    'Tiefer geht es hier nicht: Dieses Detail liegt nur glatt auf und wird geklebt.':
+        'It cannot go deeper here: this detail just lies flat on the surface and is glued.',
+    'Hier ist die Figur zu dünn oder zu stark gewölbt: Das Detail reicht nicht so tief hinein wie gewünscht.':
+        'The figure is too thin or too strongly curved here: the detail does not reach as deep as requested.',
+    'Steckt %s mm tief in der Figur, %s mm Spiel rundum': 'Sits %s mm deep in the figure, %s mm clearance all around',
+    'Das Modell ist zu dünn oder nicht geschlossen.': 'The model is too thin or not closed.',
 }

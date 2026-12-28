@@ -2,6 +2,17 @@ HoneyCAD - Changes
 ==================
 (Latest version first. Only new features and important changes, each described briefly. German version: ChangeLog_DE.txt)
 
+0.189.0 - 2026-12-28
+- Split object: new tool “Magic brush” (key M) for small details such as eyes, emblems, buckles or shoelaces. One click or a short stroke is
+  enough, the edge is found, sharp or soft. It only marks. Shift + click removes what spilled over, “Smaller” and “Bigger” switch the edge,
+  plus undo and redo. Everything sits in its own panel next to the menu.
+- “Cut out marked details” cuts the details out. They reach a little into the figure (2 mm by default, with a flat bottom where possible) and
+  sit in a matching pocket with 0.15 mm clearance. Depth and clearance can be changed later.
+- New tool “Seam”: set points, and the line in between snaps into creases and onto color edges.
+- Legs are found all the way up to the body; under a skirt, both can be split together with one connector.
+- The texture helps to find the seams, the shape leads. Faulty spots in the texture hardly matter. After splitting, the program checks every
+  seam a second time.
+
 0.188.1 - 2026-12-28
 - English interface: the button in the “Flat mold” window now correctly reads “One piece”.
 

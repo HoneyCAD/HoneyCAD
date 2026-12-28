@@ -1,9 +1,9 @@
 {
-  "app": "0.188.1",
+  "app": "0.189.0",
   "format": "HoneyCAD-Profil",
   "generator": "Schenkelfeder",
   "name": "Standard",
-  "saved": "2026-12-28 03:55:42",
+  "saved": "2026-12-28 22:53:18",
   "settings": {
     "angle": 90.0,
     "color": "#8cc84b",

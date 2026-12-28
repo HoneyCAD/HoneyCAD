@@ -12,19 +12,19 @@ VS = """
 #version 330
 uniform mat4 vp; uniform vec3 off; uniform vec4 mid;       // mid: Drehpunkt der Vergroesserung, Faktor
 uniform mat3 rot; uniform vec3 piv;                         // Drehung des Teils um seine Mitte
-in vec3 in_pos; in float in_h; in float in_psi; in vec4 in_pre;
-out vec3 v_w; out float v_h; out float v_psi; out vec4 v_pre; out vec3 v_m;
+in vec3 in_pos; in float in_h; in float in_psi; in vec4 in_pre; in vec4 in_own;
+out vec3 v_w; out float v_h; out float v_psi; out vec4 v_pre; out vec4 v_own; out vec3 v_m;
 void main() {
     v_w = (rot * (in_pos - piv) + piv + off - mid.xyz) * mid.w + mid.xyz;
-    gl_Position = vp * vec4(v_w, 1.0); v_h = in_h; v_psi = in_psi; v_pre = in_pre; v_m = in_pos;
+    gl_Position = vp * vec4(v_w, 1.0); v_h = in_h; v_psi = in_psi; v_pre = in_pre; v_own = in_own; v_m = in_pos;
 }
 """
 FS = """
 #version 330
 uniform vec3 light; uniform float alpha; uniform vec3 eye; uniform vec3 fwd; uniform int ortho;
-uniform vec3 col; uniform int cap; uniform float sel; uniform vec3 tint; uniform float pre; uniform float glow; uniform float dim; uniform float under;
+uniform vec3 col; uniform int cap; uniform float sel; uniform vec3 tint; uniform float pre; uniform float glow; uniform float dim; uniform float under; uniform float own; uniform int marks;
 uniform mat3 rot; uniform int nface; uniform vec4 fc[4]; uniform vec4 fd[4];      // Gesichter: Mitte und Radius, Blickrichtung und Grenze
-in vec3 v_w; in float v_h; in float v_psi; in vec4 v_pre; in vec3 v_m;
+in vec3 v_w; in float v_h; in float v_psi; in vec4 v_pre; in vec4 v_own; in vec3 v_m;
 out vec4 f;
 void main() {
     vec3 n = normalize(cross(dFdx(v_w), dFdy(v_w)));
@@ -37,8 +37,9 @@ void main() {
         c = mix(col, vec3(1.0), 0.30);
     } else {
         inten *= 1.0 - 0.42 * clamp(v_h, 0.0, 1.0);        // Falten dunkler: die Form ist besser zu lesen
+        c = mix(c, v_own.rgb, v_own.a * own);                 // Farben des Modells
         if (pre > 0.0) c = mix(c, v_pre.rgb, v_pre.a * pre);
-        if (sel > 0.0 && v_psi > 0.0) c = mix(c, tint, sel);
+        if (sel > 0.0 && v_psi > 0.0) c = marks == 1 ? mix(c, v_pre.rgb / max(v_pre.a, 0.05), sel * clamp(v_pre.a * 1.1, 0.0, 1.0)) : mix(c, tint, sel);
     }
     float edge = 0.0;
     if (cap == 0) for (int i = 0; i < nface; i++) {
@@ -99,7 +100,9 @@ class SepGL:
         self.extra = None                                         # lose Stifte auf der Platte: (Puffer, Zeichenliste, Ecken)
         self.hidden = set()
         self.sel = None                                           # (Figur, Teil, Staerke 0..1, Farbe) - psi mit set_psi
+        self.marks = {}                                           # Figuren mit Markierungen des Magischen Pinsels (Farben in set_pre, Rand in set_psi)
         self.pre = 0.0                                            # Vorschau der Automatik (0..1), Farben mit set_pre
+        self.own = 0.0                                            # Farben des Modells zeigen (0..1)
         self.glow = None                                          # hervorgehobenes Teil
         lo = np.min([g.V.min(0) for g in session.figs], 0)
         hi = np.max([g.V.max(0) for g in session.figs], 0)
@@ -124,7 +127,7 @@ class SepGL:
         if f is not None:
             for p in f['p'].values():
                 self._drop_piece(p)
-            self._drop(f['vb'], f['psi'], f['pre'])
+            self._drop(f['vb'], f['psi'], f['pre'], f['own'])
 
     def release(self):
         for i in range(len(self.fig)):
@@ -163,14 +166,14 @@ class SepGL:
         d = np.empty((len(V), 4), 'f4')
         d[:, :3], d[:, 3] = V, H
         f = dict(V=V, F=F, lab=lab, vb=c.buffer(d.tobytes()), psi=c.buffer(reserve=len(V) * 4, dynamic=True), pre=c.buffer(reserve=len(V) * 4, dynamic=True),
-                 p={}, ver=None)
+                 own=c.buffer(self._own(i, len(V))), p={}, ver=None)
         f['psi'].write(np.full(len(V), -1, 'f4').tobytes())
         f['pre'].write(bytes(len(V) * 4))
         ids = [0] if lab is None else sorted(self.s.figs[i].body.pieces)
         for pid in ids:
             k = np.arange(len(F)) if lab is None else np.flatnonzero(lab == pid)
             ib = c.buffer(F[k].astype('u4').tobytes())
-            v1 = c.vertex_array(self.prog, [(f['vb'], '3f 1f', 'in_pos', 'in_h'), (f['psi'], '1f', 'in_psi'), (f['pre'], '4f1', 'in_pre')], ib)
+            v1 = c.vertex_array(self.prog, [(f['vb'], '3f 1f', 'in_pos', 'in_h'), (f['psi'], '1f', 'in_psi'), (f['pre'], '4f1', 'in_pre'), (f['own'], '4f1', 'in_own')], ib)
             v2 = c.vertex_array(self.pid, [(f['vb'], '3f 4x', 'in_pos')], ib)
             f['p'][pid] = dict(vao=(v1, v2), ib=ib, tri=k, n=3 * len(k), cvao=(), cb=None, nc=0)
             A = V[F[k]].reshape(-1, 3)
@@ -182,6 +185,13 @@ class SepGL:
                 self.off[u] = np.asarray(self.offset(u)) + (old - R @ old) - (n - R @ n)
         self.fig[i] = f
         self.version += 1
+
+    def _own(self, i, n):
+        """Farbe des Modells je Punkt (n, 4) als Bytes; ohne Farben durchsichtig"""
+        c = self.s.own_colors(i)
+        if c is None or len(c) != n:
+            return bytes(4 * n)
+        return np.c_[np.rint(np.clip(c, 0, 1) * 255), np.full(n, 255)].astype(np.uint8).tobytes()
 
     def set_psi(self, fi, psi):
         f = self.fig[fi]
@@ -303,10 +313,13 @@ class SepGL:
                 p['fc'].write(np.array([[*c, r] for c, _f, r, _m in fs], 'f4').tobytes())
                 p['fd'].write(np.array([[*f, m] for _c, f, _r, m in fs], 'f4').tobytes())
             s = self.sel if self.sel is not None and self.sel[0] * STEP + self.sel[1] == u else None
-            p['sel'].value = float(s[2]) if s else 0.0
+            mk = u // STEP in self.marks                          # Markierungen des Magischen Pinsels
+            p['marks'].value = int(mk)
+            p['sel'].value = float(s[2]) if s else 0.85 if mk else 0.0
             p['tint'].value = tuple(float(v) for v in s[3]) if s else (1.0, 1.0, 1.0)
             p['glow'].value = 0.22 if self.glow == h else 0.0
             p['dim'].value = 0.0
+            p['own'].value = float(self.own) * (0.7 if h % STEP else 1.0)      # abgetrennte Teile behalten einen Hauch ihrer Teilfarbe
             p['cap'].value = 0
             q['vao'][0].render(moderngl.TRIANGLES)
             if q['nc']:

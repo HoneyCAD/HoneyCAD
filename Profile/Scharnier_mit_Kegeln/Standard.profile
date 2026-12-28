@@ -1,9 +1,9 @@
 {
-  "app": "0.188.1",
+  "app": "0.189.0",
   "format": "HoneyCAD-Profil",
   "generator": "Scharnier_mit_Kegeln",
   "name": "Standard",
-  "saved": "2026-12-28 03:55:42",
+  "saved": "2026-12-28 22:53:18",
   "settings": {
     "angle": 180.0,
     "color": "#f2b632",

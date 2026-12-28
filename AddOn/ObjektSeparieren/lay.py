@@ -230,9 +230,10 @@ def angle(a, b):
     return float(np.degrees(np.arccos(np.clip(np.dot(a, b), -1, 1))))
 
 
-def best(T, hid, axis=None, faces=(), most=5, stop=None):
+def best(T, hid, axis=None, faces=(), most=5, stop=None, keep=False):
     """Gute Lagen eines Teils -> ([dict(down, tilt, volume, seen, hidden, touch, height, stand, cost)], dasselbe fuer die Lage an der Figur).
-    dazu die Ecken der konvexen Huelle. axis: Richtung, in die die Verbindungsstelle zeigt (aus dem Teil heraus) - sie kommt zur Platte, hoechstens um TILT geneigt"""
+    dazu die Ecken der konvexen Huelle. axis: Richtung, in die die Verbindungsstelle zeigt (aus dem Teil heraus) - sie kommt zur Platte, hoechstens um TILT geneigt.
+    keep: ganze Figur, der hoechstens Details fehlen - sie bleibt auf ihren Fuessen, wenn sie so steht"""
     c = Cloud(T, hid, faces)
     ax = None if axis is None or not np.any(axis) else np.asarray(axis, float) / np.linalg.norm(axis)
     D = np.concatenate([sphere(1000), c.faces, [[0.0, 0.0, -1.0]]] + ([] if ax is None else [[ax]]))
@@ -291,7 +292,7 @@ def best(T, hid, axis=None, faces=(), most=5, stop=None):
     if (A * k).any() and not c.plate(down) >= (A * k).max():
         down = np.asarray(c.faces[int(np.argmax(A * k))], float)
     r = look(down)
-    if (r['plate'] or r['own'] >= OWN and r['stand'] > 0.12 * r['height']) and r['face'] < max(1.0, 0.15 * c.a * c.face.sum()):
+    if keep and r['stand'] > 0 or (r['plate'] or r['own'] >= OWN and r['stand'] > 0.12 * r['height']) and r['face'] < max(1.0, 0.15 * c.a * c.face.sum()):
         out = [r] + [q for q in out if angle(q['down'], r['down']) > 20][:most - 1]
     if ax is not None and all(r['tilt'] > 12 for r in out):       # ganz gerade auf die Verbindungsstelle: immer zur Wahl
         out = out[:most - 1] + [look(ax)]

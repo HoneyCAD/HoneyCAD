@@ -37,6 +37,8 @@ class SepTools:
         self.laid = False                                         # Teile liegen fuer den Druck ausgerichtet auf der Platte
         self.facing = False                                       # der naechste Klick zeigt das Gesicht
         self._want, self._wantr = {}, {}
+        self._init_seam()
+        self._init_magic()
 
     # ------------------------------------------------------------------ Vorbereiten
     def prepare(self):
@@ -47,6 +49,7 @@ class SepTools:
         s = self._loading
         if s is None:
             s = self._loading = ss.Session(self.obj, {k: self.st[k] for k in ('kind', 'shape', 'tol', 'size', 'depth', 'gap')}, later=True)
+            s.hues = bool(self.st['hues'])
             s.start()
         if s.error:
             self.fail(s.error)
@@ -67,7 +70,9 @@ class SepTools:
                 self.win.configure(cursor='')
         self.s = s
         s.plate = tuple(app.plane)
+        self._magic_panel()
         s.together = bool(self.st['pairs'])
+        self.show_own(self.st['own'])
         v.on_hint = self.say
         v.overlay = self._overlay
         c = v.canvas
@@ -134,6 +139,7 @@ class SepTools:
             g.sel = (fi, pid, 0.5, s.next_color()) if g.set_psi(fi, s.rough(fi, p)) else None
         else:
             g.sel = None
+        self._show_marks()
         self._buttons()
         self.redraw()
 
@@ -149,8 +155,11 @@ class SepTools:
         self._mouse = (e.x, e.y)
         if self.s is None or self._busy or self.view.drag or self.view._vc_hover(e):
             return
-        if self.st['tool'] == 'brush':
+        if self.st['tool'] in ('brush', 'magic'):
             self.redraw()                                         # Kreis folgt der Maus
+            return
+        if self.st['tool'] == 'seam' and not self.preview and not self.facing:
+            self._seam_hover(e)
             return
         if self.st['tool'] != 'part' or self.s.choice is not None or self.preview or self.facing:
             return
@@ -173,13 +182,17 @@ class SepTools:
         if self.hot is not None and self.s.choice is None:
             self.hot = self._node = None
             self._show()
-        elif self.st['tool'] == 'brush':
+        elif self.st['tool'] in ('brush', 'magic'):
             self.redraw()
 
     def clear(self):
         """Auswahl aufheben"""
+        if self.magic_on() and self.s.marks and self._mjob is None:
+            self.s.mark_drop()
+            self.say('Alle Markierungen entfernt.')
         self.s.choice = None
         self.hot = self.cand = self._node = self._mask = self._line = None
+        self.drop_path()
         self.set_preview(False, False)
         self._show()
 
@@ -238,6 +251,12 @@ class SepTools:
         if t == 'line':
             self._line = [e.x, e.y, e.x, e.y]
             self._stroke = 'line'
+            return
+        if t == 'seam':
+            self._seam_press(e, h, fi, pid)
+            return
+        if t == 'magic':
+            self._magic_press(e, h, fi, pid)
             return
         if h is None:
             if t == 'part':
@@ -298,6 +317,12 @@ class SepTools:
                 self._line[k] = self._line[k - 2]
             self.redraw()
             return
+        if self._stroke == 'seam':
+            self._seam_drag(e)
+            return
+        if self._stroke == 'magic':
+            self._magic_drag(e)
+            return
         n = max(1, int(np.hypot(e.x - a[0], e.y - a[1]) / 12)) if a else 1      # schnelle Striche ohne Luecken
         for i in range(1, min(n, 12) + 1):
             f = i / min(n, 12)
@@ -312,6 +337,12 @@ class SepTools:
             return
         if st == 'line':
             self.cut_line(*self._line)
+            return
+        if st == 'seam':
+            self._seam_release()
+            return
+        if st == 'magic':
+            self._magic_release()
             return
         fi, pid, x = self._mask
         self._mask = None
@@ -341,6 +372,16 @@ class SepTools:
         return c
 
     def _double(self, _e):
+        if self.magic_on():                                       # zwei schnelle Klicks sind zwei Klicks
+            self._press(_e)
+            return
+        if self.st['tool'] == 'seam' and self.path is not None and not self._busy:
+            if self.path[1].back is None:
+                self.close_path()
+                return
+            if self._seam_point(_e.x, _e.y) is not None or self._seam_line(_e.x, _e.y) is not None:      # zwei schnelle Klicks auf die Linie sind kein Trennen
+                self._press(_e)
+                return
         if self.st['tool'] == 'part' and self.s is not None and self.s.choice is not None:
             self.cut()
 
@@ -359,28 +400,65 @@ class SepTools:
         s = self.s
         if s is None or self._busy:
             return None
+        if self.magic_on():
+            u = self.magic_cut()
+            return u[-1] if u else None
         if s.choice is None and self.hot is not None:             # Enter: was gerade hervorgehoben ist
             self._take(*self.hot)
+        if s.choice is None and self.path is not None:            # gezeichnete Naht: erst schliessen, dann schaut man sie an
+            self.close_path()
+            return None
         if s.choice is None:
             self.say('Bitte zuerst ein Körperteil anklicken.')
             return None
         whole = self.in_view()                                    # ganze Figur im Bild: das soll nach dem Auseinanderruecken so bleiben
         self._busy = True
         try:
-            u = self._wait(s.cut)
+            u = self._wait(lambda: self._proved(s.cut()))
         except (SepError, ValueError) as ex:
             self.say(str(ex))
             return None
         finally:
             self._busy = False
         self.hot = self.cand = self._node = None
+        self.drop_path()
         self.select(u)
         self.after_change()
         if whole:                                                 # nah herangeholt: der Ausschnitt gehoert dem Nutzer
             self.fit_if_needed()
-        h = s.hints(u)
-        self.say(self.note_text(h[0]) if h else T('„%s“ ist abgetrennt.') % s.title(u))
+        h, r = s.hints(u), s.proved(u)
+        self.say(self.note_text(h[0]) if h else self.trouble_text(r) if r and r['trouble'] else T('„%s“ ist abgetrennt.') % s.title(u))
         return u
+
+    def _proved(self, u):
+        """Zweite Pruefung gleich nach dem Schnitt"""
+        self.s.verify(u)
+        return u
+
+    def verify(self):
+        """Knopf „Trennung prüfen“: alle Teile noch einmal pruefen"""
+        s = self.s
+        if s is None or self._busy:
+            return []
+        self.conn_now()
+        R = self._wait(s.verify)
+        self.refresh()
+        if not R:
+            self.say('Es ist noch nichts abgetrennt.')
+            return R
+        bad = [r['id'] for r in R if r['trouble']]
+        if bad and self.cur not in bad:
+            self.select(bad[0])
+        self.say(self._sum_text(len(R), bad))
+        self.redraw()
+        return R
+
+    def _sum_text(self, n, bad):
+        """Ergebnis der Pruefung in einem Satz"""
+        if bad:
+            return T('Bitte ansehen: %s.') % ', '.join('„%s“' % self.s.title(u) for u in bad[:4]) + ' ' + self.trouble_text(self.s.proved(bad[0]))
+        return T('Geprüft: Alle %d Teile sind geschlossen, passen zusammen und lassen sich herausziehen.') % n if n != 1 else \
+            T('Geprüft: Das Teil ist geschlossen, passt und lässt sich herausziehen.')
 
     def after_change(self):
         """Teile haben sich geaendert: Liste, Knoepfe, Lage, Vorschau"""
@@ -406,6 +484,16 @@ class SepTools:
     def _step(self, back):
         if self.s is None or self._busy:
             return
+        if back and self.path is not None:                        # waehrend des Zeichnens: Punkt fuer Punkt
+            self.path_back()
+            return
+        if self.magic_on():
+            if self._mjob is not None:
+                return
+            if self.s.mark_step(back):
+                self._show()
+                self.say('Schritt zurückgenommen.' if back else 'Schritt wiederholt.')
+                return
         if back and self.s.choice is not None and not self.s.undo:
             self.clear()
             return
@@ -501,6 +589,10 @@ class SepTools:
         laid, self.laid = self.laid, False
         try:
             done, bad = s.auto(L[:k], tick=tick)
+            if done and not self.closed:
+                self.say('Die Trennung wird geprüft …')
+                self.win.update_idletasks()
+                s.verify()
         finally:
             self._busy = False
             self.laid = laid
@@ -514,7 +606,9 @@ class SepTools:
         self.after_change()
         self.fit_if_needed()
         text = T('%d Teile abgetrennt.') % len(done)
-        self.say(text + (' ' + T('%d ließen sich nicht trennen: %s') % (len(bad), T(bad[0])) if bad else ''))
+        if bad:
+            text += ' ' + T('%d ließen sich nicht trennen: %s') % (len(bad), T(bad[0]))
+        self.say(text + ' ' + self._sum_text(len(done), [u for u in done if (s.proved(u) or {}).get('trouble')]))
         return done
 
     # ------------------------------------------------------------------ Auseinanderziehen
@@ -692,7 +786,7 @@ class SepTools:
             self.clear()
             self.s.find_faces()
             self.say('Jetzt auf die Nase klicken. Umschalt = weiteres Gesicht, Strg + Mausrad = Größe der rosa Fläche.')
-        self.view.canvas.configure(cursor='target' if self.facing else 'crosshair' if self.st['tool'] == 'line' else 'arrow')
+        self.view.canvas.configure(cursor='target' if self.facing else 'crosshair' if self.st['tool'] in ('line', 'seam') else 'arrow')
         self.refresh()
         self.spread()
 
@@ -700,7 +794,7 @@ class SepTools:
         self.s.set_face(fi, h.model, add=add)
         if not add:
             self.facing = False
-            self.view.canvas.configure(cursor='crosshair' if self.st['tool'] == 'line' else 'arrow')
+            self.view.canvas.configure(cursor='crosshair' if self.st['tool'] in ('line', 'seam') else 'arrow')
         self.after_change()
         self.say('Das Gesicht ist gemerkt: Dort kommt keine Stütze hin.')
 
@@ -712,16 +806,49 @@ class SepTools:
         self.redraw()
 
     # ------------------------------------------------------------------ Bild ueber der Ansicht
+    def _ring(self, c):
+        """Stelle einkreisen, die an der Naht des gewaehlten Teils auffaellt"""
+        r = self.s.proved(self.cur) if self.s is not None and self.cur is not None and not self.laid else None
+        q = r['seam'] if r else None
+        if q is None or r['trouble'] not in ('scrap', 'bare'):
+            return
+        for X in [x for _a, x in q['scraps'][:3]] if r['trouble'] == 'scrap' else [q['place']]:
+            (x, y), = self.pgl.project(self.view.cam, self.pgl.to_world(np.asarray(X, float)[None], self.cur))[0]
+            k = 16 * self.k
+            c.create_oval(x - k, y - k, x + k, y + k, outline='#101010', width=5)
+            c.create_oval(x - k, y - k, x + k, y + k, outline='#ffffff', width=2)
+
+    def set_hues(self, on):
+        """Farben des Modells beim Suchen beachten oder nur die Form (sucht neu)"""
+        self.st['hues'] = bool(on)
+        if self.s is None or self._busy or not self._wait(lambda: self.s.set_hues(bool(on))):
+            return
+        self.cand = self.hot = self._node = self._mask = self._line = self.nauto = self._seen = None
+        self.drop_path()
+        self.set_preview(False, False)
+        self.after_change()
+        self.say('Die Übergänge werden neu gesucht …')
+
+    def show_own(self, on):
+        """Farben des Modells zeigen"""
+        self.st['own'] = bool(on)
+        if self.pgl is not None:
+            self.pgl.own = 1.0 if on and self.s.colored() else 0.0
+            self.redraw()
+
     def _overlay(self, c):
         cam = self.view.cam
+        self._seam_over(c)
+        self._ring(c)
+        self._magic_over(c)
         if self._line is not None:
             c.create_line(*self._line, fill='#101010', width=4)
             c.create_line(*self._line, fill='#ffffff', width=2, dash=(8, 4))
-        elif self.st['tool'] == 'brush' and self._mouse and not self._busy and self.s is not None and not self.view.drag:
+        elif self.st['tool'] in ('brush', 'magic') and self._mouse and not self._busy and self.s is not None and not self.view.drag:
             h = self.pgl.pick(cam, *self._mouse)
             if h is not None:
                 z = float((h.pos - np.asarray(cam.eye)) @ np.asarray(cam.f))
-                r = self.st['brush'] * (cam.ok if cam.ortho else cam.k / max(z, 1e-6))
+                r = (self.radius() if self.magic_on() else self.st['brush']) * (cam.ok if cam.ortho else cam.k / max(z, 1e-6))
                 x, y = self._mouse
                 c.create_oval(x - r, y - r, x + r, y + r, outline='#101010', width=3)
                 c.create_oval(x - r, y - r, x + r, y + r, outline='#ffffff', width=1)
@@ -766,20 +893,30 @@ class SepTools:
             self.cut()
         elif k == 'escape' and self.facing:
             self.point_face(False)
+        elif k == 'escape' and self.magic_on():                   # Bearbeitungsmodus verlassen, die Markierungen bleiben
+            self.magic_end()
         elif k == 'escape':                                       # Esc schliesst nicht: zu leicht ginge die Arbeit verloren
             self.clear()
             self.select(None)
+        elif k in ('plus', 'kp_add', 'minus', 'kp_subtract') and self.magic_on():
+            self.magic_level(1 if 'plus' in k or 'add' in k else -1)
         elif k in ('plus', 'kp_add', 'minus', 'kp_subtract'):
             self._grow(1 if 'plus' in k or 'add' in k else -1)
         elif k in ('home', 'space'):
             self.view.fit()
-        elif k == 'delete':
+        elif k == 'delete' and self.magic_on() and self.s.marks:
+            self.magic_drop()
+        elif k == 'delete' and self.path is None:
             self.join()
+        elif k in ('backspace', 'delete'):
+            self.path_back()
         return 'break'
 
     def _grow(self, n):
         if self.facing:
             self._face_size(n)
+        elif self.magic_on():
+            self.set_radius(self.radius() * 1.12 ** n)
         elif self.st['tool'] == 'brush':
             self.set_brush(self.st['brush'] * 1.12 ** n)
         else:
@@ -810,6 +947,13 @@ class SepTools:
         from . import commit
         if self.s is None or self._busy:
             return None
+        self.magic_wait()
+        if self.s.marks:
+            from tkinter import messagebox
+            if not messagebox.askyesno(T('Objekt separieren'), T('Es gibt markierte Details, die noch nicht herausgetrennt sind. Trotzdem ohne sie übernehmen?'), default='no',
+                                       icon='warning', parent=self.win):
+                self.set_tool('magic')
+                return None
         if not self.changed():
             self.close()
             return None
@@ -840,7 +984,7 @@ class SepTools:
             return
         self._remember()
         self.closed = True
-        for j in (self._poll_id, self._prep_job, self._anim_id, self._conn_job):
+        for j in (self._poll_id, self._prep_job, self._anim_id, self._conn_job, self._mpoll):
             if j is not None:
                 try:
                     self.win.after_cancel(j)

@@ -9,7 +9,9 @@ Richards). Verfahren nach Au, Zheng, Chen, Xu, Tai "Mesh Segmentation with Conca
 3. Jede Naht wird mit einem kleinsten Schnitt (Min-Cut) genau in die Falte gezogen.
 4. Bevorzugt wird das GANZE Glied: der aeusserste gute Schnitt, bevor ein zweites Glied dazukommt.
 5. Rinde, Fell, Schuppen: dort liegt ueberall eine Rille, eine Rille allein beweist nichts. Dann zaehlt zusaetzlich der Knick im Grossen -
-   laeuft das Glied weich in den Koerper, wird die Naht schlechter bewertet."""
+   laeuft das Glied weich in den Koerper, wird die Naht schlechter bewertet.
+6. Hat das Modell Farben, hilft eine Farbgrenze (Rocksaum, Aermel) dort, wo die Falte flach ist. Die Form fuehrt, die Farbe hilft nur: Texturen
+   haben oft Fehler, darum lohnt sich ein Umweg um einen Fleck nie (HUE)."""
 import numpy as np
 from scipy import sparse as sp
 from scipy.sparse import csgraph as cg
@@ -21,6 +23,8 @@ SEEDS = 26                    # verteilte Punkte zusaetzlich zu den Spitzen
 FLOOR = 0.04                  # so billig ist ein Schnitt mitten in einer tiefen Falte
 SMIN, SMAX = 0.0015, 0.5      # Anteil an der Oberflaeche
 ROUGH = 0.75, 0.65            # mittlere Kosten der ganzen Oberflaeche: ab hier beginnt "rau", ab hier zaehlt der Knick voll
+HUE = 0.26                    # Farbgrenze: ein Schnitt darauf kostet noch 64 % - der halbe Weg um einen Farbfleck herum ist damit nie billiger als gerade hindurch
+STAIN = 6.0, 14.0             # Farbabstand (Lab, Helligkeit nur halb): darunter Schattierung, ab der Summe eine deutliche Grenze
 SOFT = 1.5                    # so viel schlechter wird die Naht einer rauen Figur ganz ohne Knick
 
 
@@ -284,7 +288,8 @@ class Coarse:
 class Skin(Coarse):
     """Oberflaeche eines geschlossenen Koerpers mit Falten"""
 
-    def __init__(self, V, F, stop=None):
+    def __init__(self, V, F, stop=None, rgb=None):
+        """rgb = Farbe je Dreieck (n, 3), 0 bis 1, oder None"""
         self.V, self.F = V, F
         nv, nf = len(V), len(F)
         A = V[F]
@@ -308,7 +313,11 @@ class Skin(Coarse):
         self.el = float(np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1).mean())
         vn = np.stack([np.bincount(F.ravel(), weights=np.repeat(fn[:, j], 3), minlength=nv) for j in range(3)], 1)
         self.vn = vn / np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-30)
-        self.H = self._hollow(stop)
+        self.fold_ = self.H = self._hollow(stop)                  # fold_: nur die Form
+        self.tint = None                                          # Farbe je Punkt (Lab), leicht geglaettet
+        self.hue = None if rgb is None else self._stain(np.asarray(rgb, np.float32))
+        if self.hue is not None:
+            self.H = 1.0 - (1.0 - self.H) * (1.0 - HUE * self.hue)
         self._nodes()
 
     def smooth(self, X, s, most=60):
@@ -332,6 +341,31 @@ class Skin(Coarse):
             N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-20)
             h = np.einsum('ij,ij->i', self.smooth(V, s) - V, N) / s
             np.maximum(out, np.clip(h * 6.0, 0.0, 1.0), out)
+        return out
+
+    def _stain(self, rgb):
+        """Farbgrenze je Punkt: 0 = einfarbig oder nur schattiert, 1 = deutliche Grenze. Sie muss im Kleinen scharf und im Grossen noch da sein:
+        Flecken, Poren und duenne Linien zaehlen nicht. None: das Modell ist praktisch einfarbig"""
+        X = lab(rgb)
+        X[:, 0] *= 0.5                                            # Licht und Schatten sind oft mit aufgemalt
+        if float(np.average(np.abs(X - np.average(X, axis=0, weights=self.ar + 1e-12)).sum(1), weights=self.ar + 1e-12)) < 1.0:
+            return None
+        nv = len(self.V)
+        at = self.F.ravel()
+        w = np.repeat(self.ar + 1e-12, 3)
+        X = np.stack([np.bincount(at, weights=w * np.repeat(X[:, j], 3), minlength=nv) for j in range(3)], 1) / np.maximum(np.bincount(at, weights=w, minlength=nv), 1e-30)[:, None]
+        E = self.E
+        el = np.linalg.norm(self.V[E[:, 0]] - self.V[E[:, 1]], axis=1) + 1e-12
+        n = np.maximum(np.bincount(E.ravel(), minlength=nv), 1)
+        out = None
+        for f, most in ((0.004, 60), (0.012, 200)):
+            s = max(f * self.size, self.el)
+            X = self.smooth(X, s, most)
+            self.tint = X if self.tint is None else self.tint
+            d = (((X[E[:, 0]] - X[E[:, 1]]) / el[:, None]) ** 2).sum(1)
+            g = np.sqrt(2.0 * np.bincount(E.ravel(), weights=np.repeat(d, 2), minlength=nv) / n) * s * 2.5      # Hoehe der Stufe, die so steil waere
+            c = np.clip((g - STAIN[0]) / STAIN[1], 0.0, 1.0).astype(np.float32)
+            out = c if out is None else out * np.minimum(1.0, 1.5 * c)
         return out
 
     def _nodes(self):
@@ -359,18 +393,28 @@ class Skin(Coarse):
         self.tot = float(self.na.sum())
         q = np.stack([np.bincount(lb, weights=self.vn[:, j] * self.va, minlength=n) for j in range(3)], 1)
         self.nq = q / np.maximum(np.linalg.norm(q, axis=1, keepdims=True), 1e-20)
-        self.rough = float(np.clip((ROUGH[0] - self.w.sum() / max(self.l.sum(), 1e-9)) / (ROUGH[0] - ROUGH[1]), 0, 1))
+        ww, ll = (self.w, self.l) if self.hue is None else ((self.dl * cost(np.maximum(self.fold_[E[:, 0]], self.fold_[E[:, 1]])))[m], self.dl[m])      # rau ist nur die Form
+        self.rough = float(np.clip((ROUGH[0] - ww.sum() / max(ll.sum(), 1e-9)) / (ROUGH[0] - ROUGH[1]), 0, 1))
         self._wire()
+
+
+def lab(rgb):
+    """sRGB (0 bis 1) -> CIE Lab: Abstaende darin entsprechen dem Auge"""
+    c = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+    x = c @ np.array([[0.4124, 0.2126, 0.0193], [0.3576, 0.7152, 0.1192], [0.1805, 0.0722, 0.9505]], np.float32) / np.array([0.9505, 1.0, 1.089], np.float32)
+    t = np.where(x > 0.008856, np.cbrt(x), 7.787 * x + 16.0 / 116.0)
+    return np.stack([116.0 * t[:, 1] - 16.0, 500.0 * (t[:, 0] - t[:, 1]), 200.0 * (t[:, 1] - t[:, 2])], 1).astype(np.float32)
 
 
 class Part:
     """Vorschlag: Bereich der Oberflaeche mit einer guten Naht"""
-    __slots__ = ('m', 'q', 'open', 'length', 'share', 'held', 'nr', 'level', 'seed', 'tip', 'center', 'r', 'core', 'was', 'stand', 'limb', 'bar')
+    __slots__ = ('m', 'q', 'open', 'length', 'share', 'held', 'nr', 'level', 'seed', 'tip', 'center', 'r', 'core', 'was', 'stand', 'limb', 'bar', 'spare')
 
     def __init__(self, sk, m, seed=None, tip=False):
         self.m = m
         self.q, self.open, self.length, self.share = sk.rate(m)
         self.nr, self.level, self.seed, self.tip, self.was, self.stand, self.bar = 0, 0, seed, tip, None, False, None      # stand: Sockel samt Beinen, bar: Schritt, bleibt am Koerper (base.py)
+        self.spare = False                                        # Reserve: nur zum Anklicken oder als Ersatz (complete)
         self.r = min(sk.thick(m), self.length / (2 * np.pi))      # an einer Kugel reicht die Schnittstelle bis zur Mitte: dicker als der Umfang erlaubt ist sie nie
         self.limb = self.share * sk.tot * 4 * np.pi / max(self.length, 1e-9) ** 2      # Oberflaeche im Verhaeltnis zur Schnittstelle: Hals 12, Kugelhaelfte 2
         self.held = sk.held(m, self.q)
@@ -465,13 +509,18 @@ def find(sk, tips, progress=None, stop=None, run=None):
     seeds, nt = sk.seeds(tips)
     raw = [r for q in run('raw', [(s, i < nt) for i, s in enumerate(seeds)], lambda f: tick(0.45 * f)) for r in q]
     raw.sort(key=lambda r: r[0])
-    first = []
+    first, extra = [], []
     for q, m, s, t in raw:                                        # fast Gleiches nur einmal genau rechnen
-        a = float(sk.na[m].sum())
-        if any(min(a, b) > 0.85 * max(a, b) and float(sk.na[m & x].sum()) > 0.92 * min(a, b) for b, x, _s, _t in first):
-            continue
-        first.append((a, m, s, t))
-    out = unique(sk, [p for p in run('snap', [(m, s, t) for _a, m, s, t in first], lambda f: tick(0.45 + 0.3 * f)) if p is not None])
+        a, ln = float(sk.na[m].sum()), sk.rate(m)[2]
+        near = lambda L: [gap(a, b, ln, lb) < APART for b, x, _s, _t, lb in L if min(a, b) > 0.85 * max(a, b) and float(sk.na[m & x].sum()) > 0.92 * min(a, b)]  # noqa: E731, B023
+        like = near(first)
+        if not like:
+            first.append((a, m, s, t, ln))
+        elif not any(like) and not any(near(extra)):              # gleich gross, aber an anderer Stelle: nur als Reserve
+            extra.append((a, m, s, t, ln))
+    got = run('snap', [(m, s, t) for _a, m, s, t, _l in first + extra], lambda f: tick(0.45 + 0.3 * f))
+    spare = [p for p in got[len(first):] if p is not None]
+    out = unique(sk, [p for p in got[:len(first)] if p is not None], spare=spare)
     todo, done = [p for p in out if p.q < 2.0 and p.share > 0.01][:14], 0
     while todo and done < 3:                                      # von guten Naehten aus weiter nach aussen und innen (Hals -> Halskrause)
         got = run('on', [(p.m, p.seed, p.tip, k) for p in todo for k in range(len(ONWARD))], lambda f: tick(0.75 + 0.25 * (done + f) / 3))
@@ -488,7 +537,11 @@ def find(sk, tips, progress=None, stop=None, run=None):
         for p, f in zip(few, run('fold', [p.m for p in few], lambda f: None)):
             p.q += SOFT * sk.rough * (1.0 - f)
     tick(1.0)
-    return better(sk, unique(sk, out))
+    out = better(sk, unique(sk, out, spare=spare))
+    spare = [p for p in unique(sk, spare, spare=[]) if not any(_twice(sk, p, o) for o in out)]
+    for p in spare:
+        p.spare = True
+    return out + spare
 
 
 def better(sk, parts):
@@ -692,6 +745,11 @@ def choose(sk, parts, qmax=2.9):
         if lev[i] > 1 and not low[i] and q[i] <= AUTO and all(q[k] > AUTO or low[k] for k in pick if I[i, k]) and any(
                 lev[k] == 1 and q[k] <= AUTO and X[i, k] and like(i, k) for k in pick):
             lev[i] = 1
+    # Beide liegen unter so einer Naht (halber Rumpf mit beiden Beinen), sind selbst aber klar abgesetzt: beide
+    for i in pick:
+        if lev[i] > 1 and not low[i] and q[i] <= CLEAR and all(q[k] > AUTO for k in pick if I[i, k]) and any(
+                X[i, k] and like(i, k) and not low[k] and q[k] <= CLEAR and all(q[m] > AUTO for m in pick if I[k, m]) for k in pick):
+            lev[i] = 1
     # Ein Stiefel, eine Hand wird getrennt, das Gegenstueck ist nur um Haaresbreite zu klein dafuer
     for i in pick:
         if lev[i] > 1 and 0.75 * SMALL < sh[i] < SMALL and q[i] <= AUTO and ok[i].r >= WEAK * tall and not ok[i].held and not flat[i] and not base[i] and \
@@ -732,8 +790,8 @@ def pairs(sk, parts, shown):
         d = p.center - (sk.P[sk.a[c]] + sk.P[sk.b[c]]).mean(0) / 2
         return d / max(np.linalg.norm(d), 1e-12)
     out, used = [], set()
-    for c in sorted((p for p in parts if p.level != 1 and p.q <= AUTO and p.share < 0.6), key=lambda p: p.q):
-        mine = [p for p in one if _inside(sk, p, c)]
+    cand = [(p, [o for o in one if _inside(sk, o, p)]) for p in parts if p.level != 1 and p.q <= AUTO and p.share < 0.6 and not p.spare]
+    for c, mine in sorted(cand, key=lambda t: (t[0].share - sum(p.share for p in t[1]) > 0.12 * t[0].share, t[0].q)):      # nur die Beine geht vor Beine samt Rock
         # keins davon liegt in einem anderen (Kopf in der Halskrause ist kein Paar), alle uebrigen ganz ausserhalb
         if len(mine) != 2 or not twins(*mine):
             continue
@@ -751,11 +809,62 @@ def pairs(sk, parts, shown):
     return out
 
 
-def unique(sk, parts, same=0.80):
+APART = 0.6                   # so viele Nahtradien liegen zwei Naehte auseinander, damit es zwei verschiedene sind (ueber dem Knie und am Rock)
+
+
+def gap(a, b, la, lb):
+    """Abstand zweier Naehte am selben Glied in Nahtradien: Flaeche des Streifens dazwischen durch seinen Umfang"""
+    ln = max((la + lb) / 2, 1e-9)
+    return abs(a - b) / ln / (ln / (2 * np.pi))
+
+
+def _twice(sk, p, k):
+    """Dieselbe Naht noch einmal: fast derselbe Bereich und dieselbe Stelle"""
+    return _same(sk, p, k, 0.80) and gap(p.share * sk.tot, k.share * sk.tot, p.length, k.length) < APART
+
+
+def unique(sk, parts, same=0.80, spare=None):
+    """Fast gleiche Bereiche nur einmal, die schaerfere Naht bleibt. spare: Liste fuer die weggelassenen Naehte, die an einer anderen Stelle sitzen -
+    das ganze Bein faellt sonst weg, nur weil die Naht ueber dem Knie einen Hauch schaerfer ist (complete)"""
     keep = []
     for p in sorted(parts, key=lambda p: p.q):
-        a = p.share
-        if any(min(a, k.share) > same * max(a, k.share) and float(sk.na[p.m & k.m].sum()) / sk.tot > same * max(a, k.share) for k in keep):
-            continue
-        keep.append(p)
+        like = [k for k in keep if _same(sk, p, k, same)]
+        if not like:
+            keep.append(p)
+        elif spare is not None and not any(_twice(sk, p, k) for k in like):
+            spare.append(p)
     return keep
+
+
+def complete(sk, parts, spare):
+    """Auswaehlen und danach Glieder an ihr Gegenstueck angleichen: Reicht das rechte Bein bis zum Rock, das linke aber nur bis ueber das Knie, liegt die
+    fehlende Naht meist in der Reserve. Es wird nur verlaengert, nie gekuerzt, und alle uebrigen Teile muessen bleiben. -> (Naehte, ausgewaehlte)"""
+    far = lambda a, b: abs(np.log(a.share / b.share)) + abs(np.log(a.length / b.length))  # noqa: E731
+    parts, spare = list(parts), list(spare)
+    shown = choose(sk, parts)
+    seen = set()
+    while spare:
+        one = [p for p in shown if p.sure and not p.core and p.was is None]
+        two = []
+        for p in one:
+            for s in spare:
+                if (id(p), id(s)) in seen or s.core or s.q > min(AUTO, p.q + SLACK + 0.25 * p.q) or s.r < THIN * s.length / (2 * np.pi) or not _inside(sk, p, s):
+                    continue
+                free = [t for t in one if t is not p and _apart(sk, s, t)]
+                t = min(free, key=lambda t: far(s, t), default=None)
+                if t is not None and t.share > p.share and min(s.share, t.share) > 0.85 * max(s.share, t.share) and min(s.length, t.length) > 0.6 * max(s.length, t.length) \
+                        and far(s, t) < far(p, t) - 0.2:
+                    two.append((far(s, t), p, s))
+        if not two:
+            break
+        _f, p, s = min(two, key=lambda c: c[0])
+        seen.add((id(p), id(s)))
+        new = choose(sk, [s if x is p else x for x in parts])
+        if s.sure and all(x.sure for x in one if x is not p):
+            parts = [s if x is p else x for x in parts]
+            spare = [p if x is s else x for x in spare]
+            shown, s.spare, p.spare, p.level, p.nr = new, False, True, 0, 0
+        else:
+            shown = choose(sk, parts)
+            s.level = s.nr = 0
+    return parts + spare, shown

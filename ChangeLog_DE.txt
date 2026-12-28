@@ -2,6 +2,17 @@ HoneyCAD - Änderungen
 =====================
 (Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben. Englische Fassung: ChangeLog_EN.txt)
 
+0.189.0 - 2026-12-28
+- Objekt separieren: neues Werkzeug „Magischer Pinsel“ (Taste M) für kleine Details wie Augen, Embleme, Schnallen oder Schnürsenkel. Ein
+  Klick oder kurzer Strich genügt, der Rand wird gefunden, scharf oder weich. Es wird nur markiert. Umschalt + Klick nimmt Übergelaufenes
+  weg, „Kleiner“ und „Größer“ wechseln den Rand, dazu Zurück und Vor. Alles steht in einem eigenen Feld neben dem Menü.
+- „Markiertes heraustrennen“ schneidet die Details aus. Sie reichen ein Stück in die Figur (Vorgabe 2 mm, mit ebenem Boden, wo es geht) und
+  stecken mit 0.15 mm Spiel in einer passenden Tasche. Tiefe und Spiel lassen sich nachträglich ändern.
+- Neues Werkzeug „Naht“: Punkte setzen, dazwischen rastet die Linie in Falten und auf Farbgrenzen ein.
+- Beine werden bis zum Körper gefunden, unter dem Rock auf Wunsch beide zusammen mit einem Verbinder.
+- Die Textur hilft beim Finden der Nähte, die Form führt. Fehlerhafte Stellen in der Textur stören kaum. Nach dem Trennen prüft das
+  Programm jede Naht ein zweites Mal.
+
 0.188.1 - 2026-12-28
 - Englische Oberfläche: Der Knopf „Aus einem Stück“ im Fenster „Flache Gussform“ heißt jetzt richtig „One piece“.
 

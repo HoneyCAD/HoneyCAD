@@ -167,6 +167,7 @@ TEXTS = {
     # Uebernehmen
     'Beim Übernehmen': 'When applying',
     'Teile nebeneinander auf die Platte stellen': 'Place parts side by side on the plate',
+    'Farben der Figur behalten (sonst je Teil eine Farbe)': 'Keep the colours of the figure (otherwise one colour per part)',
     'Teile in ihren Farben (sonst wie vorher)': 'Parts in their colours (otherwise as before)',
     'Übernehmen': 'Apply',
     'Abbrechen': 'Cancel',

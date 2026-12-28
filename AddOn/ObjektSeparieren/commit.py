@@ -30,10 +30,12 @@ def home(app, s):
     return np.array([s.obj.pos[0], s.obj.pos[1], 0.0]) if any(q.id != s.obj.id for q in app.objs) else np.zeros(3)
 
 
-def to_project(api, s, spread=False, keep_colors=False, laid=False):
-    """Sitzung -> neue Objekte im Projekt (ausgewaehlt). laid: fuer den Druck ausgerichtet"""
+def to_project(api, s, spread=False, keep_colors=None, laid=False):
+    """Sitzung -> neue Objekte im Projekt (ausgewaehlt). keep_colors: Farben des Modells behalten (None: wenn es eigene hat), laid: fuer den Druck ausgerichtet"""
     from hc import scene as sc, threemf
     app = api.app
+    if keep_colors is None:
+        keep_colors = s.colorful
     rows = s.result(spread, keep_colors, app.plane, s.lay_place(home(app, s)) if laid else None)
     base = (s.name or '').strip()
     new, plain = [], bare(s)

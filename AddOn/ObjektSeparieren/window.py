@@ -40,7 +40,7 @@ TROUBLE = {'open': 'Das Teil ist nicht geschlossen. Bitte „Zurück“ und die 
            'scrap': 'An der Naht hängt nach der Farbe noch ein Rest der anderen Seite (eingekreist).',
            'bare': 'Passt und hält, aber hier ist keine deutliche Falte: Die Naht läuft über glatte Fläche und kann sichtbar bleiben (eingekreist). Mit „Naht“ kannst du sie selbst ziehen.'}
 DEFAULTS = dict(tool='part', brush=4.0, brush_mode='add', snap=True, snap_line=False, snap_seam=True, far=1.0, kind='part', shape='square', tol=0.2, size=1.0,
-                depth=1.0, gap=0.15, spread=False, paint=True, pairs=True, hues=True, own=True, edges='auto',
+                depth=1.0, gap=0.15, spread=False, paint=True, texture=True, pairs=True, hues=True, own=True, edges='auto',
                 deep=2.0, dtol=0.15)
 SHARE = 0.9                  # Anteil des Bildschirms
 
@@ -440,7 +440,23 @@ class SepWin(SepTools, SeamTool, MagicTool):
         self._head(R, 'Beim Übernehmen')
         self.v_spread, self.v_paint = tk.BooleanVar(value=bool(st['spread'])), tk.BooleanVar(value=bool(st['paint']))
         self._check(R, 'Teile nebeneinander auf die Platte stellen', self.v_spread, lambda: self.st.update(spread=self.v_spread.get()), self.rw)
-        self._check(R, 'Teile in ihren Farben (sonst wie vorher)', self.v_paint, lambda: self.st.update(paint=self.v_paint.get()), self.rw)
+        self.c_paint = self._check(R, 'Teile in ihren Farben (sonst wie vorher)', self.v_paint, self._paint_set, self.rw)
+
+    def _paint_set(self):
+        self.st['texture' if self.s is not None and self.s.colorful else 'paint'] = self.v_paint.get()
+
+    def _paint_show(self):
+        """Figur mit eigenen Farben: der Haken fragt, ob sie bleiben (Vorgabe ja). Sonst: jedes Teil in seiner Farbe"""
+        own = self.s.colorful
+        self.c_paint.configure(text=T('Farben der Figur behalten (sonst je Teil eine Farbe)' if own else 'Teile in ihren Farben (sonst wie vorher)'))
+        self.v_paint.set(bool(self.st['texture' if own else 'paint']))
+
+    def keep_colors(self):
+        return bool(self.st['texture']) if self.s.colorful else not self.st['paint']
+
+    def set_keep(self, on):
+        self.st.update({'texture': bool(on)} if self.s.colorful else {'paint': not on})
+        self._paint_show()
 
     def _build_grow(self):
         """Groessenvorschlag: unten ueber der 3D-Ansicht, nur sichtbar, wenn es irgendwo eng ist"""

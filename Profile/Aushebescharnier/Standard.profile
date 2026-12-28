@@ -1,9 +1,9 @@
 {
-  "app": "0.189.0",
+  "app": "0.189.1",
   "format": "HoneyCAD-Profil",
   "generator": "Aushebescharnier",
   "name": "Standard",
-  "saved": "2026-12-28 22:53:18",
+  "saved": "2026-12-28 23:30:00",
   "settings": {
     "angle": 180.0,
     "color": "#9aa0ab",

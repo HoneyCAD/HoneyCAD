@@ -2,6 +2,10 @@ HoneyCAD - Changes
 ==================
 (Latest version first. Only new features and important changes, each described briefly. German version: ChangeLog_DE.txt)
 
+0.189.1 - 2026-12-28
+- Split object: figures with a texture or colours of their own now keep them when you apply. Until now every part got a single colour. If you
+  still want that, untick “Keep the colours of the figure” under “When applying”.
+
 0.189.0 - 2026-12-28
 - Split object: new tool “Magic brush” (key M) for small details such as eyes, emblems, buckles or shoelaces. One click or a short stroke is
   enough, the edge is found, sharp or soft. It only marks. Shift + click removes what spilled over, “Smaller” and “Bigger” switch the edge,

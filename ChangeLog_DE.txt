@@ -2,6 +2,10 @@ HoneyCAD - Änderungen
 =====================
 (Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben. Englische Fassung: ChangeLog_EN.txt)
 
+0.189.1 - 2026-12-28
+- Objekt separieren: Figuren mit Textur oder eigenen Farben behalten sie beim Übernehmen. Bisher bekam jedes Teil eine einzige Farbe. Wer das
+  weiterhin möchte, nimmt unter „Beim Übernehmen“ den Haken bei „Farben der Figur behalten“ weg.
+
 0.189.0 - 2026-12-28
 - Objekt separieren: neues Werkzeug „Magischer Pinsel“ (Taste M) für kleine Details wie Augen, Embleme, Schnallen oder Schnürsenkel. Ein
   Klick oder kurzer Strich genügt, der Rand wird gefunden, scharf oder weich. Es wird nur markiert. Umschalt + Klick nimmt Übergelaufenes

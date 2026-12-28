@@ -71,6 +71,7 @@ class SepTools:
         self.s = s
         s.plate = tuple(app.plane)
         self._magic_panel()
+        self._paint_show()
         s.together = bool(self.st['pairs'])
         self.show_own(self.st['own'])
         v.on_hint = self.say
@@ -958,7 +959,7 @@ class SepTools:
             self.close()
             return None
         try:
-            out = self._wait(lambda: commit.to_project(self.api, self.s, self.st['spread'], not self.st['paint'], self.laid))
+            out = self._wait(lambda: commit.to_project(self.api, self.s, self.st['spread'], self.keep_colors(), self.laid))
         except Exception as ex:   # noqa
             from tkinter import messagebox
             import traceback

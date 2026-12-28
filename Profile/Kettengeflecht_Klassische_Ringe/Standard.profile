@@ -1,9 +1,9 @@
 {
-  "app": "0.189.0",
+  "app": "0.189.1",
   "format": "HoneyCAD-Profil",
   "generator": "Kettengeflecht_Klassische_Ringe",
   "name": "Standard",
-  "saved": "2026-12-28 22:53:18",
+  "saved": "2026-12-28 23:30:00",
   "settings": {
     "bar": 1.5,
     "chamfer": true,

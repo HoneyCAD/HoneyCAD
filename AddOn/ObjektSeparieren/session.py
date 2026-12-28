@@ -136,7 +136,7 @@ class Session(Marks):
         """later: das Modell erst in start() lesen (Fenster: bis loaded gibt es noch keine Figuren)"""
         self.obj, self.name = obj, obj.name or ''
         self.color = obj.color
-        self.cols = None
+        self.cols = self._many = None                             # Farbe je Dreieck; sind es mehrere?
         self.opt = dict(bd.OPT, **(options or {}))
         self.figs, self.note = [], ''
         self.undo, self.redo = [], []
@@ -295,6 +295,13 @@ class Session(Marks):
             return None
         t = np.array([rgb(c or self.color) for c in k], np.float32)
         return t[np.fromiter((k[c] for c in self.cols), np.int64, len(self.cols))[g.src]]
+
+    @property
+    def colorful(self):
+        """Hat das Modell eigene Farben (Textur, bemalt), also mehr als eine?"""
+        if self._many is None and self.loaded:
+            self._many = self.cols is not None and len({c or self.color for c in self.cols}) > 1
+        return bool(self._many)
 
     def own_colors(self, i):
         """Farben des Modells je Punkt der Figur i, wie sie jetzt ist, (n, 3) von 0 bis 1 oder None"""

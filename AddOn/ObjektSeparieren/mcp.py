@@ -1140,7 +1140,7 @@ def t_face(_a, pixel=None, point=None, radius=None, direction=None, add=False, p
     return out
 
 
-def t_finish(api, apply=True, layout=None, colors='parts'):
+def t_finish(api, apply=True, layout=None, colors=None):
     global _p
     p = _cur()
     s = p.s
@@ -1157,11 +1157,13 @@ def t_finish(api, apply=True, layout=None, colors='parts'):
         _p = None
         return {'applied': False, 'note': note}
     layout = layout or ('print' if p.oriented() else 'assembled')
-    spread, keep = layout == 'on_plate', colors == 'original'
+    spread, keep = layout == 'on_plate', s.colorful if colors is None else colors == 'original'
     if layout == 'print':
         t_orient(api, return_view=False)
     if p.win is not None:
-        p.win.st.update(spread=spread, paint=not keep)
+        p.win.st.update(spread=spread)
+        if colors is not None:
+            p.win.set_keep(keep)
         p.win.laid = layout == 'print'
         new = p.win.apply()
         if new is None:
@@ -1269,5 +1271,5 @@ def register(api):
         t_face, title='Gesicht')
     add('split_undo', 'Schritte zurücknehmen (redo=true: wiederholen).', S({'steps': {'type': 'integer', 'minimum': 1, 'maximum': 60}, 'redo': yes, 'marks': dict(yes, description='nur Schritte von split_mark')}), t_undo, title='Schritt zurück')
     add('split_finish', 'fertig: Teile als eigene Objekte ins Projekt übernehmen (apply=false: verwerfen). layout "assembled" = zusammengesetzt am alten Platz, "on_plate" = nebeneinander auf der '
-        'Platte, "print" = für den Druck ausgerichtet wie split_orient (Standard, wenn schon ausgerichtet); colors "parts" = jedes Teil seine Farbe, "original" = wie vorher.',
+        'Platte, "print" = für den Druck ausgerichtet wie split_orient (Standard, wenn schon ausgerichtet); colors "parts" = jedes Teil seine Farbe, "original" = wie vorher (Standard bei Figuren mit eigenen Farben, sonst "parts").',
         S({'apply': yes, 'layout': {'type': 'string', 'enum': ['assembled', 'on_plate', 'print']}, 'colors': {'type': 'string', 'enum': ['parts', 'original']}}), t_finish, title='Übernehmen')

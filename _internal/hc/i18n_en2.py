@@ -5687,6 +5687,7 @@ EN2.update({
     '%d Figuren sind zu schmal für einen Steckzapfen, sie werden nur aufgeklebt.':
         '%d figures are too narrow for a peg, they are only glued on.',
     '%s ml für alle Figuren': '%s ml for all figures',
+    'Aus einem Stück': 'One piece',
     'Mit %s × %s mm passt das nicht auf die Druckplatte (%s × %s mm). Kleinere Figuren oder weniger davon wählen.':
         'At %s × %s mm this does not fit on the print bed (%s × %s mm). Choose smaller figures or fewer of them.',
     '%s × %s mm, %s mm hoch, %s ml': '%s × %s mm, %s mm high, %s ml',

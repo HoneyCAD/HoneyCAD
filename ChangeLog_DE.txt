@@ -2,6 +2,9 @@ HoneyCAD - Änderungen
 =====================
 (Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben. Englische Fassung: ChangeLog_EN.txt)
 
+0.188.1 - 2026-12-28
+- Englische Oberfläche: Der Knopf „Aus einem Stück“ im Fenster „Flache Gussform“ heißt jetzt richtig „One piece“.
+
 0.188.0 - 2026-12-28
 - Neu unter „Gussform“: „Flache Gussform (Hochrelief)“. Aus einer oder mehreren 3D-Figuren werden Figuren mit flacher Rückseite und allen
   Feinheiten, dazu eine Gießwanne für Silikon. Die Figuren werden auf quadratische Zapfen gesteckt. Schweif und Flügel, die weit hinten

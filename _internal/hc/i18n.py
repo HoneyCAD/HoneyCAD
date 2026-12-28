@@ -553,6 +553,7 @@ HELP_EN = (
 )
 
 _SPEC = re.compile(r'%[-+ #0]*\d*(?:\.\d+)?[sdgfi]|%%')
+_NUM = r'([\s\d.,+\-−]*?(?:e[-+]?\d+)?)'      # Platz fuer %d, %g, %.1f: nur Zahlen, sonst wuerde aus „Aus einem Stück“ ein halber Text („%d Stück“)
 _pat = None
 _cache = {}
 _active = False
@@ -573,7 +574,7 @@ def _build_patterns():
                 if specs[i] == '%%':
                     rx += '%'
                 else:
-                    rx += '(.*?)'
+                    rx += '(.*?)' if specs[i][-1] == 's' else _NUM
                     gi += 1
         enparts = _SPEC.split(en)
         enspecs = _SPEC.findall(en)

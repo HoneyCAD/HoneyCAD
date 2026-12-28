@@ -1,9 +1,9 @@
 {
-  "app": "0.188.0",
+  "app": "0.188.1",
   "format": "HoneyCAD-Profil",
   "generator": "Druckknopf",
   "name": "Standard",
-  "saved": "2026-12-28 03:15:12",
+  "saved": "2026-12-28 03:55:42",
   "settings": {
     "base_t": 1.6,
     "color": "#8cc84b",

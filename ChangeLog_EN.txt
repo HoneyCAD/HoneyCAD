@@ -2,6 +2,9 @@ HoneyCAD - Changes
 ==================
 (Latest version first. Only new features and important changes, each described briefly. German version: ChangeLog_DE.txt)
 
+0.188.1 - 2026-12-28
+- English interface: the button in the “Flat mold” window now correctly reads “One piece”.
+
 0.188.0 - 2026-12-28
 - New under “Mold”: “Flat mold (high relief)”. Turns one or more 3D figures into figures with a flat back and all their details, plus a
   casting tray for silicone. The figures plug onto square pegs. Tails and wings far at the back move forward. The finished silicone is the

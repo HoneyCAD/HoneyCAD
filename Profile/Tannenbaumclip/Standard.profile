@@ -1,9 +1,9 @@
 {
-  "app": "0.187.1",
+  "app": "0.188.0",
   "format": "HoneyCAD-Profil",
   "generator": "Tannenbaumclip",
   "name": "Standard",
-  "saved": "2026-12-27 12:16:05",
+  "saved": "2026-12-28 03:15:12",
   "settings": {
     "color": "#9aa0ab",
     "fin_a": 30.0,

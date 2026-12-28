@@ -2,6 +2,13 @@ HoneyCAD - Changes
 ==================
 (Latest version first. Only new features and important changes, each described briefly. German version: ChangeLog_DE.txt)
 
+0.188.0 - 2026-12-28
+- New under “Mold”: “Flat mold (high relief)”. Turns one or more 3D figures into figures with a flat back and all their details, plus a
+  casting tray for silicone. The figures plug onto square pegs. Tails and wings far at the back move forward. The finished silicone is the
+  mold for plaster, wax or chocolate.
+- Relief from picture shows many more details: the AI looks more closely, so face, hair and folds become real shapes (slider “Emphasize fine
+  shapes”). A button matches the details to the width. Existing reliefs stay as they are.
+
 0.187.1 - 2026-12-27
 - Connectors adjusted after the first test print: T-profile and puzzle connector slide together easily, the T-profile has a springy catch and
   can be opened again by hand. The bayonet lock turns more easily and clicks in more gently. The dovetail holds a little more firmly.

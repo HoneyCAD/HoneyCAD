@@ -888,6 +888,44 @@ class McpTools:
         return dict(self._info(new, True), hollow={'wall': w, 'open_sides': sides, 'edges': edges, 'stack_height': sh,
                                                    'frame': frame, 'feature': bool(feat)})
 
+    @tool('make_flat_mold', 'Flache Gussform (Hochrelief): schneidet eine oder mehrere 3D-Figuren hinten flach und stellt sie in eine offene '
+          'Gießwanne für Silikon. Das ausgehärtete Silikon ist dann die Form für Gips, Wachs oder Schokolade. ids = die Figuren, oder ein Teil '
+          'einer schon gemachten flachen Gussform: dann werden deren Einstellungen mit params geändert und alle Teile an ihrer Stelle ersetzt. '
+          'params (alles freiwillig): what mold|figs (figs = nur die Figuren ohne Wanne), side front|back|left|right|top|bottom (Schauseite), '
+          'turn (Grad im Bild), fit keep|size, size (längste Seite in mm bei fit size), depth (Tiefe höchstens, % der Größe), auto (Schnitt an '
+          'der breitesten Stelle), keep (% von vorn bei auto false), back (Platz für Schweif oder Flügel hinter dem Schnitt, % der Größe, 0 = weg), thick '
+          '(Mindestdicke), fill (Überhänge auffüllen), count (jede Figur so oft), gap, join pins|one (Figuren einstecken oder aus einem Stück), '
+          'tol (Toleranz am Zapfen), shape wave|rect, sil_wall, sil_top, wall, floor, mark, grip, fill_text, density.',
+          S({'ids': IDS, 'params': {'type': 'object'}}, ['ids']), title='Flache Gussform')
+    def t_make_flat_mold(self, ids, params=None):
+        from . import flatbox as fb
+        app = self.app
+        figs, info = app._fb_resolve(self._objs(ids))
+        if not figs:
+            raise ToolError('Die Figuren dieser Gussform gibt es nicht mehr' if info else 'Es ist keine Figur gewählt.')
+        params = params or {}
+        if not isinstance(params, dict):
+            raise ToolError('params muss ein Objekt sein, z. B. {"size": 60}')
+        for k, v in params.items():
+            if k not in fb.DEF or k == 'rot':
+                raise ToolError('Einstellung "%s" gibt es nicht. Erlaubt: %s' % (k, ', '.join(q for q in fb.DEF if q != 'rot')))
+            if k in fb.LIMITS and not (isinstance(v, (int, float)) and fb.LIMITS[k][0] <= v <= fb.LIMITS[k][1]):
+                raise ToolError('%s muss zwischen %g und %g liegen' % ((k,) + tuple(fb.LIMITS[k])))
+        d = fb.norm(dict(info.get('defn') or {} if info else app._fb_start(figs), **params))
+        for k, v in params.items():
+            if isinstance(v, str) and d[k] != v:
+                raise ToolError('%s: "%s" gibt es nicht' % (k, v))
+        app._flatbox_close()
+        try:
+            r = app._fb_calc(app._fb_inputs(figs), d, app.plane)
+        except (fb.FlatError, hw.HollowError) as ex:
+            raise ToolError(str(ex))
+        app._fb_set = info.get('set') if info else None
+        made = app.flatbox_add(figs, r)
+        self._after(made)
+        return dict(objects=[self._info(o) for o in made], facts=dict(r['facts']), notes=r['notes'], silicone_ml=round(r['sil_ml'], 1),
+                    cast_ml=round(r['cast_ml'], 1), params={k: v for k, v in r['d'].items() if k != 'rot'})
+
     @tool('make_lid', 'Macht einen Deckel für einen oben offenen Körper (vorher hollow_object mit open_sides ["top"]). Der Deckel folgt dem '
           'Umriss und der Öffnung und liegt danach umgedreht (Platte unten) 10 mm rechts neben dem Körper. type: plug (Lippe in der '
           'Öffnung), cap (übergestülpt), both, flat, screw (Gewinde außen), screwin (Gewinde in der Öffnung), bayonet, slide '

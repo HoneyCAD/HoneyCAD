@@ -2,6 +2,13 @@ HoneyCAD - Änderungen
 =====================
 (Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben. Englische Fassung: ChangeLog_EN.txt)
 
+0.188.0 - 2026-12-28
+- Neu unter „Gussform“: „Flache Gussform (Hochrelief)“. Aus einer oder mehreren 3D-Figuren werden Figuren mit flacher Rückseite und allen
+  Feinheiten, dazu eine Gießwanne für Silikon. Die Figuren werden auf quadratische Zapfen gesteckt. Schweif und Flügel, die weit hinten
+  liegen, rücken nach vorn. Das fertige Silikon ist die Form für Gips, Wachs oder Schokolade.
+- Relief aus Bild zeigt deutlich mehr Einzelheiten: Die KI sieht genauer hin, Gesicht, Haare und Falten werden echte Formen (Regler „Feine
+  Formen herausheben“). Ein Knopf passt die Details an die Breite an. Vorhandene Reliefs bleiben, wie sie sind.
+
 0.187.1 - 2026-12-27
 - Steckverbinder nach dem ersten Probedruck angepasst: T-Profil und Puzzle-Verbinder schieben sich leicht ineinander, das T-Profil hat eine
   federnde Raste und geht von Hand wieder auf. Der Bajonettverschluss dreht sich leichter und rastet sanfter ein. Der Schwalbenschwanz hält

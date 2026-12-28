@@ -111,7 +111,7 @@ class MoldMixin:
                 self.nein('Gussform: das Objekt dieser Form gibt es nicht mehr - wähle ein Objekt für eine neue Form')
                 return
             o = src
-        for closer in ('_hollow_close', '_lid_close', '_negmold_close'):
+        for closer in ('_hollow_close', '_lid_close', '_negmold_close', '_flatbox_close'):
             if hasattr(self, closer):
                 getattr(self, closer)()
         for other, close in (('_mech_win', '_mech_close'), ('_sign_win', '_sign_close'), ('_chain_win', '_chain_close')):

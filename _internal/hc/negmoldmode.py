@@ -357,7 +357,7 @@ class NegMoldMixin:
                 self.nein('Negative Gussform: die Figur dieser Form gibt es nicht mehr - wähle eine Figur für eine neue Form')
                 return
             o = src
-        for closer in ('_hollow_close', '_lid_close', '_mold_close', '_stamp_close'):
+        for closer in ('_hollow_close', '_lid_close', '_mold_close', '_flatbox_close', '_stamp_close'):
             if hasattr(self, closer):
                 getattr(self, closer)()
         for other, close in (('_mech_win', '_mech_close'), ('_sign_win', '_sign_close'), ('_chain_win', '_chain_close')):

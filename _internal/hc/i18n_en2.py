@@ -5651,3 +5651,108 @@ EN2.update({
     'Stecker Ø %s mm, Bohrung Ø %s mm': 'Plug Ø %s mm, bore Ø %s mm',
     'rund %s N am Rand': 'about %s N at the rim',
 })
+
+# 0.188.0 Flache Gussform (Hochrelief), feinere KI-Tiefe
+EN2.update({
+    'Vorn': 'Front',
+    'Gießwanne': 'Casting tray',
+    'Nur die Figuren': 'Figures only',
+    'Wie im Entwurf': 'As in the design',
+    'Alle gleich groß': 'All the same size',
+    'Folgt den Figuren': 'Follows the figures',
+    'Einstecken': 'Plug in',
+    'Was ist ein Hochrelief?': 'What is a high relief?',
+    'Drucken': 'Printing',
+    '• Die Figur steht mit ihrer echten Tiefe heraus und ist nur hinten flach. Ein Flachrelief aus einem Bild ist dagegen stark zusammengedrückt.\n• Teile, die weit hinten liegen (Schweif, Flügel), holt das Programm nach vorn, damit sie dick genug werden.\n• Die Feinheiten kommen direkt aus deiner 3D-Figur. Je feiner die Figur modelliert ist, desto feiner wird der Guss.':
+        '• The figure stands out with its real depth and is only flat at the back. A low relief made from a picture is strongly compressed instead.\n• Parts far at the back (tail, wings) are brought forward so that they become thick enough.\n• The fine details come straight from your 3D figure. The finer the figure is modelled, the finer the cast.',
+    '• Liegend, wie es im Entwurf liegt, mit 0.08 bis 0.12 mm Schichthöhe. Stützen sind mit „Überhänge auffüllen“ nicht nötig.\n• Eine feinere Düse (0.2 mm) bringt bei kleinen Figuren sichtbar mehr als eine dünnere Schicht.\n• PLA und PETG gehen beide.':
+        '• Lying flat as placed in the design, with a layer height of 0.08 to 0.12 mm. With “Fill overhangs” no supports are needed.\n• For small figures a finer nozzle (0.2 mm) visibly helps more than a thinner layer.\n• PLA and PETG both work.',
+    'Figuren einstecken': 'Plugging in the figures',
+    '• Die Figuren druckst du fein, die Wanne schnell und grob. Hinten in jeder Figur ist eine quadratische Tasche, am Boden der Wanne der passende Zapfen.\n• Eine Ecke ist abgeschrägt: So passt jede Figur nur richtig herum.\n• Klebe die Figuren beim Einstecken fest, zum Beispiel mit Heißkleber, und der Rand soll dicht aufliegen. Sonst läuft Silikon darunter.':
+        '• Print the figures finely and the tray quickly and coarsely. The back of every figure has a square pocket, the floor of the tray has the matching peg.\n• One corner is cut off, so each figure only fits the right way round.\n• Glue the figures while plugging them in, for example with hot glue, and make sure the edge sits tight. Otherwise silicone runs underneath.',
+    'Silikon gießen': 'Pouring the silicone',
+    '• Wanne waagerecht stellen. Silikon in dünnem Strahl in eine Ecke laufen lassen, bis es von selbst über die Figuren fließt.\n• Bis zur Stufe innen auffüllen und aushärten lassen, dann am Rand lösen und herausziehen.\n• Silikon nicht auf Teile aus dem Resin-Drucker gießen, dort härtet es oft nicht aus.':
+        '• Place the tray level. Let the silicone run into one corner in a thin stream until it flows over the figures by itself.\n• Fill up to the step inside and let it cure, then loosen it at the rim and pull it out.\n• Do not pour silicone onto resin-printed parts, it often does not cure there.',
+    'In die Silikonform gießen': 'Casting into the silicone mold',
+    '• Gips, Wachs, Seife, Beton oder Gießharz. Erst eine dünne Schicht einpinseln, dann auffüllen: So bleiben keine Blasen an den Feinheiten.\n• Für Schokolade und andere Lebensmittel nur Silikon nehmen, das dafür zugelassen ist.':
+        '• Plaster, wax, soap, concrete or casting resin. Brush in a thin layer first, then fill up: that keeps bubbles away from the details.\n• For chocolate and other food only use silicone that is approved for it.',
+    'Von der Figur bleibt mit diesen Einstellungen nichts übrig.': 'Nothing is left of the figure with these settings.',
+    'Es ist keine Figur gewählt.': 'No figure is selected.',
+    'Wanne': 'Tray',
+    'Blick': 'View',
+    'Die Figur ist mit %s mm zu klein. Stelle „Alle gleich groß“ ein und wähle die Größe.':
+        'At %s mm the figure is too small. Choose “All the same size” and set the size.',
+    'Die Figur ist mit %s mm zu groß. Stelle „Alle gleich groß“ ein und wähle die Größe.':
+        'At %s mm the figure is too large. Choose “All the same size” and set the size.',
+    '%d Figuren sind zu schmal für einen Steckzapfen, sie werden nur aufgeklebt.':
+        '%d figures are too narrow for a peg, they are only glued on.',
+    '%s ml für alle Figuren': '%s ml for all figures',
+    'Mit %s × %s mm passt das nicht auf die Druckplatte (%s × %s mm). Kleinere Figuren oder weniger davon wählen.':
+        'At %s × %s mm this does not fit on the print bed (%s × %s mm). Choose smaller figures or fewer of them.',
+    '%s × %s mm, %s mm hoch, %s ml': '%s × %s mm, %s mm high, %s ml',
+    '„%s“ zerfällt in %d Stücke. Mehr „Dahinter Liegendes nach vorn holen“ oder ein anderer Schnitt verbindet sie.':
+        '“%s” falls into %d pieces. More “Bring parts behind forward” or a different cut joins them.',
+    '%d g außen, %d ml innen': '%d g outside, %d ml inside',
+    'In der Wanne': 'In the tray',
+    'Rückseite': 'Back side',
+    'Was entstehen soll': 'What to make',
+    'Eine Wanne für Silikon, darin eine oder mehrere Figuren. Das fertige Silikonstück ist dann die Form für Gips, Wachs oder Schokolade.':
+        'A tray for silicone with one or more figures in it. The finished piece of silicone is then the mold for plaster, wax or chocolate.',
+    'Nur die Figuren mit flacher Rückseite, zum Beispiel als Wandbild oder für einen Magneten.':
+        'Only the figures with a flat back, for example as wall art or for a magnet.',
+    'Schauseite': 'Side to show',
+    'Diese Seite der Figur zeigt später nach oben, die Seite dahinter wird flach. „Aktuellen Blick übernehmen“ zeigt sie so, wie du sie gerade im Entwurf siehst.':
+        'This side of the figure will face up, the side behind it becomes flat. “Use current view” shows it the way you see it in the design right now.',
+    'Im Bild drehen': 'Turn in the picture',
+    'Längste Seite jeder Figur': 'Longest side of each figure',
+    'Tiefe der Vorderseite höchstens (von der Größe)': 'Depth of the front at most (of the size)',
+    'Weniger Tiefe spart Silikon. Die Figur wird dann gleichmäßig flacher, ihre Feinheiten bleiben.':
+        'Less depth saves silicone. The figure then becomes evenly flatter, its fine details stay.',
+    'Automatisch an der breitesten Stelle': 'Automatically at the widest point',
+    'So viel bleibt von vorn gesehen': 'This much stays, seen from the front',
+    'Dahinter Liegendes nach vorn holen (von der Größe)': 'Bring parts behind forward (of the size)',
+    'Schweif, Flügel oder Füße hinter dem Schnitt rücken nach vorn und bekommen so viel Platz. Mehr macht sie dicker, 0 schneidet sie weg.':
+        'Tail, wings or feet behind the cut move forward and get this much room. More makes them thicker, 0 cuts them off.',
+    'Mindestdicke überall': 'Minimum thickness everywhere',
+    'Überhänge auffüllen (druckt ohne Stützen)': 'Fill overhangs (prints without supports)',
+    'Ohne Auffüllen bleiben echte Hinterschneidungen. Der Druck braucht dann Stützen, und das Silikon sitzt fester.':
+        'Without filling, real undercuts remain. The print then needs supports and the silicone grips more tightly.',
+    'Jede Figur so oft': 'Copies of each figure',
+    'Abstand der Figuren (Silikon dazwischen)': 'Distance between figures (silicone in between)',
+    'Jede Figur hat hinten eine quadratische Tasche, in der Wanne steht der passende Zapfen. Figuren einstecken und festkleben, dann läuft kein Silikon darunter.':
+        'Every figure has a square pocket at the back, the tray has the matching peg. Plug the figures in and glue them, then no silicone runs underneath.',
+    'Figuren und Wanne werden zusammen gedruckt. Nichts muss geklebt werden, dafür druckt auch die Wanne so fein wie die Figuren.':
+        'Figures and tray are printed together. Nothing has to be glued, but the tray is then printed as finely as the figures.',
+    'Toleranz am Zapfen': 'Tolerance at the peg',
+    'Silikon über der höchsten Stelle': 'Silicone above the highest point',
+    'Wand der Wanne': 'Tray wall',
+    'Boden der Wanne': 'Tray floor',
+    'Griff an der Seite': 'Handle at the side',
+    'Füllmenge aufdrucken': 'Print the fill amount',
+    'Aktuellen Blick übernehmen': 'Use current view',
+    'Flache Gussform': 'Flat mold',
+    'Flache Gussform – so klappt es': 'Flat mold – how to do it',
+    'Flache Gussform (Hochrelief)': 'Flat mold (high relief)',
+    'Figuren mit flacher Rückseite in einer Wanne für Silikon': 'Figures with a flat back in a tray for silicone',
+    'Flache Gussform: zuerst eine oder mehrere 3D-Figuren wählen': 'Flat mold: first select one or more 3D figures',
+    'Flache Gussform: höchstens 24 Figuren auf einmal': 'Flat mold: at most 24 figures at once',
+    'Die Figur wird an der breitesten Stelle geteilt: Vorn bleibt ihre echte Tiefe mit allen Feinheiten, hinten wird sie flach. So ein Bild heißt Hochrelief.':
+        'The figure is cut at its widest point: the front keeps its real depth with all details, the back becomes flat. This kind of image is called a high relief.',
+    'Flache Gussform: %d Teile liegen druckfertig rechts neben den Figuren':
+        'Flat mold: %d parts lie ready to print to the right of the figures',
+    'Flache Gussform: die Figuren dieser Form gibt es nicht mehr - wähle Figuren für eine neue Form':
+        'Flat mold: the figures of this mold no longer exist - select figures for a new mold',
+    'Flache Gussform entsteht …': 'Making the flat mold …',
+    '%s Hochrelief': '%s high relief',
+    '„%s“ ist nicht geschlossen. Schließe oder repariere die Figur zuerst.':
+        '“%s” is not closed. Close or repair the figure first.',
+    'Gussform: erst ein Objekt wählen - positiv: geteilter Block mit Rand, Steckern und Gießlöchern zum Ausgießen; negativ: Silikonhaut um eine Figur mit zwei Formhälften, Grundplatte, Klemmen und Klammern (Fenster mit Vorschau und X-Ray); flach: eine oder mehrere Figuren mit flacher Rückseite in einer Wanne für Silikon; Relief aus Bild: Gussform für ein Wandbild, dafür muss nichts gewählt sein':
+        'Mold: select an object first - positive: split block with rim, pins and pouring holes for casting; negative: silicone skin around a figure with two mold halves, base plate, clamps and clips (window with preview and X-ray); flat: one or more figures with a flat back in a tray for silicone; relief from picture: mold for wall art, nothing has to be selected for it',
+    'Die KI sieht genauer hin (mehr echte Einzelheiten)': 'The AI looks more closely (more real details)',
+    'Die KI schätzt die Tiefe dann zusätzlich in vergrößerten Ausschnitten. Gesicht, Haare und Falten werden echte Formen. Das dauert einmal je neuem Bild etwa 5 bis 20 Sekunden.':
+        'The AI then also estimates the depth in enlarged sections. Face, hair and folds become real shapes. This takes about 5 to 20 seconds once per new picture.',
+    'Details an die Breite anpassen': 'Match details to the width',
+    'Feine Formen herausheben': 'Emphasize fine shapes',
+    'Einzelheiten wachsen nicht mit der Breite mit. Zu %s mm Breite passen rund %s mm feine Formen und Details.':
+        'Details do not grow with the width. A width of %s mm suits about %s mm of fine shapes and details.',
+})

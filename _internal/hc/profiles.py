@@ -298,12 +298,13 @@ def free_name(gen, base='Profil'):
 # ------------------------------------------------------------------ alle Generatoren (EXE-Bau, Tests)
 def catalog():
     """[(Ordner, Titel, Vorgaben)] aller Generatoren mit Profilen - die Vorgaben genau so, wie die Fenster sie speichern."""
-    from . import chainmail, hollow, mechgen, moldgen, negmold, stamp, svggen, textsign, valvecalc
+    from . import chainmail, flatbox, hollow, mechgen, moldgen, negmold, stamp, svggen, textsign, valvecalc
     out = [(folder_name(lab), lab, mechgen.norm({'style': st})) for st, lab in mechgen.STYLES]
     out += [chain_gen(st) + (chain_defaults(st),) for st, _lab in chainmail.STYLES]
     out += [('SVG_Generator', 'SVG Generator', svggen.profile_defaults()),
             ('Gussform_positiv', 'Gussform (positiv)', strip(moldgen.norm({}), MOLD_KEEP)),
             ('Gussform_negativ', 'Negative Gussform', strip(negmold.norm({}), NEGMOLD_KEEP)),
+            ('Gussform_flach', 'Flache Gussform', strip(flatbox.norm({}), FLATBOX_KEEP)),
             ('Stempel', 'Stempel', stamp.norm({})),
             ('Ventilkappe_in_Figur', 'Ventilkappe in Figur einbauen', strip(valvecalc.norm({}), VALVE_KEEP)),
             ('Text-Schild', 'Text-Schild', textsign.norm({})),
@@ -334,6 +335,7 @@ def chain_defaults(style):
 # Werte, die zum Objekt gehoeren (Lage von Schnitten, Loechern, Noppen) - nicht im Profil, beim Laden bleiben sie
 MOLD_KEEP = ('cut', 'cut2', 'holes')
 NEGMOLD_KEEP = ('cut', 'knobs')
+FLATBOX_KEEP = ('rot',)
 VALVE_KEEP = ('cut', 'dx', 'dy')
 
 

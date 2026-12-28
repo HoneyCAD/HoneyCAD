@@ -64,7 +64,7 @@ class CutterMixin:
         except hw.HollowError as ex:
             self.hint('Zerschneider: ' + T(str(ex)))
             return None
-        for closer in ('_hollow_close', '_lid_close', '_mold_close', '_negmold_close', '_stamp_close', '_valve_close'):
+        for closer in ('_hollow_close', '_lid_close', '_mold_close', '_negmold_close', '_flatbox_close', '_stamp_close', '_valve_close'):
             f = getattr(self, closer, None)                      # andere Werkzeug-Fenster schliessen (wie die Gussformen)
             if f is not None:
                 try:

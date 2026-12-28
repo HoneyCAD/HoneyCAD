@@ -319,6 +319,14 @@ class VaseMixin:
             return False
         return True
 
+    def relief_fit(self):
+        """Knopf "Details an die Breite anpassen" (Relief aus Bild)"""
+        from . import reliefcalc
+        if self._mech_win is None:
+            return
+        self._mech_def = mg.norm(dict(self._mech_def, **reliefcalc.size_fit(self._mech_def)))
+        self._mech_touch(True)
+
     def relief_trim(self):
         """Knopf "Leeren Rand abschneiden" (Relief aus Bild): Zuschnitt auf das Motiv mit etwas Rand"""
         from . import reliefcalc

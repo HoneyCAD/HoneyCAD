@@ -1269,7 +1269,7 @@ FIELDS['dice'] = [
 
 
 # ------------------------------------------------------------------ Relief aus Bild (seit 0.184.0, Rechnung hc.reliefcalc)
-DEF['relief'] = dict(kind='pos', img='', img_name='', width=100.0, look='form', rise=15.0, puff=50.0, near=0.0, brim=6.0, ink=1.0, faint=40.0, back=2.0, depth=3.0, bg='flat', bg_tol=12.0, bg_in=False, speck=2.0, lift=25.0, smooth=0.4,
+DEF['relief'] = dict(kind='pos', img='', img_name='', width=100.0, look='form', rise=15.0, puff=50.0, close=True, carve=1.0, near=0.0, brim=6.0, ink=1.0, faint=40.0, back=2.0, depth=3.0, bg='flat', bg_tol=12.0, bg_in=False, speck=2.0, lift=25.0, smooth=0.4,
                      detail=30.0, steep=70.0, outline='rect', corner=0.0, margin=3.0, stand='plate', thick=5.0, foot=25.0, lean=3.0, lay_p='one', lay_n='flat',
                      wall=5.0, floor=2.0, wall_n=3.0, sil_wall=8.0, sil_floor=8.0, mark=2.0, fill_text=True, density=1.1, draft=5.0, color='#f2b632', fine=2,
                      im_rot=0, im_flip=False, im_crop_l=0.0, im_crop_r=0.0, im_crop_t=0.0, im_crop_b=0.0, im_auto=True, im_bright=0.0, im_contrast=0.0,
@@ -1297,11 +1297,16 @@ FIELDS['relief'] = [
     _sl('width', 'Breite des Bildes', 20.0, 400.0, 1.0, nd=1),
     _hd('Relief'), _ch('look', rlf.LOOKS, 3, rebuild=True), _nt(lambda d: T(rlf.ABOUT_LOOK[d['look']])),
     _nt(rlf.ai_text, when=_RL_LOOK('form', 'scene')),
+    _ck('close', 'Die KI sieht genauer hin (mehr echte Einzelheiten)', when=_RL_LOOK('form', 'scene')),
+    _nt(rlf.CLOSE_TEXT, when=_RL_LOOK('form', 'scene')),
     _sl('rise', 'Figur steht heraus um', 2.0, 60.0, 0.5, nd=2, when=_RL_LOOK('form')),
     _sl('rise', 'Höhe des Reliefs', 2.0, 60.0, 0.5, nd=2, when=_RL_LOOK('scene')),
     _sl('depth', 'Tiefe (Reliefhöhe)', 0.4, 15.0, 0.1, nd=2, when=_RL_LOOK('tone')),
+    _sl('carve', 'Feine Formen herausheben', 0.0, 8.0, 0.1, nd=2, when=lambda d: d.get('look') in ('form', 'scene') and d.get('close')),
     _sl('ink', 'Details herausheben', 0.0, 6.0, 0.1, nd=2, when=_RL_LOOK('form', 'scene')),
     _sl('faint', 'Schwache Details verstärken', 0.0, 100.0, 5.0, nd=0, unit='%', when=_RL_LOOK('form', 'scene')),
+    _nt(rlf.size_text, when=lambda d: rlf.size_text(d) != ''),
+    dict(t='button', label='Details an die Breite anpassen', act='relief_fit', when=lambda d: d.get('look') in ('form', 'scene')),
     _nt('Viele kleine Einzelheiten im Bild? 8 bis 10 mm Höhe und 1.5 bis 2.5 mm Details zeigen dann mehr als eine hohe Figur.',
         when=_RL_LOOK('form', 'scene')),
     _sl('puff', 'Wölbung', 0.0, 200.0, 5.0, nd=0, unit='%', when=_RL_LOOK('form', 'scene')),
@@ -1387,6 +1392,8 @@ def norm(defn):
     if st not in DEF:
         st = 'planet'
     o = default(st)
+    if st == 'relief' and 'faint' in defn and 'close' not in defn:        # gespeichert vor 0.188.0: soll so bleiben, wie es ist
+        o['close'] = False
     o.update({k: v for k, v in (defn or {}).items() if k in o})
     if 'img' in o:
         o['img'] = o['img'] if isinstance(o['img'], str) else ''

@@ -38,7 +38,7 @@ class MechMixin:
             return
         if self._mech_win is not None:
             self._mech_close(keep=True)
-        for closer in ('_hollow_close', '_lid_close'):
+        for closer in ('_hollow_close', '_lid_close', '_flatbox_close'):
             if hasattr(self, closer):
                 getattr(self, closer)()
         for other, close in (('_sign_win', '_sign_close'), ('_chain_win', '_chain_close')):

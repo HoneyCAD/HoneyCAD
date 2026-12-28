@@ -161,6 +161,9 @@ Es gibt acht Deckelarten: eingesteckt, übergestülpt, beidseitig, flach, aufges
 </tr>
 </table>
 
+**Flache Gussform (Hochrelief):** Eine oder mehrere 3D-Figuren bekommen eine flache Rückseite und werden in eine offene Wanne gesteckt. Silikon
+darüber gießen, abziehen, und du hast eine Form für Gips, Wachs oder Schokolade mit allen Feinheiten der Figur.
+
 ### Relief aus Bild
 <p align="center"><img src="docs/bilder/relief_aus_bild.webp" alt="Aus dem Bild der Biene wird ein Relief: Vorlage, fertiger Guss, positive Gussform und Silikonform" width="640"></p>
 
@@ -278,7 +281,7 @@ angesehen und mit eigenem Code umgesetzt; fremder Programmcode wurde nicht über
   Oberflächen, Einstellungen von Scharnieren, QR-Code und Hirth-Verzahnung.
 - **Blender** (Blender Foundation): topologische Kantenabrundung nach dem Prinzip des Bevel-Werkzeugs, Zerschneiden, Aufbau der
   Add-on-Verwaltung.
-- **Moldboxer**: Aufbau der negativen Gussform (Mittelstück, Dichtleisten, Füllstück, großer Einguss, Fließkanäle).
+- **Moldboxer**: Aufbau der negativen Gussform (Mittelstück, Dichtleisten, Füllstück, großer Einguss, Fließkanäle) und die Idee der flachen Gussform.
 - **HueForge**: Farbmischen über die Lichtdurchlässigkeit (TD) dünner Filamentschichten im Add-on CYMK Mischer.
 - **keeeal**, Modell „NASA Fabric Hexagons“ (Lizenz [CC BY](https://creativecommons.org/licenses/by/4.0/)): Bügel und Pfosten im
   Muster „HoneyCAD-Gewebe“ sind danach gebaut. Geändert haben wir die Mitte (Stern statt Ring), die Rohrdicke und die Maße.
@@ -448,6 +451,9 @@ There are eight kinds of lids: plug-in, slip-over, both, flat, screw-on, screw-i
 <td valign="top"><b>Negative mould</b><br>For a silicone mould: the figure stands on its base inside, and the silicone (blue here) fills the space around it.</td>
 </tr>
 </table>
+
+**Flat mould (high relief):** one or more 3D figures get a flat back and are plugged into an open tray. Pour silicone over them, peel it off, and
+you have a mould for plaster, wax or chocolate with all the details of the figure.
 
 ### Relief from image
 <p align="center"><img src="docs/bilder/relief_aus_bild.webp" alt="The picture of the bee becomes a relief: original, finished cast, positive mould and silicone mould" width="640"></p>

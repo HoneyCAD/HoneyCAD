@@ -101,6 +101,26 @@ def ai_text(_d=None):
     return how + ' ' + T('Eine Grafikkarte wird nicht gebraucht.')
 
 
+CLOSE_TEXT = ('Die KI schätzt die Tiefe dann zusätzlich in vergrößerten Ausschnitten. Gesicht, Haare und Falten werden echte Formen. '
+              'Das dauert einmal je neuem Bild etwa 5 bis 20 Sekunden.')
+
+
+def size_fit(d):
+    """Feine Formen und Zeichnung, die zur Breite passen (je 1 mm bei 100 mm) -> dict(carve, ink). Die Hoehe der Figur bleibt: Mehr davon macht
+    nur die Flanken breiter, und die verschlucken Haare und Schultern."""
+    v = min(6.0, max(0.3, round(0.1 * float(d['width'])) / 10.0))
+    return dict(carve=v, ink=v)
+
+
+def size_text(d):
+    """Hinweis, wenn die Einzelheiten fuer ein grosses Bild zu flach eingestellt sind: Sie sind feste Millimeter und wachsen nicht mit der Breite"""
+    v = size_fit(d)['ink']
+    if d.get('look') not in ('form', 'scene') or max(float(d['ink']), float(d['carve']) if d.get('close') else 0.0) >= 0.7 * v:
+        return ''
+    return T('Einzelheiten wachsen nicht mit der Breite mit. Zu %s mm Breite passen rund %s mm feine Formen und Details.') % (
+        _num(float(d['width']), 0), _num(v, 1))
+
+
 def example():
     """Beispiel, solange kein Bild gewaehlt ist: die Biene des Programms (eigenes Bild)"""
     if 'img' not in _EX:
@@ -265,7 +285,7 @@ def width_height(d):
     return W, W * A.shape[0] / A.shape[1]
 
 
-_HKEYS = ('img', 'width', 'look', 'rise', 'puff', 'near', 'brim', 'ink', 'faint', 'back', 'depth', 'bg', 'bg_tol', 'bg_in', 'speck', 'lift', 'smooth', 'detail', 'steep', 'fine', 'outline', 'margin') + vc.EDIT_KEYS
+_HKEYS = ('img', 'width', 'look', 'close', 'carve', 'rise', 'puff', 'near', 'brim', 'ink', 'faint', 'back', 'depth', 'bg', 'bg_tol', 'bg_in', 'speck', 'lift', 'smooth', 'detail', 'steep', 'fine', 'outline', 'margin') + vc.EDIT_KEYS
 
 
 def field(d):
@@ -312,7 +332,7 @@ def field(d):
     look = d['look']
     F = M = None
     if look != 'tone':
-        F, M, more = _near(raw, al, fig, d, nx, ny, cx)
+        F, M, more, D = _near(raw, al, fig, d, nx, ny, cx)
         notes += more
         look = 'scene' if M is None else 'form'
     G = _to_grid(G, nx, ny)
@@ -340,6 +360,11 @@ def field(d):
         line = _details(ink, full, 0.028 * max(W, Hm) / cx, float(d['faint']) / 100.0)
         if M is not None:                                        # zum Umriss hin laeuft die Zeichnung aus: glatte Flanken
             line = line * M * np.clip(nd.distance_transform_edt(np.pad(full, 1, mode='edge'))[1:-1, 1:-1] * cx / max(1.5, 0.4 * float(d['brim'])), 0.0, 1.0)
+        if D is not None and d.get('close') and float(d['carve']) > 0.0:
+            form = _shapes(D, full, max(W, Hm) / cx, float(d['faint']) / 100.0)
+            if M is not None:
+                form = form * M * np.clip(nd.distance_transform_edt(np.pad(full, 1, mode='edge'))[1:-1, 1:-1] * cx / max(1.5, 0.4 * float(d['brim'])), 0.0, 1.0)
+            F = F + form * float(d['carve']) / top
         H = _fit(F * top + line * float(d['ink']), full, top, M is None, cx)
         if M is not None:                                        # rundherum: das normale Relief aus hell und dunkel
             H = np.maximum(H, G * min(float(d['back']), top) * (1.0 - M))
@@ -374,6 +399,22 @@ def _details(A, M, s, faint):
         loc = np.sqrt(np.maximum(_mean_in(L * L, M, 1.6 * s), 0.0) + (0.3 * rms) ** 2)         # Rauschen in leeren Flaechen bleibt klein
         L = L * (rms / loc) ** faint
     return np.tanh(L / (2.2 * rms))
+
+
+def _shapes(D, M, ext, faint):
+    """Die feinen Formen aus der Tiefe der KI (Nase, Lippen, Lider, Straehnen, Falten), rund -1..1: in die echte Hoehe gestaucht waeren sie nur
+    wenige Zehntel hoch. Grosse Stufen (Arm vor Brust) zaehlen nicht mit, sonst entstuende daneben ein Graben."""
+    from scipy import ndimage as nd
+    lo, hi = np.percentile(D[M], [2.0, 98.0])
+    E = np.where(M, np.clip((D - lo) / max(1e-6, hi - lo), -0.2, 1.2), 0.0)
+    E = np.where(M, E, _mean_in(E, M, 0.02 * ext))
+    out = 0.0
+    for r, w in ((0.008, 0.6), (0.018, 0.5), (0.036, 0.35)):
+        L = np.where(M, E - _guided(E, r * ext, 0.03), 0.0)
+        rms = math.sqrt(float(np.mean(L[M] ** 2))) + 1e-6
+        loc = np.sqrt(np.maximum(_mean_in(L * L, M, 2.5 * r * ext), 0.0) + (0.25 * rms) ** 2)
+        out = out + w * np.tanh(L * (rms / loc) ** (0.4 + 0.5 * faint) / (2.0 * rms))
+    return out
 
 
 def _fit(H, M, top, low, cell):
@@ -480,7 +521,7 @@ def _near(A, al, fig, d, nx, ny, cx):
     mm = float(d['width']) / w
     try:
         # freigestellt: auf Grau statt Weiss, sonst haelt die KI helle Kleidung fuer Hintergrund
-        D = dai.depth(A if al is None else A * al + 0.45 * (1.0 - al))
+        D = dai.depth(A if al is None else A * al + 0.45 * (1.0 - al), bool(d.get('close')))
         D = np.asarray(_resize(D, w, h))
     except RuntimeError as ex:
         D = None
@@ -500,17 +541,18 @@ def _near(A, al, fig, d, nx, ny, cx):
         F = D
     if M is None:
         F = nd.gaussian_filter(_resize(F, nx, ny)[::-1], 0.3 / cx, mode='nearest')
-        full = np.ones(F.shape, bool)
+        full, E = np.ones(F.shape, bool), None if D is None else F
         F = _spread(F, full)
         F = _bulge(F, full, puff)
         if fig is not None and d['bg'] == 'flat':                # leerer Hintergrund bleibt auch hier leer
             F = F * np.clip(nd.gaussian_filter(_resize(fig.astype(float), nx, ny)[::-1], 0.5 / cx, mode='nearest') * 2.0 - 0.5, 0.0, 1.0)
-        return np.clip(F, 0.0, 1.0), None, notes
+        return np.clip(F, 0.0, 1.0), None, notes, E
     core = nd.distance_transform_edt(np.pad(M, 1, mode='edge'))[1:-1, 1:-1] * mm > 0.9            # am Rand verwischt die KI vorn und hinten
     if not core.any():
         core = M
     idx = nd.distance_transform_edt(~core, return_distances=False, return_indices=True)
     F = nd.gaussian_filter(_resize(F[idx[0], idx[1]], nx, ny)[::-1], 0.35 / cx, mode='nearest')
+    E = None if D is None else F
     m = nd.gaussian_filter(_resize(M.astype(float), nx, ny)[::-1], 0.5 / cx, mode='nearest')
     B = m > 0.5
     if D is None:                                                # ohne KI: wie ein Kissen, die Mitte am hoechsten
@@ -540,7 +582,7 @@ def _near(A, al, fig, d, nx, ny, cx):
             al = np.where(gap & ~np.isin(lab, out) & (np.bincount(lab.ravel())[lab] * mm * mm < 12.0), 1.0, al)
         q = np.clip((nd.gaussian_filter(_resize(al, nx, ny)[::-1], 0.6 / cx, mode='nearest') - 0.45) / 0.5, 0.0, 1.0)
         F = F * (np.where(t * cx < 1.2, np.maximum(q, 0.6), q) if float(np.mean((al > 0.1) & (al < 0.9))) < 0.01 else q)
-    return np.clip(np.minimum(F, wall), 0.0, 1.0) * B, np.clip(m * 2.0 - 0.5, 0.0, 1.0), notes
+    return np.clip(np.minimum(F, wall), 0.0, 1.0) * B, np.clip(m * 2.0 - 0.5, 0.0, 1.0), notes, E
 
 
 def _spread(F, M):

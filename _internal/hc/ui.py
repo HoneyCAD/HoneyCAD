@@ -28,6 +28,7 @@ from .chainmode import ChainMixin
 from .mechmode import MechMixin
 from .moldmode import MoldMixin
 from .negmoldmode import NegMoldMixin
+from .flatboxmode import FlatBoxMixin
 from .stampmode import StampMixin
 from .cuttermode import CutterMixin
 from .valvemode import ValveMixin
@@ -769,7 +770,7 @@ class CanvasIcon:
             pass
 
 
-class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, CutterMixin, ValveMixin, SignMixin, ChainMixin, MechMixin, VaseMixin, ViewCubeMixin, MascotMixin, ProjectMixin, DrawingMixin, DeformModeMixin, TextModeMixin, McpUiMixin, MirrorMixin, DockMixin, DuplMixin, SmoothCamMixin, MausWacheMixin, SelBoxMixin, AlongMixin, RulerMixin, BendMixin, tk.Tk):
+class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, StampMixin, CutterMixin, ValveMixin, SignMixin, ChainMixin, MechMixin, VaseMixin, ViewCubeMixin, MascotMixin, ProjectMixin, DrawingMixin, DeformModeMixin, TextModeMixin, McpUiMixin, MirrorMixin, DockMixin, DuplMixin, SmoothCamMixin, MausWacheMixin, SelBoxMixin, AlongMixin, RulerMixin, BendMixin, tk.Tk):
     def __init__(self, splash=False, projects=False):
         super().__init__()
         sys.setrecursionlimit(20000)
@@ -862,6 +863,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         self._hollow_init()
         self._mold_init()
         self._negmold_init()
+        self._flatbox_init()
         self._stamp_init()
         self._cut_init()
         self._valve_init()
@@ -1315,12 +1317,14 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, StampMixin, Cutter
         self._mold_menu = tk.Menu(self, tearoff=0)
         self._mold_menu.add_command(label='Positive Gussform', command=self.cmd_mold)
         self._mold_menu.add_command(label='Negative Gussform', command=self.cmd_negmold)
+        self._mold_menu.add_command(label='Flache Gussform (Hochrelief)', command=self.cmd_flatbox)
         self._mold_menu.add_separator()
         self._mold_menu.add_command(label='Relief aus Bild …', command=self.cmd_relief)
         self.b_mold = add('Gussform ▾', lambda: self._popup(self._mold_menu, self.b_mold),
                           'Gussform: erst ein Objekt wählen - positiv: geteilter Block mit Rand, Steckern und Gießlöchern zum '
                           'Ausgießen; negativ: Silikonhaut um eine Figur mit zwei Formhälften, Grundplatte, Klemmen und Klammern '
-                          '(Fenster mit Vorschau und X-Ray); Relief aus Bild: Gussform für ein Wandbild, dafür muss nichts gewählt sein')
+                          '(Fenster mit Vorschau und X-Ray); flach: eine oder mehrere Figuren mit flacher Rückseite in einer Wanne für Silikon; '
+                          'Relief aus Bild: Gussform für ein Wandbild, dafür muss nichts gewählt sein')
         self.b_stamp = add('Stempel', self.cmd_stamp,
                            'Stempel: erst Schrift, Logo oder SVG wählen - Silikon-Stempel mit Gießkasten, Motivplatte, Knopf '
                            'und Stiften (Fenster mit Vorschau und X-Ray)')

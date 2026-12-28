@@ -118,7 +118,7 @@ class StampMixin:
                 self.nein('Stempel: zuerst Schrift, Logo oder SVG wählen (kein Loch)')
                 return
             src = [o.id for o in objs]
-        for closer in ('_hollow_close', '_lid_close', '_mold_close', '_negmold_close'):
+        for closer in ('_hollow_close', '_lid_close', '_mold_close', '_negmold_close', '_flatbox_close'):
             if hasattr(self, closer):
                 getattr(self, closer)()
         for other, close in (('_mech_win', '_mech_close'), ('_sign_win', '_sign_close'), ('_chain_win', '_chain_close')):

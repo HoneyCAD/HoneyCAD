@@ -1428,6 +1428,7 @@ class McpTools:
         p = self._path(file, ('.honeycad',), True)
         if app.dirty and app.objs and not discard_unsaved:
             raise ToolError('Es gibt ungespeicherte Änderungen - erst save_scene aufrufen oder discard_unsaved=true setzen')
+        app._auto_wait()
         try:
             objs, plane = sc.load_scene(p)
         except Exception as ex:   # noqa
@@ -1455,6 +1456,7 @@ class McpTools:
         else:
             raise ToolError('Noch kein Dateiname - bitte file angeben (z. B. "mein_modell.honeycad")')
         os.makedirs(os.path.dirname(p), exist_ok=True)
+        app._auto_wait()
         sc.save_scene(p, app.objs, app.plane)
         app.path = p
         app._set_dirty(False)

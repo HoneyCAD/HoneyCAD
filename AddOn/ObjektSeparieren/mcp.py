@@ -9,7 +9,7 @@ from scipy.spatial import cKDTree
 from hc import render
 
 from . import body as bd
-from . import commit, lay
+from . import cavity, commit
 from . import path as pt
 from . import session as ss
 from .body import SepError
@@ -25,7 +25,8 @@ NAMES = {v: k for k, v in KINDS.items()}
 NOTES = {'thin': 'zu schmal für einen gedruckten Zapfen: Loch für 1.75-mm-Filament als Stift', 'small': 'Zapfen passt, Wand aber unter 1 mm',
          'flip': 'Zapfen sitzt auf der anderen Seite, weil dort kein Platz für das Loch ist', 'none': 'kein Platz für einen Verbinder: kleben',
          'stuck': 'könnte beim Zusammenstecken anstoßen', 'tiny': 'sehr feines Detail, mit einer 0.4-mm-Düse kaum sauber zu drucken',
-         'flat': 'Detail liegt nur glatt auf, tiefer geht es hier nicht: kleben', 'shallow': 'Detail reicht nicht so tief hinein wie gewünscht (Figur dünn oder stark gewölbt)'}
+         'flat': 'Detail liegt nur glatt auf, tiefer geht es hier nicht: kleben', 'shallow': 'Detail reicht nicht so tief hinein wie gewünscht (Figur dünn oder stark gewölbt)',
+         'behind': 'Was hinter anderen Stellen der Figur liegt, blieb an ihr, damit sich das Detail gerade herausziehen lässt'}
 TROUBLE = {'open': 'nicht geschlossen', 'fit': 'überschneidet sich zusammengesteckt mit dem Nachbarn', 'pull': 'lässt sich nicht gerade herausziehen',
            'scrap': 'an der Naht hängt nach der Farbe noch ein Rest der anderen Seite (seam.scraps)', 'bare': 'dicht und steckbar, aber die Naht läuft fast nur über glatte Fläche (seam.bare_at) und kann sichtbar bleiben: gibt es dort eine Falte, mit split_seam selbst ziehen'}
 GUIDE = ('Ablauf: 1) split_view mode="candidates" zeigt nummerierte natürliche Körperteile (Naht liegt in Falten, Rillen, Stoffkanten); aus mehreren '
@@ -33,7 +34,7 @@ GUIDE = ('Ablauf: 1) split_view mode="candidates" zeigt nummerierte natürliche 
          '(candidate, pixel, point, polygon, brush, box) → split_grow für kleiner/größer → split_cut. Gerade Schnitte: split_line oder split_plane. '
          'Findet das nichts Passendes: split_seam mit Punkten entlang der gewünschten Naht, dazwischen rastet sie in Falten und auf Farbgrenzen ein. '
          'Kleine Details (Auge, Emblem, Schnalle, Schnürsenkel): split_mark markiert sie nur, der Rand wird gefunden; mit split_view mode="marks" nah ansehen, mit not_part=true oder steps bessern, '
-         'dann split_mark_cut. Sie bekommen keinen Verbinder, sondern einen Fuß, der in einer passenden Tasche steckt. '
+         'dann split_mark_cut – immer ein Teil nach dem anderen. Sie bekommen keinen Verbinder, sondern einen Fuß, der in einer passenden Tasche steckt. '
          '3) split_view mode="parts" zeigt die Teile auseinandergezogen mit ihren Nummern. 4) split_connector ändert Zapfen/Loch, split_size vergrößert '
          'die GANZE Figur, wenn es an Verbindern eng ist (Vorschläge für 1 mm und 2 mm Wand). 5) split_rename: sinnvolle Namen (Kopf, linker Arm …). '
          '6) split_check prüft jede Trennung ein zweites Mal: dicht, passt zusammen, lässt sich herausziehen, Naht in Falten oder auf Farbgrenzen, keine Reste der anderen Seite. 7) split_orient dreht jedes Teil für den Druck: '
@@ -260,20 +261,24 @@ def _status(p):
             out['pairs'] = q
     out['selection'] = _sel_info(p) if s.choice is not None else None
     if s.marks:
-        out['marks'] = _marks(p)
+        out['marked'] = _marks(p)
+    s.caves()
+    H = [q for q in (_hollow(p, u) for u, _g, r in s.pieces() if r is not None) if q]
+    if H:
+        out['hollow'] = H
     out['undo_steps'], out['redo_steps'] = len(s.undo), len(s.redo)
     return out
 
 
 def _marks(p):
-    """Markierte Details"""
-    s, out = p.s, []
-    for m in s.marks:
-        b = s.figs[m.fi].body
-        X = _to_world(p, b.V[b.F[(m.full(b)[b.F] > 0).sum(1) >= 2]].reshape(-1, 3))
-        out.append({'mark': m.id, 'active': m.id == s.active, 'part': m.fi * ss.STEP + m.part(b), 'area_mm2': round(m.area(b), 2), 'edge_found_percent': round(100 * m.on),
-                    'size_step': '%d of %d' % (m.k + 1, m.levels), 'edges': m.kind, 'bounds': {'min': _r(X.min(0)), 'max': _r(X.max(0))}})
-    return out
+    """Das markierte Teil (Magischer Pinsel) oder None"""
+    s, q = p.s, p.s.marked()
+    if q is None:
+        return None
+    b, m = s.figs[q[0]].body, s.mark(s.active)
+    X = _to_world(p, b.V[b.F[(q[1][b.F] > 0).sum(1) >= 2]].reshape(-1, 3))
+    return {'part': q[0] * ss.STEP + q[2], 'area_mm2': round(q[3], 2), 'separate_spots': q[4], 'bounds': {'min': _r(X.min(0)), 'max': _r(X.max(0))},
+            'last_spot': {'area_mm2': round(m.area(b), 2), 'edge_found_percent': round(100 * m.on), 'size_step': '%d of %d' % (m.k + 1, m.levels), 'edges': m.kind}}
 
 
 def _sel_info(p):
@@ -392,11 +397,12 @@ def _view(p, view=None, yaw=None, pitch=None, mode='parts', explode=None, part=N
                     lab[m] = label[fi][q.body.F[Tr[m]][:, 0]]
         elif mode == 'marks':
             lab = np.full(U.shape, -1)
-            for mk in sorted(s.marks, key=lambda k: -k.area(s.figs[k.fi].body)):
-                b = s.figs[mk.fi].body
-                m = (U >= 0) & (U // ss.STEP == mk.fi) & (Tr >= 0)
-                on = (mk.full(b)[b.F] > 0).sum(1) >= 2
-                lab[m] = np.where(on[Tr[m]], mk.id, lab[m])
+            mk = s.marked()
+            if mk is not None:
+                b = s.figs[mk[0]].body
+                m = (U >= 0) & (U // ss.STEP == mk[0]) & (Tr >= 0)
+                on = (mk[1][b.F] > 0).sum(1) >= 2
+                lab[m] = np.where(on[Tr[m]], 1, -1)
         else:
             lab = U
         spots = _spots(lab)
@@ -938,15 +944,13 @@ def t_check(_a, part=None):
                       'scraps und bare_at mit split_view ansehen, bevor du etwas änderst.'}
 
 
-def t_mark(_a, points=None, pixels=None, brush_mm=None, not_part=False, mark=None, edges=None, steps=None, delete=False, part=None, view_id=None, return_view=True):
+def t_mark(_a, points=None, pixels=None, brush_mm=None, not_part=False, edges=None, steps=None, delete=False, part=None, view_id=None, return_view=True):
     p = _cur()
     s = p.ready()
     if points is not None and pixels is not None:
         raise ValueError('Bitte entweder points (mm) oder pixels (Bildpunkte) angeben.')
-    if mark is not None:
-        s.active = _err(s.mark, int(mark)).id
     if delete:
-        s.mark_drop(None if mark is None else int(mark))
+        s.mark_drop()
     elif points is not None or pixels is not None:
         r = float(brush_mm) if brush_mm is not None else 0.012 * float(max(s.size()))
         if not 0.05 <= r <= 50:
@@ -983,52 +987,74 @@ def t_mark(_a, points=None, pixels=None, brush_mm=None, not_part=False, mark=Non
                 X.append(b.V[b.F[f[i]]].mean(0))
                 N.append(int(b.F[f[i]][0]))
         fi = want // ss.STEP
-        to = {int(mark)} if mark is not None else s.mark_for(fi, N, bool(not_part))
-        if not_part and not to:
-            raise ValueError('not_part nimmt etwas von einer Markierung weg: zuerst ein Detail markieren (oder mark angeben).')
-        m, gone = _err(s.mark_find, fi, want % ss.STEP, np.array(X), r / s.scale, bool(not_part), edges or 'auto', to)
-        s.mark_put(m, gone)
+        s.mark_set(_err(s.mark_stroke, fi, want % ss.STEP, np.array(X), r / s.scale, bool(not_part), edges or 'auto', N))
     elif edges is not None and s.active is not None:
-        m = s.mark(s.active)
-        m, gone = _err(s.mark_find, m.fi, m.part(s.figs[m.fi].body), m.at, m.r, False, edges, {m.id}, like=False)
-        s.mark_put(m, gone)
-    elif steps is None:
-        raise ValueError('Bitte points oder pixels angeben – oder zu einer Markierung steps, edges oder delete.')
+        s.mark_set(_err(s.mark_kind, edges))
+    elif steps is None or s.active is None:
+        raise ValueError('Bitte points oder pixels angeben – oder zu dem, was markiert ist, steps, edges oder delete.')
     if steps and s.active is not None and not delete:
         for i in range(min(20, abs(int(steps)))):
-            m = _err(s.mark_level, s.active, 1 if steps > 0 else -1)
-            if m is None:
+            q = _err(s.mark_level, 1 if steps > 0 else -1)
+            if q is None:
                 if not i:
                     raise ValueError('%s geht es an dieser Stelle nicht.' % ('Größer' if steps > 0 else 'Kleiner'))
                 break
-            s.mark_put(m)
+            s.mark_set(q)
     if p.win is not None and not p.win.closed and not p.win.magic_on():      # der Nutzer sieht, was markiert ist
         p.win.set_tool('magic')
     p.at = None
     p.shown()
-    out = {'marks': _marks(p), 'next': 'Noch ist nichts getrennt. Übergelaufen: not_part=true auf die falsche Stelle; zu klein oder zu groß: steps. split_mark_cut trennt heraus.'}
+    out = {'marked': _marks(p), 'next': 'Noch ist nichts getrennt. Weitere Striche gehören zum selben Teil. Übergelaufen: not_part=true auf die falsche Stelle; zu klein oder zu groß: steps. '
+           'split_mark_cut trennt es heraus, erst danach beginnt das nächste Teil.'}
     return _pic(p, out, 'marks') if return_view and s.marks else out
 
 
-def t_mark_cut(_a, marks=None, depth_mm=None, play_mm=None, names=None, return_view=True):
+def t_mark_cut(_a, depth_mm=None, play_mm=None, name=None, return_view=True):
     p = _cur()
     s = p.ready()
     for a, v, lo, hi in (('depth_mm', depth_mm, 0.2, 50), ('play_mm', play_mm, 0.0, 2.0)):
         if v is not None and not lo <= float(v) <= hi:
             raise ValueError('%s muss zwischen %g und %g liegen.' % (a, lo, hi))
-    M = {int(i) for i in marks} if marks else None
-    for i in M or ():
-        _err(s.mark, i)
-    got, bad = _err(s.mark_cut, float(depth_mm if depth_mm is not None else 2.0), float(play_mm if play_mm is not None else 0.15), M)
-    for u, n in zip(got, names or ()):
-        if str(n).strip():
-            s.rename(u, str(n).strip())
+    u = _err(s.mark_cut, float(depth_mm if depth_mm is not None else 2.0), float(play_mm if play_mm is not None else 0.15))
+    if str(name or '').strip():
+        s.rename(u, str(name).strip())
     p.at = None
     p.changed()
-    R = {r['id']: r['trouble'] for u in got for r in s.verify(u)}
-    out = {'new_parts': [dict(_part_row(p, u), **({'problem': TROUBLE[R[u]]} if R.get(u) else {})) for u in got], 'failed': [{'mark': m.id, 'reason': e} for m, e in bad]}
-    if bad:
-        out['note'] = 'Was nicht ging, bleibt markiert: kleiner markieren oder in Stücken.'
+    t = next((r['trouble'] for r in s.verify(u)), None)
+    out = {'new_part': dict(_part_row(p, u), **({'problem': TROUBLE[t]} if t else {})), 'next': 'Der nächste Strich mit split_mark beginnt ein neues Teil.'}
+    return _pic(p, out, 'parts', view='iso') if return_view else out
+
+
+def _hollow(p, u):
+    """Angaben zum Hohlraum eines Teils oder None"""
+    q = p.s.cave(u)
+    if q is None:
+        return None
+    if isinstance(q, str):
+        return {'problem': q}
+    out = {'part': u, 'wall_mm': q['wall'], 'cavity_cm3': round(q['volume'], 2), 'cavity_size_mm': list(q['size']), 'open_windows': q['openings'],
+           'largest_opening_mm': [float(x) for x in q['opening']]}
+    if q['closed']:
+        out['windows_without_room_behind'] = q['closed']
+    return out
+
+
+def t_hollow(_a, on=True, wall_mm=None, part=None, return_view=False):
+    p = _cur()
+    s = p.ready()
+    lo, hi = cavity.WALL
+    if wall_mm is not None and not lo <= float(wall_mm) <= hi:
+        raise ValueError('wall_mm muss zwischen %g und %g liegen.' % (lo, hi))
+    u = s.hollow_at(_uid(p, part) if part is not None else None)
+    if u is None and on and s.marks:                              # nur markiert: gleich heraustrennen
+        _err(s.mark_cut)
+        u = s.hollow_at()
+    if u is None:
+        raise ValueError('Dafür muss zuerst ein Fenster markiert oder herausgetrennt sein (split_mark, split_mark_cut): Durch seine Öffnung kommt man innen heran.')
+    _err(s.hollow, u, (float(wall_mm) if wall_mm is not None else s.piece(u).hollow or 2.0) if on else None)
+    p.at = None
+    p.changed()
+    out = {'hollow': _hollow(p, u)}
     return _pic(p, out, 'parts', view='iso') if return_view else out
 
 
@@ -1039,7 +1065,7 @@ def t_undo(_a, steps=1, redo=False, marks=False):
         while n < max(1, min(60, int(steps))) and p.s.mark_step(not redo):
             n += 1
         p.shown()
-        return {'steps_done': n, 'marks': _marks(p), 'undo_steps': len(p.s.mundo), 'redo_steps': len(p.s.mredo)}
+        return {'steps_done': n, 'marked': _marks(p), 'undo_steps': len(p.s.mundo), 'redo_steps': len(p.s.mredo)}
     for _ in range(max(1, min(60, int(steps)))):
         if not p.s.step(not redo):
             break
@@ -1229,19 +1255,24 @@ def register(api):
            'ring': dict(yes, description='die Punkte liegen schon rings um das Teil'), 'part': part, 'snap': dict(yes, description='einrasten (Standard true), sonst kürzester Weg'),
            'view_id': vid, 'return_view': ret}), t_seam, title='Naht zeichnen')
     add('split_mark', 'Magischer Pinsel: ein kleines Detail (Auge, Emblem, Schnalle, Schnürsenkel) kurz antippen oder übermalen – der Rand wird aus der Form gefunden, Farben helfen nur. '
-        'Es wird nur markiert, noch nichts getrennt. Ein Strich in einer Markierung erweitert sie, not_part=true nimmt eine übergelaufene Stelle weg und rechnet die Grenze neu. '
+        'Es wird nur markiert, noch nichts getrennt. Es gibt immer nur EIN markiertes Teil: Weitere Striche (auch daneben) kommen dazu, not_part=true nimmt eine übergelaufene Stelle weg '
+        'und rechnet die Grenze neu. Erst nach split_mark_cut beginnt das nächste Teil. '
         'Vorher mit split_view (center, extent) nah heranholen.',
         S({'pixels': {'type': 'array', 'items': px, 'minItems': 1, 'maxItems': 200, 'description': 'Punkt oder Strich in Bildpunkten der letzten Ansicht'},
            'points': {'type': 'array', 'items': v3, 'minItems': 1, 'maxItems': 200, 'description': 'oder in mm (Projekt)'},
            'brush_mm': {'type': 'number', 'description': 'Halbmesser des Pinsels: etwa halb so breit wie das Detail (Standard 1.2 % der Figur)'},
-           'not_part': dict(yes, description='diese Stelle gehört nicht dazu'), 'mark': dict(whole, description='Markierung ändern (Standard: die unter dem Strich)'),
-           'steps': dict(whole, description='nächster weiterer (> 0) oder engerer (< 0) Rand'),
+           'not_part': dict(yes, description='diese Stelle gehört nicht dazu'),
+           'steps': dict(whole, description='nächster weiterer (> 0) oder engerer (< 0) Rand der zuletzt markierten Stelle'),
            'edges': {'type': 'string', 'enum': ['auto', 'hard', 'soft'], 'description': 'auto (Standard), hard = nur scharfe Kanten, soft = nur weiche Übergänge'},
-           'delete': dict(yes, description='Markierung mark entfernen, ohne mark: alle'), 'part': part, 'view_id': vid, 'return_view': ret}), t_mark, title='Detail markieren')
-    add('split_mark_cut', 'markierte Details heraustrennen. Jedes reicht depth_mm in die Figur hinein (ebener Boden, wo es geht) und steckt mit play_mm Spiel in einer passenden Tasche.',
-        S({'marks': {'type': 'array', 'items': whole, 'description': 'nur diese Markierungen (Standard: alle)'}, 'depth_mm': {'type': 'number', 'description': 'Standard 2'},
-           'play_mm': {'type': 'number', 'description': 'Spiel rundum, Standard 0.15; beliebig genau'}, 'names': {'type': 'array', 'items': {'type': 'string'}}, 'return_view': ret}),
-        t_mark_cut, title='Details heraustrennen')
+           'delete': dict(yes, description='alles Markierte entfernen'), 'part': part, 'view_id': vid, 'return_view': ret}), t_mark, title='Detail markieren')
+    add('split_mark_cut', 'alles Markierte als EIN Teil heraustrennen. Es reicht depth_mm in die Figur hinein (ebener Boden, wo es geht) und steckt mit play_mm Spiel in einer passenden Tasche. '
+        'Was hinter anderen Stellen der Figur liegt, bleibt an ihr, damit es sich gerade herausziehen lässt.',
+        S({'depth_mm': {'type': 'number', 'description': 'Standard 2'}, 'play_mm': {'type': 'number', 'description': 'Spiel rundum, Standard 0.15; beliebig genau'},
+           'name': {'type': 'string'}, 'return_view': ret}), t_mark_cut, title='Markiertes heraustrennen')
+    add('split_hollow', 'Figur innen aushöhlen, zum Beispiel für ein Licht (Lampe, Laterne, Haus). Vorher die Fenster mit split_mark markieren (oder schon mit split_mark_cut heraustrennen): Hinter jedem ist der '
+        'Hohlraum offen, eine schmale Leiste hält die Scheibe. Überall bleibt wall_mm Wand, die Decke ist schräg und druckt sich ohne Stützen. on=false macht die Figur wieder massiv.',
+        S({'on': yes, 'wall_mm': {'type': 'number', 'description': 'Wandstärke, Standard 2'}, 'part': dict(part, description='Teil mit den Fenstern (Standard: das mit den meisten)'),
+           'return_view': ret}), t_hollow, title='Innen aushöhlen')
     add('split_plane', 'gerader Schnitt durch eine Ebene: point (mm) und axis oder normal. radius begrenzt ihn auf die Stelle um point (z. B. nur ein Bein).',
         S({'point': v3, 'axis': {'type': 'string', 'enum': ['x', 'y', 'z']}, 'normal': v3, 'part': part, 'radius': num, 'snap': yes, 'return_view': ret}, ['point']), t_plane, title='Schnittebene')
     add('split_cut', 'Auswahl abtrennen (oder gleich candidate) und den Verbinder setzen. Die Naht folgt genau der Falte, beide Seiten passen spaltfrei aneinander.',

@@ -3,10 +3,14 @@
 # Licensed under the GNU GPL v3 or later with the HoneyCAD add-on exception (see LICENSE and ADDON-EXCEPTION.md).
 """Objekt separieren - das Fenster, Teil 2: Maus, Tasten, Auswahl, Trennen, Automatik, Auseinanderziehen, Uebernehmen (Basisklasse von
 window.SepWin). Gerechnet wird in session.Session - dieselbe Sitzung benutzt die KI (mcp.py)."""
+import sys
+import threading
+import time
 import tkinter as tk
 
 import numpy as np
 
+from hc import bigmesh
 from hc.i18n import T
 
 from . import session as ss
@@ -29,6 +33,9 @@ class SepTools:
         self._line = None
         self._mask = None                                         # (Figur, Teil, bool je Punkt) des Pinsels
         self._busy = False
+        self._gap = None
+        self._then_cut = False                                    # Doppelklick kam, waehrend die Naht noch gerechnet wurde
+        self._work = None                                         # laufende Rechnung im Hintergrund: dict(t, ask, text, since), siehe _wait
         self._poll_id = self._anim_id = self._prep_job = None
         self._seen = None
         self.nauto = None                                         # Zahl der Teile der Automatik (None: Empfehlung)
@@ -68,6 +75,8 @@ class SepTools:
         finally:
             if not self.closed:
                 self.win.configure(cursor='')
+        self._gap = sys.getswitchinterval()
+        sys.setswitchinterval(0.0005)                             # solange das Fenster offen ist: es kommt sofort dran, wenn im Hintergrund gerechnet wird
         self.s = s
         s.plate = tuple(app.plane)
         self._magic_panel()
@@ -102,6 +111,9 @@ class SepTools:
         self._poll_id = None
         if self.closed:
             return
+        if self._busy:                                            # die Teile aendern sich gerade
+            self._poll_id = self.win.after(80, self._poll)
+            return
         now = tuple((g.state, int(g.progress * 50)) for g in self.s.figs)
         if now != self._seen:
             fresh = self._seen is None or [k[0] for k in now] != [k[0] for k in self._seen]
@@ -127,6 +139,8 @@ class SepTools:
     # ------------------------------------------------------------------ Auswahl zeigen
     def _show(self):
         """Auswahl oder Vorschlag unter der Maus an die Grafik geben"""
+        if self.closed:
+            return
         g, s, c = self.pgl, self.s, self.s.choice
         g.sync()
         if self._mask is not None and self._stroke is not None:
@@ -142,6 +156,8 @@ class SepTools:
             g.sel = None
         self._show_marks()
         self._buttons()
+        if self.s.stale() and self._cave_job is None:
+            self._later('_cave_job', 250, self._caves)
         self.redraw()
 
     def _at(self, x, y):
@@ -190,7 +206,7 @@ class SepTools:
         """Auswahl aufheben"""
         if self.magic_on() and self.s.marks and self._mjob is None:
             self.s.mark_drop()
-            self.say('Alle Markierungen entfernt.')
+            self.say('Markierung entfernt.')
         self.s.choice = None
         self.hot = self.cand = self._node = self._mask = self._line = None
         self.drop_path()
@@ -214,8 +230,9 @@ class SepTools:
             self._show()
 
     def _take(self, fi, pid, part):
+        self._then_cut = False
         try:
-            c = self.s.pick(fi, pid, part)
+            c = self._wait(lambda: self.s.pick(fi, pid, part), 'Die Naht wird gesucht …')
         except SepError as ex:
             self.say(str(ex))
             return None
@@ -275,7 +292,8 @@ class SepTools:
             ps, i = self.s.options_at(fi, pid, int(b.lb[b.F[h.tri][0]]))
             if ps:
                 self.cand = (fi, pid, ps, i)
-                self._take(fi, pid, ps[i])
+                if self._take(fi, pid, ps[i]) is not None and self._then_cut:
+                    self.cut()
             else:
                 self.clear()
                 self.select(h.uid)
@@ -293,6 +311,7 @@ class SepTools:
             self._mask = (fi, pid, x.copy())
             self._stroke = 'sub' if self._sub(e) else 'add'
             self._dab(h)
+            self._show()
 
     def _sub(self, e):
         return bool(e.state & SHIFT) != (self.st['brush_mode'] == 'sub')
@@ -304,7 +323,6 @@ class SepTools:
         b = self.s.figs[fi].body
         near = brush(b, pid, h.tri, h.model, self.st['brush'] / self.s.scale)
         x[near] = self._stroke == 'add'
-        self._show()
 
     def _drag(self, e):
         if self.view._vc_motion(e) or self._stroke is None or self._busy:
@@ -329,6 +347,7 @@ class SepTools:
             f = i / min(n, 12)
             q = (a[0] + (e.x - a[0]) * f, a[1] + (e.y - a[1]) * f) if a else (e.x, e.y)
             self._dab(self.pgl.pick(self.view.cam, *q))
+        self._show()
 
     def _release(self, e):
         if self.view._vc_release(e):
@@ -363,7 +382,7 @@ class SepTools:
             self.say('Mit gedrückter linker Taste eine Linie quer über das Teil ziehen.')
             return None
         try:
-            c = self._wait(lambda: line_choice(self.s, self.pgl, self.view.cam, (x0, y0), (x1, y1), self.st['snap_line']))
+            c = self._wait(line_plan(self.s, self.pgl, self.view.cam, (x0, y0), (x1, y1), self.st['snap_line']))
             self.cand = None
             self._tell(c)
         except SepError as ex:
@@ -383,17 +402,88 @@ class SepTools:
             if self._seam_point(_e.x, _e.y) is not None or self._seam_line(_e.x, _e.y) is not None:      # zwei schnelle Klicks auf die Linie sind kein Trennen
                 self._press(_e)
                 return
-        if self.st['tool'] == 'part' and self.s is not None and self.s.choice is not None:
+        if self.st['tool'] == 'part' and self._work is not None:
+            self._then_cut = True
+        elif self.st['tool'] == 'part' and self.s is not None and self.s.choice is not None:
             self.cut()
 
-    def _wait(self, fn):
-        self.win.configure(cursor='watch')
-        self.win.update_idletasks()
-        try:
+    def _wait(self, fn, text='Es wird gerechnet …'):
+        """fn in einem eigenen Faden rechnen und auf das Ergebnis warten (seit 0.190.0). Das Fenster steht dabei nicht still: Die Figur laesst sich
+        weiter drehen und heranholen, alles andere wartet. Fehler von fn kommen hier an. Was fn von der Grafik oder Tk braucht, holt es mit _here"""
+        if self.view is None or self._work is not None or threading.current_thread() is not threading.main_thread():
             return fn()
+        out = {}
+
+        def run():
+            try:
+                out['r'] = fn()
+            except BaseException as ex:   # noqa
+                out['ex'] = ex
+        w = dict(t=threading.Thread(target=run, daemon=True), ask=[], text=text, since=time.perf_counter())
+        was, c = self._busy, self.view.canvas
+        self.pgl.sync()
+        self._work, self._busy, self.pgl.hold = w, True, True      # gezeigt wird der Stand von eben, bis alles fertig ist
+        try:
+            self.win.configure(cursor='watch')
+            c.configure(cursor='watch')
+            c.grab_set()                                          # Knoepfe und das Hauptfenster warten solange
+        except tk.TclError:                                       # Fenster nicht zu sehen
+            pass
+        w['t'].start()
+        try:
+            shown = None                                          # der Text, der gerade im Bild steht
+            while w['t'].is_alive():
+                while w['ask']:
+                    self._answer(w['ask'].pop(0))
+                if shown != w['text'] and time.perf_counter() - w['since'] > 0.25:
+                    shown = w['text']
+                    self.redraw()
+                self.win.update()
+                w['t'].join(0.004)
+        except tk.TclError:                                       # HoneyCAD wurde beendet
+            pass
         finally:
+            for q in w['ask']:
+                q['done'].set()
+            self._work, self._busy = None, was
             if not self.closed:
-                self.win.configure(cursor='')
+                self.pgl.hold = False
+                try:
+                    c.grab_release()
+                    self.win.configure(cursor='')
+                    c.configure(cursor=self._cursor())
+                    self.redraw()
+                except tk.TclError:
+                    pass
+        if self.closed:
+            raise SepError('Das Fenster ist geschlossen.')
+        if 'ex' in out:
+            raise out['ex']
+        return out.get('r')
+
+    def _cursor(self):
+        return 'target' if self.facing else 'crosshair' if self.st['tool'] in ('line', 'seam', 'magic') else 'arrow'
+
+    def _here(self, fn):
+        """Aus der Rechnung von _wait heraus: fn im Faden des Fensters ausfuehren (Grafik, Tk) -> Ergebnis"""
+        w = self._work
+        if w is None or threading.current_thread() is not w['t']:
+            return fn()
+        q = dict(fn=fn, done=threading.Event())
+        w['ask'].append(q)
+        q['done'].wait()
+        if 'ex' in q:
+            raise q['ex']
+        return q.get('r')
+
+    @staticmethod
+    def _answer(q):
+        try:
+            q['r'] = q['fn']()
+        except Exception as ex:   # noqa
+            q['ex'] = ex
+        finally:
+            q['done'].set()
 
     # ------------------------------------------------------------------ Trennen
     def cut(self):
@@ -402,8 +492,7 @@ class SepTools:
         if s is None or self._busy:
             return None
         if self.magic_on():
-            u = self.magic_cut()
-            return u[-1] if u else None
+            return self.magic_cut()
         if s.choice is None and self.hot is not None:             # Enter: was gerade hervorgehoben ist
             self._take(*self.hot)
         if s.choice is None and self.path is not None:            # gezeichnete Naht: erst schliessen, dann schaut man sie an
@@ -415,7 +504,7 @@ class SepTools:
         whole = self.in_view()                                    # ganze Figur im Bild: das soll nach dem Auseinanderruecken so bleiben
         self._busy = True
         try:
-            u = self._wait(lambda: self._proved(s.cut()))
+            u = self._wait(lambda: self._proved(s.cut()), 'Das Teil wird abgetrennt …')
         except (SepError, ValueError) as ex:
             self.say(str(ex))
             return None
@@ -442,7 +531,7 @@ class SepTools:
         if s is None or self._busy:
             return []
         self.conn_now()
-        R = self._wait(s.verify)
+        R = self._wait(s.verify, 'Die Trennung wird geprüft …')
         self.refresh()
         if not R:
             self.say('Es ist noch nichts abgetrennt.')
@@ -463,6 +552,8 @@ class SepTools:
 
     def after_change(self):
         """Teile haben sich geaendert: Liste, Knoepfe, Lage, Vorschau"""
+        if self.closed:
+            return
         live = {u for u, _g, _p in self.s.pieces()}
         if self.cur not in live:
             self.cur = None
@@ -576,31 +667,32 @@ class SepTools:
             return []
         self.set_preview(False)
         s.choice = None
-        self._busy = True
-        self.win.configure(cursor='watch')
 
-        def tick(f):
+        def step(f):                                              # jedes Teil rueckt sichtbar ab
             if self.closed:
-                return
+                raise SepError('Das Fenster ist geschlossen.')
             self.say(T('Es wird getrennt … %d %%') % round(100 * f))
+            self.pgl.hold = False
             self.pgl.sync()
             self.spread()
-            self.win.update()                                     # jedes Teil rueckt sichtbar ab
+            self.pgl.hold = True
+
+        def work():
+            done, bad = s.auto(L[:k], tick=lambda f: self._here(lambda: step(f)))
+            if done:
+                self._here(lambda: self.say('Die Trennung wird geprüft …'))
+                s.verify()
+            return done, bad
         n0 = len(s.undo)
         laid, self.laid = self.laid, False
         try:
-            done, bad = s.auto(L[:k], tick=tick)
-            if done and not self.closed:
-                self.say('Die Trennung wird geprüft …')
-                self.win.update_idletasks()
-                s.verify()
+            done, bad = self._wait(work, 'Die Teile werden abgetrennt …')
+        except SepError:
+            if self.closed:
+                return []
+            raise
         finally:
-            self._busy = False
             self.laid = laid
-            if not self.closed:
-                self.win.configure(cursor='')
-        if self.closed:
-            return done
         if len(s.undo) - n0 > 1:                                  # ein Strg+Z fuer die ganze Automatik
             s.bundle(len(s.undo) - n0)
         self.nauto = None
@@ -717,19 +809,16 @@ class SepTools:
         """Lagen suchen (kurze Rechnung auf allen Kernen, das Fenster bleibt bedient) -> geschafft?"""
         if self._busy or self.s.busy() is not None:
             return False
-        self._busy = True
-        self.win.configure(cursor='watch')
+        text = T('Die beste Lage für den Druck wird gesucht … %d %%')
 
         def tick(f):
-            if not self.closed:
-                self.say(T('Die beste Lage für den Druck wird gesucht … %d %%') % round(100 * f))
-                self.win.update()
+            if self._work is not None:
+                self._work['text'] = text % round(100 * f)
         try:
-            self.s.lay(tick)
-        finally:
-            self._busy = False
+            self._wait(lambda: self.s.lay(tick), text % 0)
+        except SepError:
             if not self.closed:
-                self.win.configure(cursor='')
+                raise
         return not self.closed
 
     def lay(self, on=None):
@@ -807,13 +896,15 @@ class SepTools:
         self.redraw()
 
     # ------------------------------------------------------------------ Bild ueber der Ansicht
+    _rings = ()
+
     def _ring(self, c):
         """Stelle einkreisen, die an der Naht des gewaehlten Teils auffaellt"""
-        r = self.s.proved(self.cur) if self.s is not None and self.cur is not None and not self.laid else None
-        q = r['seam'] if r else None
-        if q is None or r['trouble'] not in ('scrap', 'bare'):
-            return
-        for X in [x for _a, x in q['scraps'][:3]] if r['trouble'] == 'scrap' else [q['place']]:
+        if self._work is None:                                    # waehrend gerechnet wird, gilt der Stand von eben
+            r = self.s.proved(self.cur) if self.s is not None and self.cur is not None and not self.laid else None
+            q = r['seam'] if r else None
+            self._rings = [] if q is None or r['trouble'] not in ('scrap', 'bare') else [x for _a, x in q['scraps'][:3]] if r['trouble'] == 'scrap' else [q['place']]
+        for X in self._rings:
             (x, y), = self.pgl.project(self.view.cam, self.pgl.to_world(np.asarray(X, float)[None], self.cur))[0]
             k = 16 * self.k
             c.create_oval(x - k, y - k, x + k, y + k, outline='#101010', width=5)
@@ -837,11 +928,22 @@ class SepTools:
             self.pgl.own = 1.0 if on and self.s.colored() else 0.0
             self.redraw()
 
+    def _banner(self, c, text):
+        """Kurzer Hinweis oben im Bild, waehrend gerechnet wird"""
+        U = self.U
+        t = c.create_text(self.view.cam.w // 2, 14 + int(17 * self.k), text=T(text), fill=U.FG, font=U.FONT)
+        x0, y0, x1, y1 = c.bbox(t)
+        c.create_rectangle(x0 - int(14 * self.k), y0 - int(8 * self.k), x1 + int(14 * self.k), y1 + int(8 * self.k), fill=U.PANEL, outline=U.HONEY)
+        c.tag_raise(t)
+
     def _overlay(self, c):
         cam = self.view.cam
         self._seam_over(c)
         self._ring(c)
         self._magic_over(c)
+        w = self._work
+        if w is not None and time.perf_counter() - w['since'] > 0.2:
+            self._banner(c, w['text'])
         if self._line is not None:
             c.create_line(*self._line, fill='#101010', width=4)
             c.create_line(*self._line, fill='#ffffff', width=2, dash=(8, 4))
@@ -877,6 +979,8 @@ class SepTools:
         k = (e.keysym or '').lower()
         if self._typing(e) or self.s is None:
             return None
+        if self._work is not None and k not in ('home', 'space'):  # es wird gerechnet: nur die Ansicht laesst sich aendern
+            return 'break'
         if e.state & CTRL:
             if k == 'z' and not (e.state & SHIFT):
                 self.undo()
@@ -894,7 +998,7 @@ class SepTools:
             self.cut()
         elif k == 'escape' and self.facing:
             self.point_face(False)
-        elif k == 'escape' and self.magic_on():                   # Bearbeitungsmodus verlassen, die Markierungen bleiben
+        elif k == 'escape' and self.magic_on():                   # Bearbeitungsmodus verlassen, die Markierung bleibt
             self.magic_end()
         elif k == 'escape':                                       # Esc schliesst nicht: zu leicht ginge die Arbeit verloren
             self.clear()
@@ -951,7 +1055,7 @@ class SepTools:
         self.magic_wait()
         if self.s.marks:
             from tkinter import messagebox
-            if not messagebox.askyesno(T('Objekt separieren'), T('Es gibt markierte Details, die noch nicht herausgetrennt sind. Trotzdem ohne sie übernehmen?'), default='no',
+            if not messagebox.askyesno(T('Objekt separieren'), T('Das markierte Teil ist noch nicht herausgetrennt. Trotzdem ohne es übernehmen?'), default='no',
                                        icon='warning', parent=self.win):
                 self.set_tool('magic')
                 return None
@@ -959,7 +1063,9 @@ class SepTools:
             self.close()
             return None
         try:
-            out = self._wait(lambda: commit.to_project(self.api, self.s, self.st['spread'], self.keep_colors(), self.laid))
+            keep = self.keep_colors()
+            new = self._wait(lambda: commit.make(self.api, self.s, self.st['spread'], keep, self.laid), 'Die Teile kommen ins Projekt …')
+            out = commit.put(self.api, self.s, new)
         except Exception as ex:   # noqa
             from tkinter import messagebox
             import traceback
@@ -972,6 +1078,9 @@ class SepTools:
         return out
 
     def cancel(self):
+        if self._work is not None:                                # erst zu Ende rechnen
+            self.say('Bitte noch einen Moment, es wird gerade gerechnet.')
+            return False
         if self.changed():
             from tkinter import messagebox
             if not messagebox.askyesno(T('Objekt separieren'), T('Die getrennten Teile sind noch nicht übernommen. Fenster trotzdem schließen und sie verwerfen?'),
@@ -983,9 +1092,14 @@ class SepTools:
     def close(self):
         if self.closed:
             return
-        self._remember()
+        if self._work is not None:                                # HoneyCAD wird beendet: die Rechnung darf nicht ins Leere laufen
+            for q in self._work['ask']:
+                q['done'].set()
+            self._work['t'].join(60.0)
         self.closed = True
-        for j in (self._poll_id, self._prep_job, self._anim_id, self._conn_job, self._mpoll):
+        if self._gap is not None:
+            sys.setswitchinterval(self._gap)
+        for j in (self._poll_id, self._prep_job, self._anim_id, self._conn_job, self._mpoll, self._wall_job, self._cave_job):
             if j is not None:
                 try:
                     self.win.after_cancel(j)
@@ -1033,6 +1147,9 @@ def lay_pose(s, pgl, at=(0.0, 0.0, 0.0)):
 
 def brush(b, pid, tri, X, r):
     """Punkte des Teils pid um X, die auf der Oberflaeche mit dem Dreieck tri zusammenhaengen (nicht die Rueckseite duenner Stellen)"""
+    q = bigmesh.dab(b.V, b.F, b.lab, pid, tri, X, r)
+    if q is not None:
+        return q
     import scipy.sparse as sp
     from scipy.sparse import csgraph as cg
     near = np.flatnonzero(((b.V - X) ** 2).sum(1) <= r * r)
@@ -1059,6 +1176,13 @@ def brush(b, pid, tri, X, r):
 
 def line_choice(s, pgl, cam, a, b, snap=False):
     """Linie a-b im Bild -> Auswahl: gerader Schnitt durch das Teil, ueber dem sie liegt"""
+    return line_plan(s, pgl, cam, a, b, snap)()
+
+
+def line_plan(s, pgl, cam, a, b, snap=False):
+    """Teil unter der Linie a-b finden -> Funktion, die den Schnitt rechnet (braucht die Grafikkarte nicht mehr)"""
+    from copy import copy
+    cam = copy(cam)                                               # die Kamera darf sich inzwischen weiter drehen
     a, b = np.asarray(a, float), np.asarray(b, float)
     U, _t, _z = pgl.image_ids(cam)
     P = a + (b - a) * np.linspace(0, 1, 200)[:, None]
@@ -1081,4 +1205,4 @@ def line_choice(s, pgl, cam, a, b, snap=False):
         t = (q - a) @ (b - a) / ln
         return (t > -0.03) & (t < 1.03)
     R = pgl.rot.get(uid)
-    return s.pick_plane(fi, pid, pgl.to_model(o1, uid), n if R is None else R.T @ n, only, snap)
+    return lambda: s.pick_plane(fi, pid, pgl.to_model(o1, uid), n if R is None else R.T @ n, only, snap)

@@ -505,7 +505,7 @@ class GPURenderer:
     def _geometry_np(self, o, base, sz):
         """Grosse Netze: Geometrie aus dem numpy-Feld (schnell). Waehrend des Ziehens (Skalieren) wird die vorhandene Geometrie
         weiterbenutzt und nur ueber die Modellmatrix skaliert (kein Neuaufbau je Schritt); danach exakt neu aufgebaut."""
-        from . import npmesh
+        from . import kerne, npmesh
         key = (id(base), o.color, sz, 'np')
         e = self._geo.get(key)
         if e is not None and e[0] is base:
@@ -523,8 +523,9 @@ class GPURenderer:
         mirrored = sz[0] * sz[1] * sz[2] < 0
         NU = self._unit_normals(base, A, sz, o)
         vbo = self.ctx.buffer(reserve=T * 3 * 36)
-        step = 150000
-        for a in range(0, T, step):
+        step = 60000
+
+        def part(a):
             b = min(T, a + step)
             P = A[a:b] * s32
             Nn = _scaled_normals(NU[a:b], sz) if NU is not None else None
@@ -542,7 +543,11 @@ class GPURenderer:
                 n[keep] /= ln[keep, None]
                 data[:, :, 3:6] = n[:, None, :]
             data[:, :, 6:9] = cc
-            vbo.write(data.tobytes(), offset=a * 3 * 36)
+            return data
+        starts = list(range(0, T, step))
+        for i in range(0, len(starts), 32):                       # auf allen Kernen rechnen, hier der Reihe nach hochladen (0.190.0)
+            for a, data in zip(starts[i:i + 32], kerne.map_ordered(part, starts[i:i + 32])):
+                vbo.write(data, offset=a * 3 * 36)
         vao = self.ctx.vertex_array(self.p_tri, [(vbo, '3f 3f 3f', 'in_pos', 'in_nrm', 'in_col')])
         e = (base, vao, vbo, T * 3)
         for k in [k for k in self._geo if k[0] == id(base) and k != key]:       # alte Groessen freigeben (GPU-Speicher)
@@ -755,7 +760,8 @@ class GPURenderer:
 
     # ------------------------------------------------------------ Zeichnen
     def render(self, cam, objs, sel_ids, plane=200, step=10, grid=True, gizmo=True, bg=None, raw=False):
-        """-> PIL-Bild; mit raw=True stattdessen ('raw', Breite, Hoehe, RGBA-Bytes von unten nach oben) fuer present.Presenter."""
+        """-> PIL-Bild; mit raw=True stattdessen ('raw', Breite, Hoehe, RGBA-Bytes von unten nach oben) fuer present.Presenter;
+        raw = direct.Direct: das Bild liegt danach in dessen Speicher."""
         ctx = self.ctx
         self._frame += 1
         W, H = cam.w, cam.h
@@ -1246,10 +1252,25 @@ class GPURenderer:
         self.ctx.line_width = 1.0
         e[2].render(moderngl.LINES, vertices=e[3])
 
+    def _read_bgra(self, buf):
+        """Bild in buf (H, W, 4) uint8 als BGRA, unterste Zeile zuerst - ohne Umrechnen und ohne neuen Speicher (0.190.0)"""
+        import ctypes
+        H, W = buf.shape[:2]
+        self.fbo.use()
+        if self._gl is None:
+            self._gl = ctypes.WinDLL('opengl32')
+            self._gl.glReadPixels.argtypes = [ctypes.c_int] * 4 + [ctypes.c_uint] * 2 + [ctypes.c_void_p]
+        self._gl.glReadPixels(0, 0, W, H, 0x80E1, 0x1401, buf.ctypes.data)
+
+    _gl = None
+
     def _finish(self, cam, W, H, gizmo, raw=False):
         ctx = self.ctx
         ctx.copy_framebuffer(self.fbo, self.fbo_ms)
         if raw and not gizmo:
+            if getattr(raw, 'bgra', False):               # direct.Direct: die Grafikkarte schreibt geradewegs in seinen Speicher
+                self._read_bgra(raw.buffer(W, H))
+                return ('raw', W, H, raw)
             return ('raw', W, H, self.fbo.read(components=4))
         data = self.fbo.read(components=3)
         # die Grafikkarte liefert die Zeilen von unten nach oben: gleich beim Entpacken umdrehen (spart ein zweites Bild)

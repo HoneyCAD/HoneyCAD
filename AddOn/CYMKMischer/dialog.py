@@ -44,7 +44,8 @@ def _num(s):
 class CymkDialog:
     TITLE = 'CYMK Mischer (experimentell)'
     VIEWS, TIPS, DEFAULTS = VIEWS, TIPS, DEFAULTS
-    KEY = 'last'                      # Name der gemerkten Einstellungen
+    KEY = 'last'                      # unter diesem Namen bleiben die eigenen Filamente gemerkt; alles andere oeffnet mit den Vorgaben (0.190.0)
+    OWN = ('set', 'brands', 'picks', 'edits')
     COLORS_TITLE = 'Farben: Vorlage → Druck (Stapel von oben)'
 
     def __init__(self, api, objs, plate=False):
@@ -54,7 +55,7 @@ class CymkDialog:
         self.objs = list(objs)
         self.plate = bool(plate)      # Farbtest-Platte (0.3.0): Bereiche aus plate.py statt aus Objekten
         st = dict(self.DEFAULTS)
-        st.update({k: v for k, v in (api.settings.get(self.KEY) or {}).items() if k in self.DEFAULTS})
+        st.update({k: v for k, v in (api.settings.get(self.KEY) or {}).items() if k in self.OWN})
         # 0.4.0: eigene Farben (Farbwähler) entfallen - Farbe kommt aus dem Sortiment; eigene TD bleibt
         st['edits'] = {k: {'td': float(v['td'])} for k, v in dict(st.get('edits') or {}).items()
                        if k in mx.ROLES and isinstance(v, dict) and v.get('td')}
@@ -922,7 +923,7 @@ class CymkDialog:
     def _remember(self):
         v = self.values()
         if v is not None:
-            self.api.settings[self.KEY] = dict(v)
+            self.api.settings[self.KEY] = {k: v[k] for k in self.OWN if k in v}
             try:
                 self.api.save_settings()
             except Exception:   # noqa

@@ -6,13 +6,12 @@
 Gerechnet wird nur in einem Ausschnitt des vollen Netzes rund um den Strich. Raender sind Falten, Rillen und Kanten in mehreren Groessen (hart = schmal,
 weich = breit) und, falls vorhanden, Farbgrenzen. Ein kleinster Schnitt mit "Innendruck" liefert ineinander liegende Moeglichkeiten von klein nach gross;
 vorgeschlagen wird die, deren Rand rundum am besten belegt ist."""
-from concurrent.futures import ThreadPoolExecutor
-
 import numpy as np
 from scipy import sparse as sp
-from scipy.sparse import csgraph as cg
 from scipy.sparse import linalg as sla
 from scipy.spatial import cKDTree
+
+from hc import bigmesh, kerne
 
 from . import seams
 
@@ -21,18 +20,25 @@ LOW = 0.03                    # Kosten je mm auf einem deutlichen Rand (1 = mitt
 EDGES = ('auto', 'hard', 'soft')
 
 
+def _many(n):
+    """Faeden fuer die Suche nach den naechsten Nachbarn von n Punkten"""
+    return 1 if n < 3000 else 4 if n < 20000 else -1
+
+
 class Patch:
     """Ausschnitt des Netzes: Punkte P, Dreiecke T, ix = Nummern im ganzen Netz"""
     def __init__(self, V, F, at, R, rgb=None, only=None):
         """at = Punkte des Strichs (n, 3), R = Halbmesser des Ausschnitts, only = bool je Dreieck: nur dieses Teil"""
         lo, hi = at.min(0) - R, at.max(0) + R
-        near = ((V >= lo) & (V <= hi)).all(1)
-        f = near[F].all(1)
+        near = (V[:, 0] >= lo[0]) & (V[:, 0] <= hi[0])
+        for k in (1, 2):
+            near &= (V[:, k] >= lo[k]) & (V[:, k] <= hi[k])
+        f = bigmesh.tri_count(F, near) == 3
         if only is not None:
             f &= only
         fi = np.flatnonzero(f)
         ix = np.unique(F[fi])
-        d = cKDTree(at).query(V[ix], workers=-1)[0]
+        d = cKDTree(at).query(V[ix], workers=_many(len(ix)))[0]
         keep = np.zeros(len(V), bool)
         keep[ix[d <= R]] = True
         fi = fi[keep[F[fi]].all(1)]
@@ -41,8 +47,7 @@ class Patch:
         new[ix] = np.arange(len(ix))
         T = new[F[fi]]
         n = len(ix)
-        g = sp.coo_matrix((np.ones(2 * len(T), np.int8), (np.r_[T[:, 0], T[:, 1]], np.r_[T[:, 1], T[:, 2]])), shape=(n, n))
-        cc = cg.connected_components(g, directed=False)[1]
+        cc = bigmesh.tri_comps(T, n)[1]
         hit = np.unique(cc[cKDTree(V[ix]).query(at)[1]])          # nur die Haut, auf der gemalt wurde
         ok = np.isin(cc, hit)
         fi = fi[ok[T[:, 0]]]
@@ -51,76 +56,55 @@ class Patch:
         new[ix] = np.arange(len(ix))
         self.fi, self.T, self.P, self.new = fi, new[F[fi]], V[ix], new
         self.R, self.n = R, len(ix)
-        A = self.P[self.T]
-        self.fn = np.cross(A[:, 1] - A[:, 0], A[:, 2] - A[:, 0])
-        self.ar = 0.5 * np.linalg.norm(self.fn, axis=1)
-        self.va = np.bincount(self.T.ravel(), weights=np.repeat(self.ar / 3, 3), minlength=self.n)
-        self._edges()
-        d = cKDTree(at).query(self.P[self.T].mean(1), workers=-1)[0]
+        self.fn, self.ar, C = bigmesh.tri_shape(self.P, self.T)
+        self.va = bigmesh.tri_sum(self.T, self.ar / 3, self.n)
+        self._edges(C)
+        d = cKDTree(at).query(C, workers=_many(len(C)))[0]
         self.tri = float(np.median(self.ar[np.argsort(d)[:60]]))      # Dreiecksgroesse unter dem Pinsel
         self.rgb = None if rgb is None else rgb[fi]
-        self.cache = {}
+        self.cache, self.ways = {}, []
 
-    def _edges(self):
-        T, n, m = self.T, self.n, len(self.T)
-        e = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]])
-        e.sort(axis=1)
-        k = e[:, 0] * n + e[:, 1]
-        o = np.argsort(k, kind='stable')
-        k = k[o]
-        two = np.flatnonzero(k[1:] == k[:-1])
-        self.E = E = e[o[two]]
-        C = self.P[T].mean(1)
-        self.dl = np.linalg.norm(C[o[two] % m] - C[o[two + 1] % m], axis=1)      # Laenge der Trennlinie quer zur Kante
+    def off(self, at):
+        """(Abstand je Punkt zu den gemalten Punkten at, naechster Punkt je Eintrag von at); gemerkt"""
+        for q, r in self.ways:
+            if q is at:
+                return r
+        r = cKDTree(at).query(self.P, workers=_many(self.n))[0], cKDTree(self.P).query(at)[1]
+        self.ways.append((at, r))
+        return r
+
+    def _edges(self, C):
+        n = self.n
+        self.E, a, b, one = bigmesh.edge_pairs(self.T, n)
+        E = self.E
+        self.dl = np.linalg.norm(C[a] - C[b], axis=1)             # Laenge der Trennlinie quer zur Kante
         self.el = np.linalg.norm(self.P[E[:, 0]] - self.P[E[:, 1]], axis=1) + 1e-12
-        one = np.ones(len(k), bool)
-        one[two] = one[two + 1] = False
         self.rim = np.zeros(n, bool)                              # Rand des Ausschnitts
-        self.rim[e[o[one]].ravel()] = True
+        self.rim[one.ravel()] = True
         self.step = float(np.median(self.el))
-        a, b = o[two] % m, o[two + 1] % m
         N = self.fn / np.maximum(2.0 * self.ar, 1e-30)[:, None]
         s = np.linalg.norm(np.cross(N[a], N[b]), axis=1)
         w = np.arctan2(s, np.einsum('ij,ij->i', N[a], N[b])) * np.sign(np.einsum('ij,ij->i', C[b] - C[a], N[a]))
         self.bend = 0.25 * np.bincount(E.ravel(), weights=np.repeat(w * self.el, 2), minlength=n)      # Knick (+ = Falte) je Punkt: haengt nicht an der Dreiecksgroesse
         c = self.dl / self.el
         self.L = sp.csr_matrix((np.r_[-c, -c], (np.r_[E[:, 0], E[:, 1]], np.r_[E[:, 1], E[:, 0]])), shape=(n, n))
+        self.L.sort_indices()
         self.Ld = np.bincount(E.ravel(), weights=np.repeat(c, 2), minlength=n)
 
     def spread(self, X, s):
         """Menge X je Punkt ueber die Breite s mm verteilen -> Dichte je mm2 (loest (M + s2/2 L) u = X)"""
         t = 0.5 * s * s
         M = np.maximum(self.va, 1e-9 * self.va.max())
-        A = (self.L * t + sp.diags(M + t * self.Ld)).tocsr()
-        D = 1.0 / A.diagonal()
         X = X if X.ndim == 2 else X[:, None]
-        out = np.zeros_like(X, dtype=float)
-        for k in range(X.shape[1]):                               # Verfahren der konjugierten Gradienten, auf 1 Promille genau
-            x = D * X[:, k]
-            r = X[:, k] - A @ x
-            z = D * r
-            q, rz, stop = z.copy(), float(r @ z), 1e-5 * float((X[:, k] * D) @ X[:, k]) + 1e-30
-            for _ in range(300):
-                if rz <= stop:
-                    break
-                Aq = A @ q
-                g = rz / max(float(q @ Aq), 1e-300)
-                x += g * q
-                r -= g * Aq
-                z = D * r
-                new = float(r @ z)
-                q = z + (new / rz) * q
-                rz = new
-            out[:, k] = x
-        return out
+        L, d = self.L.data * t, M + t * self.Ld
+        return np.stack([bigmesh.relax(self.L.indptr, self.L.indices, L, d, X[:, k].astype(float)) for k in range(X.shape[1])], 1)
 
     # ------------------------------------------------------------------ Raender
     def valleys(self, S):
         """Rinne (+) oder Grat (-) der Breite s je Punkt, fuer jedes s in S; 0 = eben oder gleichmaessig rund"""
         todo = sorted({q for s in S for q in (s, 3.0 * s)} - set(self.cache))
-        with ThreadPoolExecutor(6) as ex:
-            for s, u in zip(todo, ex.map(lambda s: self.spread(self.bend, s)[:, 0], todo)):
-                self.cache[s] = u
+        for s, u in zip(todo, kerne.map_ordered(lambda s: self.spread(self.bend, s)[:, 0], todo)):
+            self.cache[s] = u
         return [(s * (self.cache[s] - self.cache[3.0 * s])).astype(np.float32) for s in S]
 
     def stain(self, s):
@@ -174,13 +158,12 @@ class Net:
             k = np.floor((p.P - p.P.min(0)) / q).astype(np.int64)
             k = (k[:, 0] * 73856093) ^ (k[:, 1] * 19349663) ^ (k[:, 2] * 83492791)
             j = k[p.E[:, 0]] == k[p.E[:, 1]]
-            g = sp.coo_matrix((np.ones(int(j.sum()), np.int8), (p.E[j, 0], p.E[j, 1])), shape=(p.n, p.n))
-            self.n, self.lb = cg.connected_components(g, directed=False)
+            self.n, self.lb = bigmesh.comps(p.n, p.E[j, 0], p.E[j, 1])
         a, b = self.lb[p.E[:, 0]], self.lb[p.E[:, 1]]
         k = a != b
         a, b = np.minimum(a, b)[k], np.maximum(a, b)[k]
         c = LOW + (1.0 - LOW) * (1.0 - 0.5 * (e[p.E[k, 0]] + e[p.E[k, 1]])) ** 2
-        u, inv = np.unique(a * self.n + b, return_inverse=True)
+        u, _f, inv = bigmesh.uniq(np.asarray(a, np.int64) * self.n + b)
         self.a, self.b = u // self.n, u % self.n
         self.w = np.bincount(inv, weights=p.dl[k] * c)
         self.l = np.bincount(inv, weights=p.dl[k])
@@ -197,20 +180,10 @@ class Net:
         p, q = ix[self.a], ix[self.b]
         k = p != q
         unit = 1000.0 / max(float(self.w.mean()), 1e-12)
-        A, B, C = np.r_[p[k], q[k]], np.r_[q[k], p[k]], np.r_[self.w[k], self.w[k]]
+        A, B, C = p[k], q[k], self.w[k]
         if mu and len(fr):
-            t = np.zeros(len(fr), np.int64)
-            A = np.r_[A, t if mu > 0 else ix[fr], ix[fr] if mu > 0 else t + 1]
-            B = np.r_[B, ix[fr] if mu > 0 else t + 1, t if mu > 0 else ix[fr]]
-            C = np.r_[C, abs(mu) * self.va[fr], np.zeros(len(fr))]
-        g = sp.coo_matrix((np.minimum(np.rint(C * unit), 2 ** 28).astype(np.int64), (A, B)), shape=(len(fr) + 2,) * 2).tocsr()
-        g.data = np.minimum(g.data, 2 ** 30).astype(np.int32)
-        res = g - cg.maximum_flow(g, 0, 1, method='dinic').flow
-        res.data[res.data <= 0] = 0
-        res.eliminate_zeros()
-        on = np.zeros(len(fr) + 2, bool)
-        on[cg.breadth_first_order(res, 0, directed=True, return_predecessors=False)] = True
-        return on[ix]
+            A, B, C = np.r_[A, np.full(len(fr), 0 if mu > 0 else 1)], np.r_[B, ix[fr]], np.r_[C, abs(mu) * self.va[fr]]
+        return bigmesh.mincut(len(fr) + 2, A, B, np.minimum(np.rint(C * unit), 2 ** 28))[ix]
 
     def rate(self, m):
         """-> (Randlaenge, wie gut der Rand belegt ist 0..1, Flaeche, Anteil des Randes am Rand des Ausschnitts)"""
@@ -326,9 +299,7 @@ class Find:
 
     def _spot(self, at, r):
         """Knoten dicht an den gemalten Punkten"""
-        d = cKDTree(at).query(self.p.P, workers=-1)[0]
-        near = d < max(r, 1.3 * self.p.step)
-        near[cKDTree(self.p.P).query(at)[1]] = True
+        near = self._near(at, r)
         m = np.zeros(self.net.n, bool)
         m[self.net.lb[near]] = True
         return m
@@ -336,8 +307,7 @@ class Find:
     def _parts(self, m):
         """Zusammenhaengende Stuecke von m -> Nummer je Knoten"""
         n = self.net
-        k = m[n.a] & m[n.b]
-        return cg.connected_components(sp.coo_matrix((np.ones(int(k.sum()), np.int8), (n.a[k], n.b[k])), shape=(n.n, n.n)), directed=False)[1]
+        return bigmesh.mask_comps(n.a, n.b, m)[1]
 
     def _own(self, m):
         """Nur die Stuecke von m, auf denen gemalt wurde"""
@@ -377,7 +347,7 @@ class Find:
                             continue                              # der gemalte Teil ist der erhabene: das Innere ist eine Oeffnung
                 b = b | q
             stay = ~b
-            d = cKDTree(C[b]).query(C, workers=-1)[0]
+            d = cKDTree(C[b]).query(C, workers=_many(len(C)))[0]
             yield n.cut(b, self.snk | stay & (d > 3.0 * p.wide), 0.0)
 
     def _search(self):
@@ -396,14 +366,14 @@ class Find:
             mu = (a[0] * b[0]) ** 0.5 if a[0] else 0.4 * b[0]
             m = net.cut(a[1], self.snk | ~b[1], mu)
             return [(mu, m, float(net.va[m].sum()))]
-        with ThreadPoolExecutor(8) as ex:
-            rings = ex.submit(lambda: [self._own(m) for m in self._basins()])
-            for _ in range(2):                                    # grosse Spruenge: dazwischen genauer nachsehen
-                N = M[:1]
-                for b, x in zip(M[1:], ex.map(between, zip(M, M[1:]))):
-                    N += x + [b]
-                M = N
-            S = [self._own(m) for _mu, m, _a in M] + rings.result()
+        ex = kerne.pool()                                         # stehende Faeden: jedes Mal neue zu starten dauert laenger als die Rechnung
+        rings = ex.submit(lambda: [self._own(m) for m in self._basins()])
+        for _ in range(2):                                    # grosse Spruenge: dazwischen genauer nachsehen
+            N = M[:1]
+            for b, x in zip(M[1:], ex.map(between, zip(M, M[1:]))):
+                N += x + [b]
+            M = N
+        S = [self._own(m) for _mu, m, _a in M] + rings.result()
         R = []
         for y in S:
             ln, on, ar, _x = net.rate(y)
@@ -468,16 +438,16 @@ class Find:
         x[(x == 0.0)] = 1e-9
         for sign in (1.0, -1.0):                                  # abgerissene Kruemel gehoeren zur anderen Seite
             on = x * sign > 0
-            j = on[a] & on[b]
-            cc = cg.connected_components(sp.coo_matrix((np.ones(int(j.sum()), np.int8), (a[j], b[j])), shape=(p.n, p.n)), directed=False)[1]
+            cc = bigmesh.mask_comps(a, b, on)[1]
             ar = np.bincount(cc, weights=p.va * on)
             bad = on & (ar[cc] < 0.02 * float(p.va[m].sum())) & ~np.isin(cc, np.unique(cc[p.rim]))
             x[bad] = -sign * np.maximum(np.abs(x[bad]), 1e-3)
         return x
 
     def _near(self, at, r):
-        d = cKDTree(at).query(self.p.P, workers=-1)[0] < max(r, 1.3 * self.p.step)
-        d[cKDTree(self.p.P).query(at)[1]] = True
+        d, i = self.p.off(at)
+        d = d < max(r, 1.3 * self.p.step)
+        d[i] = True
         return d
 
     def _off(self, m):
@@ -486,4 +456,4 @@ class Find:
         c = m[p.E[:, 0]] != m[p.E[:, 1]]
         if not c.any():
             return np.full(p.n, np.inf)
-        return cKDTree(0.5 * (p.P[p.E[c, 0]] + p.P[p.E[c, 1]])).query(p.P, workers=-1)[0]
+        return cKDTree(0.5 * (p.P[p.E[c, 0]] + p.P[p.E[c, 1]])).query(p.P, workers=_many(p.n))[0]

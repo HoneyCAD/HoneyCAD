@@ -1,9 +1,9 @@
 {
-  "app": "0.189.1",
+  "app": "0.190.1",
   "format": "HoneyCAD-Profil",
   "generator": "Wellenfeder",
   "name": "Standard",
-  "saved": "2026-12-28 23:30:00",
+  "saved": "2026-12-31 01:23:15",
   "settings": {
     "color": "#3f8f6b",
     "dm": 30.0,

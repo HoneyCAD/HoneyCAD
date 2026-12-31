@@ -4,7 +4,7 @@
 
 schema_version = 1
 name = "PictureImport"
-version = "1.0.0"
+version = "1.0.1"
 author = "HoneyCAD"
 honeycad_min = "0.128.0"
 

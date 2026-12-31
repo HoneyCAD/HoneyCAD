@@ -10,10 +10,12 @@ import time
 import numpy as np
 from scipy.spatial import cKDTree
 
+from hc import bigmesh
+
 from . import body as bd
-from . import cut
+from . import cavity, cut
 from . import farm as fm
-from . import review, seams, sheet, voxel
+from . import near, review, seams, sheet, voxel
 from .body import SepError
 from .marks import Marks
 
@@ -22,6 +24,8 @@ BEAR = 0.5                      # Gesicht: nur Teile, die mindestens diesen Ante
 SCRAP = 0.1                     # zweite Pruefung: Reste der anderen Seite ab diesem Anteil am Quadrat des Nahtradius melden
 BARE = 0.25                     # und eine Naht, die zu weniger als diesem Anteil in einer Falte oder auf einer Farbgrenze liegt
 STEP = 1000
+BIG = 400000                     # ab so vielen Punkten werden die Naehte der Vorschlaege erst bei Bedarf scharf gerechnet
+MOST_FINE = 12                   # so viele davon bleiben dann im Speicher (je rund 5 MB)
 
 
 class Figure:
@@ -58,38 +62,57 @@ def load(o):
     return np.asarray(A, float).reshape(-1, 3, 3), (cols if isinstance(cols, (list, tuple)) else None)
 
 
-def unfold(body, M, scale=1.0):
+def unfold(body, M, scale=1.0, look=None):
     """Umgestuelpte Taschen aufloesen. Laeuft eine Trennflaeche ein Stueck ausserhalb der Figur quer durch eine Falte, bekommt ein Teil dort
     einen kleinen Klumpen und sein Nachbar dieselbe Form umgestuelpt; manche Slicer fuellen die Tasche, dann passen die Teile nicht zusammen.
-    M = {Teil: Manifold oder None} wird geaendert, scale = echte Groesse je Einheit -> [geaenderte Teile]"""
+    M = {Teil: Manifold oder None} wird geaendert, scale = echte Groesse je Einheit; look(j) = [(Stueck von a, Stueck von b)], wenn bekannt ist, wo
+    sich die beiden Teile ueberhaupt beruehren (grosse Netze) -> [geaenderte Teile]; mit look bleibt M, wie es ist -> {Teil: [was von ihm weg muss]}"""
     from hc import csg
-    out = set()
+    out, seen, todo = set(), set(), {}
     for j in body.joints:
         A, B = M.get(j.a), M.get(j.b)
-        if A is None or B is None:
+        if A is None or B is None or (j.a, j.b) in seen:
             continue
-        for c in (A ^ B).decompose():
-            if c.volume() * scale ** 3 > -0.05:
-                continue
-            T, _c = csg.manifold_to_arrays(c)
-            q = csg.manifold_from_arrays(np.asarray(T)[:, ::-1], np.zeros(len(T), int))
-            for p in (j.a, j.b) if q is not None else ():
-                N = M[p] - q
-                if N.volume() > M[p].volume():                    # hier war die Tasche: der andere behaelt seinen Klumpen
-                    D = [x for x in N.decompose() if abs(x.volume()) * scale ** 3 > 1e-3]
-                    M[p] = D[0] if len(D) == 1 else type(N).compose(D)
-                    out.add(p)
-                    break
-    return sorted(out)
+        seen.add((j.a, j.b))
+        off = {j.a: [], j.b: []}
+        at = [(A, B)] if look is None else look(j)
+        for i, (a, b) in enumerate(at):
+            n = {p: len(Q) for p, Q in off.items()}
+            for c in (a ^ b).decompose():
+                if c.volume() * scale ** 3 > -0.05:
+                    continue
+                T, _c = csg.manifold_to_arrays(c)
+                q = csg.manifold_from_arrays(np.asarray(T)[:, ::-1], np.zeros(len(T), int))
+                for p, m in ((j.a, a), (j.b, b)) if q is not None else ():
+                    if (m - q).volume() > m.volume():             # hier war die Tasche: der andere behaelt seinen Klumpen
+                        off[p].append(q)
+                        break
+            if look is not None:
+                at[i] = tuple(_less(m, off[p][n[p]:]) if off[p][n[p]:] else m for p, m in ((j.a, a), (j.b, b)))
+        for p, Q in off.items():
+            if Q and look is not None:
+                todo.setdefault(p, []).extend(Q)
+            elif Q:
+                D = [x for x in _less(M[p], Q).decompose() if abs(x.volume()) * scale ** 3 > 1e-3]
+                M[p] = D[0] if len(D) == 1 else type(A).compose(D)
+                out.add(p)
+    return sorted(out) if look is None else todo
 
 
-def ease(body, M, scale=1.0, step=0.4, most=12.0):
+def _less(m, Q):
+    """m ohne alles in Q, in einer Rechnung"""
+    import manifold3d as mf
+    return type(m).batch_boolean([m] + Q, mf.OpType.Subtract)
+
+
+def ease(body, M, scale=1.0, step=0.4, most=12.0, look=None):
     """Freischnitt: Was beim Zusammenstecken im Weg waere, wird vom Teil weggenommen. Bei einer sehr welligen Naht wird die Schnittflaeche nach
     innen manchmal ein paar Zehntel mm breiter (Schwalbenschwanz): sie passt, laesst sich aber nicht hineinschieben. M wie bei unfold;
     most = mm³, mehr wird nie weggenommen. Nur an der Schnittflaeche: streift weit weg eine Fluegelspitze, bleibt sie heil -> [geaenderte Teile]"""
+    import manifold3d as mf
     from hc import csg
     from scipy.spatial import cKDTree
-    out = []
+    out, todo = [], {}
     for j in body.joints:
         A, B = M.get(j.a), M.get(j.b)
         if A is None or B is None or not j.main or j.plug is None or j.detail:
@@ -97,11 +120,14 @@ def ease(body, M, scale=1.0, step=0.4, most=12.0):
         d, L = np.asarray(j.plug.d, float), j.plug.depth if j.plug.kind != 'none' else 2.0
         face = cKDTree(np.concatenate([x for k in body.joints if {k.a, k.b} == {j.a, j.b} for x in [body.V[k.loop]] + [c[0] for c in (k.caps or {}).values() if c is not None]]) * body.scale)      # Druckgroesse, auch wenn M schon in mm ist
 
+        at = ((A, B),) if look is None else look(j)
+
         def hit(s):
             """Was bei s mm Abstand noch aneinanderstoesst -> (mm³, Ecken am Platz des Teils in mm)"""
-            c = A.translate(tuple(float(x) for x in d * (s / scale))) ^ B
-            v = c.volume() * scale ** 3
-            return v, np.asarray(c.refine_to_length(0.5 / scale).to_mesh().vert_properties, float)[:, :3] * scale - d * s if 1e-3 < v < most else np.zeros((0, 3))
+            C = [a.translate(tuple(float(x) for x in d * (s / scale))) ^ b for a, b in at]
+            v = sum(c.volume() for c in C) * scale ** 3
+            return v, np.concatenate([np.asarray(c.refine_to_length(0.5 / scale).to_mesh().vert_properties, float)[:, :3] * scale - d * s for c in C if c.volume() > 0]) \
+                if 1e-3 < v < most else np.zeros((0, 3))
         v = max(hit(s * L)[0] for s in (0.15, 0.3, 0.5, 0.75, 1.0))
         if v < 0.2 or v > most:                                   # sehr viel ist kein Haken: ein anderes Koerperteil ist im Weg
             continue
@@ -112,13 +138,18 @@ def ease(body, M, scale=1.0, step=0.4, most=12.0):
         e = np.cross(d, np.eye(3)[np.argmin(np.abs(d))])
         e /= np.linalg.norm(e)
         near = np.concatenate([w * x for w in (-0.08, 0.08) for x in (e, np.cross(d, e))]).reshape(-1, 3)      # etwas Luft zur Seite
-        N = A
+        H = []
         for q in np.unique(np.floor(P), axis=0):                  # in Stuecken von 1 mm: jede Huelle folgt der Flaeche
             k = P[((P > q - 0.25) & (P < q + 1.25)).all(1)]
             if len(k) > 3:
-                h = type(A).hull_points((k[:, None] + near).reshape(-1, 3).astype(np.float32) / np.float32(scale))
+                h = mf.Manifold.hull_points((k[:, None] + near).reshape(-1, 3).astype(np.float32) / np.float32(scale))
                 if h.volume() > 0:
-                    N = N - h
+                    H.append(h)
+        if look is not None and H:
+            todo.setdefault(j.a, []).extend(H)
+        if not H or look is not None:
+            continue
+        N = _less(A, H)
         gone = (A.volume() - N.volume()) * scale ** 3
         T, c = csg.manifold_to_arrays(N)
         N = csg.manifold_from_arrays(T, c)                        # wie beim Speichern: nur, wenn das Netz danach noch geschlossen ist
@@ -128,7 +159,7 @@ def ease(body, M, scale=1.0, step=0.4, most=12.0):
         if D:
             M[j.a] = D[0] if len(D) == 1 else type(A).compose(D)
             out.append(j.a)
-    return out
+    return out if look is None else todo
 
 
 class Session(Marks):
@@ -155,6 +186,7 @@ class Session(Marks):
         self.hues, self.turn = True, 0                            # Farbgrenzen helfen beim Finden der Naehte; Nummer der Suche
         self.hand = set()                                         # (Figur, Verbindung) mit von Hand gelegter Naht
         self._init_marks()
+        self._fix = {}                                            # grosse Netze: Teil -> (Stand, Quader, in denen result() etwas berichtigen muss)
         self._seen, self.proof = {}, {}                           # zweite Pruefung je Teil: Naht, alles zusammen
         if not later:
             self._load()
@@ -251,7 +283,7 @@ class Session(Marks):
     def start(self):
         """Im Hintergrund vorbereiten: Netz, Wuerfel, Naehte - die groesste Figur zuerst"""
         if self.thread is None:
-            self.farm = fm.Farm()
+            self.farm = fm.make()
             self.thread = threading.Thread(target=self._prepare, daemon=True)
             self.thread.start()
 
@@ -331,6 +363,7 @@ class Session(Marks):
         return True
 
     def _search(self, q, halt):
+        fm.calm()
         later = []
         while not halt():
             g = q.get()
@@ -339,11 +372,12 @@ class Session(Marks):
             b = g.body
             try:
                 b.suggest(lambda f, g=g: setattr(g, 'progress', 0.5 + 0.5 * f), halt, self.farm)
-                sure = [p for p in b.shown if p.sure]
-                self._fine(b, sure, halt)
+                big = len(b.V) > BIG                              # Millionen Punkte: eine Naht wird erst scharf gerechnet, wenn die Maus darauf zeigt (sharpen)
+                self._fine(b, [p for p in b.shown if p.sure][:4 if big else None], halt)
                 g.state = 'ready'
-                self._fine(b, [p for p in b.shown if id(p) not in b.fine], halt)
-                later.append(b)
+                if not big:
+                    self._fine(b, [p for p in b.shown if id(p) not in b.fine], halt)
+                    later.append(b)
             except InterruptedError:
                 return
             except Exception as ex:   # noqa
@@ -353,6 +387,20 @@ class Session(Marks):
                 self._fine(b, [p for p in b.parts if id(p) not in b.fine], halt)
             except InterruptedError:
                 return
+
+    def sharpen(self, fi, part):
+        """Feine Naht eines Vorschlags am unzerlegten Modell nachholen (darf in einem eigenen Faden laufen) -> ist sie jetzt da?"""
+        b = self.figs[fi].body
+        if id(part) not in b.fine:
+            if getattr(b, 'plain', None) is None:
+                b.plain = bd.Body.light(b.data0)
+            psi = bd.job_trace(b.plain, part.m, part.bar)
+            if psi is not None:
+                b.fine[id(part)] = psi
+                L = [k for k in b.fine if k != id(part)]
+                for k in L[:max(0, len(L) - MOST_FINE)] if len(b.V) > BIG else ():
+                    b.fine.pop(k, None)
+        return id(part) in b.fine
 
     def _fine(self, b, parts, halt):
         if not self.farm.procs or not parts:
@@ -709,6 +757,53 @@ class Session(Marks):
         self._do(uid // STEP, lambda b: b.join(j.id))
         self.choice = None
 
+    # ------------------------------------------------------------------ Innen hohl
+    def hollow_at(self, uid=None):
+        """Teil, das sich aushoehlen laesst: das gewaehlte (oder die Figur, in der das gewaehlte Detail steckt), sonst das mit den meisten
+        herausgetrennten Fenstern -> Nummer oder None"""
+        n = {}
+        for i, g in enumerate(self.figs):
+            for j in g.body.joints if g.body is not None else ():
+                if j.detail and not j.flat:
+                    n[i * STEP + j.b] = n.get(i * STEP + j.b, 0) + 1
+        j = self.joint(uid) if uid is not None else None
+        if j is not None and j.detail:
+            uid = uid // STEP * STEP + j.b
+        return uid if uid in n else max(n, key=n.get) if n else None
+
+    def hollow(self, uid, wall=None):
+        """Teil innen aushoehlen (Wand in mm) oder wieder massiv machen (None) -> Angaben oder None. Hinter jedem Fenster geht es in den Hohlraum"""
+        p = self.piece(uid)
+        if p is None or wall is None and p.hollow is None:
+            return None
+
+        def go(b):
+            b.pieces[uid % STEP].hollow = None if wall is None else float(np.clip(wall, *cavity.WALL))
+            r = b.cave(uid % STEP)
+            if isinstance(r, str):
+                raise SepError(r)
+        self._do(uid // STEP, go)
+        return self.cave(uid)
+
+    def cave(self, uid):
+        """Angaben zum Hohlraum: dict(wall, volume (cm³), size, openings, opening (mm), closed), Text (warum es nicht geht) oder None"""
+        p = self.piece(uid) if uid is not None else None
+        if p is None or p.hollow is None or p.cave is None:
+            return None
+        return p.cave[1] if isinstance(p.cave[1], str) else p.cave[1][4]
+
+    def stale(self):
+        """Muss ein Hohlraum neu gerechnet werden?"""
+        return any(g.body is not None and g.body.stale() for g in self.figs)
+
+    def caves(self):
+        """Hohlraeume neu rechnen, wo sich etwas geaendert hat"""
+        if self.stale():
+            for g in self.figs:
+                for i in g.body.stale() if g.body is not None else ():
+                    g.body.cave(i)
+            self.version += 1
+
     # ------------------------------------------------------------------ Groesse der ganzen Figur
     @property
     def scale(self):
@@ -748,11 +843,14 @@ class Session(Marks):
 
     def too_big(self, z):
         """Teile, die in der Groesse z auf keine Weise mehr auf die Platte passen (laengste Seite) -> Namen"""
-        out = []
+        out, B = [], {}
         for u, g, p in self.pieces():
             if g.state != 'small':
-                X = g.V if p is None else g.body.V[g.body.F[g.body.lab == p.id]].reshape(-1, 3)
-                if len(X) and float(np.ptp(X, axis=0).max()) * z > max(self.plate):
+                b = g.body
+                if p is not None and id(b) not in B:
+                    B[id(b)] = bigmesh.boxes(b.V, b.F, b.lab, max(b.pieces) + 1)
+                lo, hi = (g.V.min(0), g.V.max(0)) if p is None else B[id(b)][p.id]
+                if float((hi - lo).max()) * z > max(self.plate):
                     out.append(self.title(u))
         return out
 
@@ -974,6 +1072,28 @@ class Session(Marks):
         from hc import csg
         out, M = [], {}
 
+        def steps(j):
+            """So weit wird das Teil zur Probe herausgezogen (mm)"""
+            L = j.plug.depth if j.plug.kind != 'none' or j.detail else 2.0
+            return [0.0, 0.5 * L, L, L + 3.0]
+
+        def small(b, j):
+            """Grosse Netze: nur die beiden Teile der Verbindung j, mit Strahlen statt Volumenrechnung (rechnet auf allen Kernen und haelt das Fenster
+            nicht auf) -> (beide geschlossen?, Stellen zum Berichtigen beim Uebernehmen [(lo, hi)] in mm, Inhalt des Teils, was zusammenstoesst je Weg)"""
+            N = {i: (V * b.scale, F) for i, (V, F) in ((i, b.mesh(i)) for i in (j.a, j.b))}
+            vol = {i: float(np.einsum('ij,ij->', V[F[:, 0]], np.cross(V[F[:, 1]], V[F[:, 2]]))) / 6.0 for i, (V, F) in N.items()}
+            if not all(vol[i] > 0 and bigmesh.closed(F) for i, (_V, F) in N.items()):
+                return False, [], 0.0, None
+            K = j.plug.depth if j.plug.kind != 'none' else 2.0
+            ways = steps(j) + [s * K for s in (0.15, 0.3, 0.5, 0.75, 1.0)]
+            I = b.isles(j.a) if j.detail else ()                  # getrennte Stellen gehen jede in ihrer Richtung heraus
+            S = [(j.plug.d, *N[j.a])] if len(I) < 2 else [(J[0].plug.d, V * b.scale, F) for J, V, F in I]
+            v = [bigmesh.slide((V, F), N[j.b], d, ways) for d, V, F in S]
+            hit, fold = sum(q[0] + q[1] for q in v), sum(q[1][0] for q in v)
+            fix = fold > 0.04 or not j.detail and 0.15 < hit[4:].max() < 13.0      # Grenzen wie in unfold und ease, mit etwas Luft
+            box = [(np.minimum(lo, lo - K * d) - 1.0, np.maximum(hi, hi - K * d) + 1.0) for (d, _V, _F), q in zip(S, v) for lo, hi in q[2]]      # Platz am Koerper und am Teil
+            return True, box if fix else [], vol[j.a], hit[:4]
+
         def man(b, p):
             if id(b) not in M:
                 q = M[id(b)] = {}
@@ -987,14 +1107,21 @@ class Session(Marks):
             if p is None or u % STEP == 0 or uid is not None and u != uid:
                 continue
             b = g.body
-            j = self.joint(u)
-            r = dict(id=u, closed=man(b, p.id) is not None and man(b, j.b if j else 0) is not None)
+            j, v = self.joint(u), None
+            if j is not None and bigmesh.R is not None and len(b.F) > near.BIG:
+                shut, fix, ref, v = small(b, j)
+                r = dict(id=u, closed=shut)
+                self._fix[u] = self._sign(u), fix
+            else:
+                r = dict(id=u, closed=man(b, p.id) is not None and man(b, j.b if j else 0) is not None)
             if j is not None and r['closed']:
-                A, B = man(b, j.a), man(b, j.b)
-                L = j.plug.depth if j.plug.kind != 'none' or j.detail else 2.0
-                v = [abs((A.translate(tuple(float(x) for x in j.plug.d * s)) ^ B).volume()) for s in (0.0, 0.5 * L, L, L + 3.0)]
-                r['overlap_mm3'], r['pull_mm3'] = round(v[0], 3), round(max(v[1:]), 3)
-                ref = max(A.volume(), 1e-6)
+                if v is None:
+                    A, B = man(b, j.a), man(b, j.b)
+                    I = b.isles(j.a) if j.detail else ()          # getrennte Stellen gehen jede in ihrer Richtung heraus
+                    S = [(j.plug.d, A)] if len(I) < 2 else [(J[0].plug.d, near.solid(V * b.scale, F)) for J, V, F in I]
+                    v, ref = [sum(abs((a.translate(tuple(float(x) for x in d * s)) ^ B).volume()) for d, a in S) for s in steps(j)], A.volume()
+                r['overlap_mm3'], r['pull_mm3'] = round(float(v[0]), 3), round(float(max(v[1:])), 3)
+                ref = max(ref, 1e-6)
                 few = (0.01, 0.03) if j.detail else (2e-3, 3e-3)  # kleine Teile: ein Hauch am Rand gibt beim Druck nach
                 r['fits'] = v[0] < max(0.5, few[0] * ref)
                 r['pulls_out'] = max(v[1:]) < max(0.5, few[1] * ref)
@@ -1176,10 +1303,50 @@ class Session(Marks):
         return dict(face=sum(L[n]['face'] for (L, n), _b in A), face_before=sum(b['face'] for _l, b in A), hidden=sum(L[n]['hidden'] for (L, n), _b in A), volume=sum(L[n]['volume'] for (L, n), _b in A), seen=sum(L[n]['seen'] for (L, n), _b in A), before=sum(b['volume'] for _a, b in A),
                     seen_before=sum(b['seen'] for _a, b in A), fits=bool((np.ptp(X[:, :2], axis=0) <= np.array(self.plate[:2]) + 0.01).all()))
 
+    def _to_fix(self, i):
+        """Was gibt es an der Figur i zu berichtigen (unfold, ease)? Bei grossen Netzen weiss das schon die Pruefung nach dem Trennen
+        -> (Teile, look) wie bei unfold; Teile leer: nichts"""
+        b = self.figs[i].body
+        if len(b.F) <= near.BIG or bigmesh.R is None:
+            return {p for j in b.joints for p in (j.a, j.b)}, None
+        do, got = {}, {}
+        for u in sorted({i * STEP + j.a for j in b.joints}):
+            if self._fix.get(u, (None,))[0] != self._sign(u):
+                self.check(u)
+            if self._fix[u][1]:
+                do[u % STEP] = [(lo / b.scale, hi / b.scale) for lo, hi in self._fix[u][1]]
+
+        def look(j):
+            if (j.a, j.b) not in got:
+                q = [tuple(near.around(*b.mesh(p), lo, hi, 1.0, True)[0] for p in (j.a, j.b)) for lo, hi in do.get(j.a, ())]
+                got[j.a, j.b] = [x for x in q if None not in x]
+            return got[j.a, j.b]
+        return {p for j in b.joints if j.a in do for p in (j.a, j.b)}, look
+
+    def _mend(self, body, R, look):
+        """Grosse Netze berichtigen (unfold, ease), ohne sie ganz an die Volumenrechnung zu geben; R = {Teil: Zeile von result} -> geschafft?"""
+        z, A = self.scale, {p: (r[2], r[3]) for p, r in R.items()}
+        for fn, most, bit in ((unfold, None, 1e-3), (ease, 12.0, 0.05)):
+            for p, Q in fn(body, dict.fromkeys(A, True), z, look=look).items():
+                T, cols = A[p]
+                q = near.carve(T, Q, z, most, bit)
+                if q is None:
+                    return False
+                keep, new = q
+                if cols is not None:                              # neue Dreiecke: Farbe vom naechsten, das dafuer wegfiel
+                    lost = np.setdiff1d(np.arange(len(T)), keep)
+                    n = cKDTree(T[lost].mean(1)).query(new.mean(1))[1] if len(lost) and len(new) else ()
+                    cols = [cols[k] for k in keep] + [cols[lost[k]] for k in n] + ([self.color] * len(new) if not len(lost) else [])
+                A[p] = np.concatenate([T[keep], new]), cols
+        for p, r in R.items():
+            r[2], r[3] = A[p]
+        return True
+
     def result(self, spread=False, keep_colors=False, plate=(256, 256), laid=None):
         """Fertige Teile: [(Name, Farbe hex, Dreiecke (n, 3, 3), Farben je Dreieck oder None)]. laid: Lagen aus lay_place"""
         from hc import csg
         from hc.i18n import T
+        self.caves()
         out = []
         for u, g, p in self.pieces():
             if p is None or g.body is None:
@@ -1201,8 +1368,11 @@ class Session(Marks):
                     k += 1
                     out.append([T('Stift %d') % k, self.color, V[F], None, 'pin%d' % k])
         for i, g in enumerate(self.figs):                           # umgestuelpte Taschen aufloesen
-            if g.body is not None:
-                R = {r[4] % STEP: r for r in out if not isinstance(r[4], str) and r[4] // STEP == i}
+            who, look = self._to_fix(i) if g.body is not None else ((), None)
+            if who:
+                R = {r[4] % STEP: r for r in out if not isinstance(r[4], str) and r[4] // STEP == i and r[4] % STEP in who}
+                if look is not None and self._mend(g.body, R, look):
+                    continue
                 C = {p: sorted({c for c in r[3]}) if r[3] is not None else None for p, r in R.items()}
                 M = {p: csg.manifold_from_arrays(r[2], np.zeros(len(r[2]), int) if C[p] is None else np.searchsorted(C[p], r[3])) for p, r in R.items()}
                 for p in sorted(set(unfold(g.body, M, self.scale)) | set(ease(g.body, M, self.scale))):

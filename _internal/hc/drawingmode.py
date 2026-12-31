@@ -74,7 +74,6 @@ class DrawingMixin:
     def _drawing_dialog(self, objs):
         """Einstellfenster -> dict(sheet, scale, title, material, hidden, iso, section, open) oder None (abgebrochen)."""
         from . import ui
-        st = self.settings
         win = tk.Toplevel(self)
         self._drawing_win = win
         win.title(i18n.T('Technische Zeichnung'))
@@ -89,15 +88,14 @@ class DrawingMixin:
                            'Bemaßung und Schriftfeld. Vorn ist die Seite zu −Y.',
                  bg=ui.PANEL, fg=ui.MUTED, font=ui.FONT, justify='left').grid(row=2, column=0, columnspan=2, padx=14, pady=(0, 8), sticky='w')
         sheets = [i18n.T(AUTO)] + list(SHEET_CHOICES[1:])
-        sv = st.get('drawing_sheet_iso', 'auto')               # eigener Schluessel: alte Wahl A4 nicht uebernehmen
-        sheet = tk.StringVar(value=sv if sv in SHEET_CHOICES[1:] else i18n.T(AUTO))
+        sheet = tk.StringVar(value=i18n.T(AUTO))               # oeffnet immer mit den Vorgaben (Nutzer, 0.190.0)
         scale = tk.StringVar(value=i18n.T(AUTO))
         title = tk.StringVar(value=self._drawing_name(objs))
-        material = tk.StringVar(value=st.get('drawing_material', ''))
-        hidden = tk.BooleanVar(value=bool(st.get('drawing_hidden', True)))
-        iso = tk.BooleanVar(value=bool(st.get('drawing_iso', True)))
-        section = tk.BooleanVar(value=bool(st.get('drawing_section', True)))
-        openit = tk.BooleanVar(value=bool(st.get('drawing_open', True)))
+        material = tk.StringVar(value='')
+        hidden = tk.BooleanVar(value=True)
+        iso = tk.BooleanVar(value=True)
+        section = tk.BooleanVar(value=True)
+        openit = tk.BooleanVar(value=True)
         rows = (('Blatt (quer)', ttk.Combobox(win, textvariable=sheet, values=sheets, state='readonly', width=14)),
                 ('Maßstab', ttk.Combobox(win, textvariable=scale, values=[i18n.T(AUTO)] + [techdraw.scale_text(s) for s in techdraw.SCALES],
                                          state='readonly', width=14)),
@@ -133,12 +131,7 @@ class DrawingMixin:
                                  self.winfo_rooty() + max(0, (self.winfo_height() - win.winfo_height()) // 3)))
         win.grab_set()
         self.wait_window(win)
-        if not res:
-            return None
-        st['drawing_sheet_iso'], st['drawing_hidden'], st['drawing_open'] = res['sheet'], res['hidden'], res['open']
-        st['drawing_iso'], st['drawing_material'], st['drawing_section'] = res['iso'], res['material'], res['section']
-        ui.save_settings(st)
-        return res
+        return res or None
 
     def cmd_export_drawing(self):
         objs = self._drawing_objs()

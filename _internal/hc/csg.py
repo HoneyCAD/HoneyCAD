@@ -477,6 +477,12 @@ def manifold_from_arrays(A, ci, repair=False):
     return m
 
 
+def _rows(q):
+    """Gleiche Zeilen (n, 3) ganzer Zahlen -> (erstes Vorkommen, Nummer je Zeile)"""
+    from . import bigmesh
+    return bigmesh.uniq_rows(q)
+
+
 def _manifold_plain(A, ci):
     if not HAVE_MANIFOLD or len(A) == 0:
         return None
@@ -485,7 +491,7 @@ def _manifold_plain(A, ci):
     if len(ci) and int(ci.min()) == int(ci.max()):
         # einfarbig: gleiche Punkte per numpy verschmelzen (doppelt so schnell wie Mesh.merge)
         q = _np.ascontiguousarray(_np.round(pos * 1e5).astype(_np.int64))
-        _u, first, inv = _np.unique(q.view(_np.dtype((_np.void, 24))).ravel(), return_index=True, return_inverse=True)
+        first, inv = _rows(q)
         vp = _np.empty((len(first), 4), dtype=_np.float32)
         vp[:, :3] = pos[first]
         vp[:, 3] = float(ci[0])
@@ -566,7 +572,7 @@ def repair_mesh(A, ci):
         return None
     pos = A.reshape(-1, 3)
     q = _np.ascontiguousarray(_np.round(pos * 1e5).astype(_np.int64))
-    _u, first, inv = _np.unique(q.view(_np.dtype((_np.void, 24))).ravel(), return_index=True, return_inverse=True)
+    first, inv = _rows(q)
     V = pos[first]
     T = inv.ravel().reshape(-1, 3).astype(_np.int64)
     ok = (T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 2] != T[:, 0])

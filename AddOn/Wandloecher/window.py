@@ -338,7 +338,6 @@ class WallWin:
     def __init__(self, api, obj):
         self.api, self.app = api, api.app
         self.oid = obj.id
-        st = api.settings
         # hat das Objekt noch die Loecher, die dieses Fenster zuletzt eingerechnet hat (gleiches Netz, auch gestreckt)?
         self.prior = _LAST.get('oid') == obj.id and _LAST.get('base') is not None and getattr(obj, 'base', None) is _LAST['base']
         cur = H.get(obj.params)                                # alte Wandloecher (0.139.0): deren Einstellungen
@@ -351,8 +350,7 @@ class WallWin:
             self.s = dict(H.norm(cur or {}))
         except Exception:   # noqa - unlesbare Einstellungen: Vorgaben
             self.s = dict(H.norm({}))
-        self.nozzle = float(st.get('nozzle', 0.4))
-        self.open_sec = set(st.get('open', ['size', 'faces', 'check']))
+        self.nozzle, self.open_sec = 0.4, {'size', 'faces', 'check'}      # immer die Vorgaben (0.190.0)
         self.res = None
         self.hover = None
         self.closed = False
@@ -441,8 +439,6 @@ class WallWin:
             self.open_sec.discard(key)
         else:
             self.open_sec.add(key)
-        st = self.api.settings
-        st['open'] = sorted(self.open_sec)
         y = self.t.canvas.yview()[0]
         self.build()
         self.t.canvas.yview_moveto(y)
@@ -561,8 +557,6 @@ class WallWin:
 
     def set_nozzle(self, v):
         self.nozzle = float(v)
-        st = self.api.settings
-        st['nozzle'] = self.nozzle
         self.update_checks()
 
     def view(self, key):

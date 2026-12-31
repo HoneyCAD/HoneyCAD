@@ -5,7 +5,8 @@
 Zapfen und Loch wieder zusammenstecken lassen. Von Hand im grossen Fenster, automatisch oder durch eine KI (MCP).
 
 Aufbau: voxel.py (Wuerfelgitter, Spitzen), seams.py (Uebergaenge finden), body.py (Koerper, feine Naht, Trennen), cut.py (Schnittflaeche,
-Zapfen, Loch), farm.py (Hilfsprozesse), session.py (eine Sitzung), gl.py + view.py (Grafik), window.py + tools.py (Fenster), commit.py
+Zapfen, Loch), near.py (oertlicher Ausschnitt), magic.py + marks.py + inlay.py (Magischer Pinsel), cavity.py (Hohlraum hinter Fenstern),
+farm.py (Rechenfaeden), session.py (eine Sitzung), gl.py + view.py (Grafik), window.py + tools.py + magictool.py (Fenster), commit.py
 (Uebernehmen), mcp.py (KI-Werkzeuge), texts.py (Englisch). Verfahren und Recherche: Claude-Context/WISSEN/Objekt_separieren.md."""
 
 _api = None
@@ -34,6 +35,9 @@ def _leave(may_stay):
     if w is None:
         mcp.stop()
         return True
+    if w._work is not None and may_stay:                          # es wird gerade gerechnet
+        w.say('Bitte noch einen Moment, es wird gerade gerechnet.')
+        return False
     if w.changed():
         ask = messagebox.askyesnocancel if may_stay else messagebox.askyesno
         a = ask(T('Objekt separieren'), T('Die getrennten Teile von „%s“ sind noch nicht übernommen. Jetzt ins Projekt übernehmen?') % w.obj.name,

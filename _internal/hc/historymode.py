@@ -203,6 +203,13 @@ class HistoryMixin:
 
     def _hist_flush(self):
         """Die noch nicht gespeicherten Staende an die Verlaufsdatei anhaengen (nach jedem Speichern des Projekts). -> True / False"""
+        self._auto_wait()
+        plan = self._hist_plan()
+        return plan if isinstance(plan, bool) else self._hist_done(plan, self._hist_write(plan))
+
+    # Drei Schritte, damit das automatische Speichern den mittleren (er dauert) nebenher rechnen kann (0.190.0)
+    def _hist_plan(self):
+        """Was anzuhaengen ist -> dict fuer _hist_write, sonst True (nichts) / False (wird nicht gespeichert)"""
         from . import histstore as hs
         p = self._hist_file()
         if p is None or not hasattr(self, 'hist') or (self._hist_win is not None and self._hist_live is not None):
@@ -213,17 +220,24 @@ class HistoryMixin:
         st = self._hist_store
         if st is None or os.path.normcase(st.path) != os.path.normcase(p):
             st = self._hist_store = hs.Store(p)
-            st.load()
         # die Datei gehoert zu diesem Verlauf, wenn er aus ihr geladen oder schon einmal in sie geschrieben wurde - sonst (neues Projekt,
         # "Speichern unter", Stand als neues Projekt) wird sie mit allen Staenden im Speicher neu angelegt
         fresh = self._hist_rewrite or self._hist_loaded is None or os.path.normcase(self._hist_loaded) != os.path.normcase(p)
         todo = list(self.hist) if fresh else [e for e in self.hist if not e.get('saved')]
         if not todo and not fresh:
             return True
-        cache, payloads, states, seen = self._hist_split, [], [], set()
-        for e in todo:
+        return dict(p=p, st=st, fresh=fresh, todo=[(e, list(e['objs'])) for e in todo], cache=self._hist_split)
+
+    @staticmethod
+    def _hist_write(plan):
+        """Staende zerlegen und anhaengen (jeder Faden; fasst das Programm nicht an). -> True / False"""
+        from . import histstore as hs
+        st, fresh, cache, payloads, states, seen = plan['st'], plan['fresh'], plan['cache'], [], [], set()
+        if not st.loaded:
+            st.load()
+        for e, objs in plan['todo']:
             rec = []
-            for o in e['objs']:
+            for o in objs:
                 k = (o.id, o.version)
                 c = cache.get(k)
                 if c is None or fresh or (c[1] not in st.index and c[1] not in seen):
@@ -237,19 +251,22 @@ class HistoryMixin:
         if fresh:                                                # Verlauf geloescht oder die Datei gehoert nicht zu diesem Verlauf: neu
             st.remove()
             st.loaded = True
-        ok = st.append(payloads, states)
+        return st.append(payloads, states)
+
+    def _hist_done(self, plan, ok):
         if ok:
-            for e in todo:
+            for e, _objs in plan['todo']:
                 e['saved'] = True
             self._hist_rewrite = False
-            self._hist_loaded = p
-        if len(cache) > 20000:
-            cache.clear()
+            self._hist_loaded = plan['p']
+        if len(plan['cache']) > 20000:
+            plan['cache'].clear()
         return ok
 
     def _hist_flush_keep_last(self):
         """Die Datei neu schreiben mit genau den Staenden im Speicher (nach "Verlauf loeschen"), ohne einen neuen Stand zu merken"""
         from . import histstore as hs
+        self._auto_wait()
         p = self._hist_file()
         if p is None:
             return False
@@ -358,6 +375,7 @@ class HistoryMixin:
 
     def _hist_reset(self):
         """Neuer/geoeffneter Entwurf: Verlauf beginnt neu."""
+        self._auto_wait()
         self._hist_close()
         self.hist = []
         self._hist_desc = {}
@@ -444,6 +462,7 @@ class HistoryMixin:
         for mode_off in ('_selr_exit',):
             if getattr(self, 'selr', None):
                 getattr(self, mode_off)()
+        self._auto_wait()
         self._hist_record()
         if not self.hist:
             self.nein('Verlauf: noch keine Schritte')

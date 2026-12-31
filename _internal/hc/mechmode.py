@@ -383,10 +383,6 @@ class MechMixin:
     def _mech_set(self, key, value, rebuild=False):
         d, again = mg.on_change(self._mech_def, key, value)
         self._mech_def = d
-        if key == 'tol' and d['style'] == 'holescrew':           # Loch-Schraube: Toleranz fuer die naechste merken (wie frueher die Kacheln M1-M12)
-            from . import ui
-            self.settings['screw_tol'] = float(d['tol'])
-            ui.save_settings(self.settings)
         self._mech_touch(rebuild or again or self._mech_visible(d) != self._mech_sig)
         self._mech_readouts()                                    # Lesefelder (Blindenschrift) sofort mitziehen
         if getattr(self, '_vimg_win', None) is not None:         # Fenster "Bild bearbeiten" ist offen: dort mitziehen

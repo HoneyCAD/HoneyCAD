@@ -32,6 +32,11 @@ def home(app, s):
 
 def to_project(api, s, spread=False, keep_colors=None, laid=False):
     """Sitzung -> neue Objekte im Projekt (ausgewaehlt). keep_colors: Farben des Modells behalten (None: wenn es eigene hat), laid: fuer den Druck ausgerichtet"""
+    return put(api, s, make(api, s, spread, keep_colors, laid))
+
+
+def make(api, s, spread=False, keep_colors=None, laid=False):
+    """Die neuen Objekte bauen, das Projekt bleibt noch, wie es ist (darf in einem eigenen Faden laufen)"""
     from hc import scene as sc, threemf
     app = api.app
     if keep_colors is None:
@@ -48,7 +53,14 @@ def to_project(api, s, spread=False, keep_colors=None, laid=False):
         if shield:                                                # Gesicht: der 3MF-Export sperrt dort Stuetzen
             threemf.set_no_support(o, shield)
         o.touch()
+        o.aabb()                                                  # gleich hier rechnen: beim Anzeigen wuerde das Fenster darauf warten
         new.append(o)
+    return new
+
+
+def put(api, s, new):
+    """Fertige Objekte new anstelle der Figur ins Projekt setzen"""
+    app = api.app
     app.push_undo()
     i = next((k for k, q in enumerate(app.objs) if q.id == s.obj.id), None)
     if i is None:                                                 # inzwischen geloescht: die Teile gehen nicht verloren

@@ -14,7 +14,6 @@ from .hollowmode import _ToolWin, _num, gc_hold, gc_release, PV_W, PV_BG
 
 T = i18n.T
 PAGES = (('auto', 'Auto'), ('1', '1'), ('2', '2'), ('4', '4'), ('6', '6'), ('9', '9'))
-KEPT = [k for k in cp.DEFAULTS if k != 'pages']     # gemerkt bis zum naechsten Mal; die Ausschnitte stehen immer auf "Auto" (Nutzer, 0.186.3)
 VIEW_PX = 8.0e6                 # Draufsicht fuer Zuordnung, Vorschau UND PDF - dieselbe, sonst teilt Auto verschieden auf
                                 # (Saitama mit 2,5 Mio. Pixeln: 161 Flaechen, 9 Ausschnitte; im PDF 152, 4 Ausschnitte)
 
@@ -33,9 +32,7 @@ class ColorPlateTool:
         sel = [o for o in app.sel if not o.hidden and not o.hole]
         self.src = sel or [o for o in app.objs if not o.hidden and not o.hole and not o.name.startswith('Farbplatte')]
         self.from_sel = bool(sel)
-        st = dict(cp.DEFAULTS)
-        st.update({k: v for k, v in (app.settings.get('farbplatte') or {}).items() if k in KEPT})
-        self.st = st
+        self.st = dict(cp.DEFAULTS)                                # oeffnet immer mit den Vorgaben (Nutzer, 0.190.0)
         self.fixed = {}
         self.page, self.pages, self.info = 0, None, None
         self.busy, self.again, self.export = False, False, None
@@ -315,12 +312,6 @@ class ColorPlateTool:
 
     def close(self):
         app = self.app
-        app.settings['farbplatte'] = {k: self.st[k] for k in KEPT}
-        try:
-            from . import ui
-            ui.save_settings(app.settings)
-        except Exception:   # noqa
-            pass
         if self.win is not None:
             self.win.win.destroy()
             self.win = None

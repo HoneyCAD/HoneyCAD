@@ -2,6 +2,24 @@ HoneyCAD - Änderungen
 =====================
 (Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben. Englische Fassung: ChangeLog_EN.txt)
 
+0.190.1 - 2026-12-31
+- Objekt separieren: „Figur innen hohl“ klappt jetzt auch bei Figuren mit vielen verschiedenen Fenstern. Es genügt, die Fenster zu
+  markieren und den Haken zu setzen, sie werden gleich mit herausgetrennt.
+- Lässt sich eine markierte Stelle nicht herausnehmen, bleibt nur sie zurück und markiert. Alle anderen werden herausgetrennt, und du siehst
+  dabei, wie weit das Programm ist.
+
+0.190.0 - 2026-12-30
+- Große Modelle laufen flüssig: Zoomen, Drehen und Auswählen sind bei Millionen Dreiecken bis zu achtmal so schnell. Automatisch gespeichert
+  wird jetzt nebenher, das Programm hält dabei nicht mehr an.
+- Objekt separieren ist deutlich schneller: Trennen, Prüfen, Ausrichten, Malen und Übernehmen. Während gerechnet wird, lässt sich die Figur
+  weiter drehen.
+- Magischer Pinsel: Alles, was du markierst, gehört zu einem einzigen Teil, auch Stellen daneben. Erst „Markiertes heraustrennen“ beendet
+  dieses Teil, dann kommt das nächste.
+- Neu im Magischen Pinsel: „Figur innen hohl, zum Beispiel für ein Licht“. Nach dem Heraustrennen der Fenster wird die Figur innen hohl, die
+  Wandstärke ist einstellbar, und du siehst, wie groß das Licht sein darf.
+- Alle Generatoren öffnen immer mit den Standardwerten. Eigene Einstellungen behältst du über die Profile.
+- Behoben: In seltenen Fällen konnte das Programm während einer Rechnung stehen bleiben.
+
 0.189.1 - 2026-12-28
 - Objekt separieren: Figuren mit Textur oder eigenen Farben behalten sie beim Übernehmen. Bisher bekam jedes Teil eine einzige Farbe. Wer das
   weiterhin möchte, nimmt unter „Beim Übernehmen“ den Haken bei „Farben der Figur behalten“ weg.

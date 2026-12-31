@@ -21,6 +21,7 @@ from .geom import (DEFAULT_PARAMS, IDENT, PARAM_SPECS, axis_matrix, euler_from_m
 from . import render
 from . import mauswache
 from . import aero
+from . import tkdel
 from .historymode import HistoryMixin
 from .hollowmode import HollowMixin
 from .signmode import SignMixin
@@ -53,6 +54,7 @@ from .bendmode import BendMixin
 from .render import (HONEY, Camera, Renderer, closest_on_line, ray_plane_z)
 from . import i18n
 
+tkdel.install()      # Reste geschlossener Fenster raeumt nur der Hauptfaden weg
 i18n.init()          # Sprache aus einstellungen.json (Deutsch/English); muss vor dem Aufbau der Oberflaeche laufen
 T = i18n.T
 
@@ -888,7 +890,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         self._dim_entry = None
         self._dim_pos = {}
         self._dim_seg = {}                                # Kante zu jeder Masszahl im Bild (auch wenn die Zahl daneben liegt)
-        self._presenter = None            # schnelle Bilduebergabe an Tk (present.py), wird beim ersten Bild angelegt
+        self._presenter = None            # schnelle Bilduebergabe an Tk (direct.py, sonst present.py), wird beim ersten Bild angelegt
         self._presenter_ok = True
         self._photo = None
         self._thumbs = []
@@ -907,6 +909,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         self.clip = []
         self.path = None
         self.dirty = False
+        self._dirty_n = 0
         self.drag = None
         self._redraw_job = None
         self._param_kind = None
@@ -1257,9 +1260,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         self._pct_ref = None
         self._pct_ids = None
         self._wheel_label = None
-        self.selr_r = float(self.settings.get('selr_radius', 1.0))
-        self.selr_steps = int(self.settings.get('selr_steps', 6))
-        self.selr_mode = self.settings.get('selr_mode', 'edge')
+        self.selr_r, self.selr_steps, self.selr_mode = 1.0, 6, 'edge'      # bei jedem Programmstart die Vorgaben (Nutzer, 0.190.0)
         self.selr_mode_var = tk.StringVar(value=self.selr_mode)
         self._selr_menu = tk.Menu(self, tearoff=0)
         self.selr_on_var = tk.BooleanVar(value=False)
@@ -1271,7 +1272,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                                             command=self._selr_mode_changed)
         self._selr_menu.add_separator()
         # Art (seit 0.109.0): Abrundung oder Fase - die Fase steht in jeder Auswahl als "Schritte 0" (wie bei der Kantenabrundung)
-        self.selr_kind = 'c' if self.settings.get('selr_kind') == 'c' else 'r'
+        self.selr_kind = 'r'
         self.selr_kind_var = tk.StringVar(value=self.selr_kind)
         for val, lab in (('r', 'Abrundung (Fillet)'), ('c', 'Fase (Chamfer)')):
             self._selr_menu.add_radiobutton(label=lab, variable=self.selr_kind_var, value=val,
@@ -1295,10 +1296,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         self._selr_st_idx.append(self._selr_menu.index('end'))
         self._selr_kind_show()
         self._selr_menu.add_separator()
-        # Kantenerkennung: drei Modi statt Prozentwerten (Nutzerwunsch). Alte Prozent-Einstellung wird uebernommen.
-        det = self.settings.get('selr_detect')
-        if det not in self.SELR_DETECT:
-            det = 'rund' if float(self.settings.get('selr_thr', 12)) < 6 else 'gebogen'
+        det = 'gebogen'                                           # Kantenerkennung: drei Modi statt Prozentwerten (Nutzerwunsch)
         self.selr_detect = det
         self.selr_thr = self.SELR_DETECT[det][0] / 1.8
         self.selr_detect_var = tk.StringVar(value=det)
@@ -4470,8 +4468,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
             doc = svgimport.load_svg(p)
             if not doc.shapes:
                 raise ValueError('Keine gefüllten Flächen in der SVG-Datei gefunden')
-            dflt = dict(detail=self.settings.get('svg_detail', 6), height=self.settings.get('svg_height', 1.0))
-            res = svgdialog.ask(self, p, doc, dflt)
+            res = svgdialog.ask(self, p, doc, dict(detail=6, height=1.0))
         except Exception as ex:  # noqa
             messagebox.showerror('Import', 'Datei konnte nicht gelesen werden:\n%s' % ex)
             return
@@ -4479,9 +4476,6 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
             self.configure(cursor='')
         if res is None:
             return
-        self.settings['svg_detail'] = res['detail']
-        self.settings['svg_height'] = res['height']
-        save_settings(self.settings)
         try:
             self.configure(cursor='watch')
             self.update_idletasks()
@@ -4695,7 +4689,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         f6.grid(row=6, column=0, columnspan=3, padx=12, sticky='w')
         tk.Checkbutton(f6, text='Proportional', variable=lock, bg=PANEL, fg=FG, selectcolor=PANEL2,
                        activebackground=PANEL, activeforeground=FG, font=FONT).pack(anchor='w')
-        v_tex = tk.BooleanVar(value=bool(tex) and self.settings.get('import_texture', True))
+        v_tex = tk.BooleanVar(value=bool(tex))
         if tex:
             tk.Checkbutton(f6, text=T('Mit Textur importieren (Farben übernehmen)'), variable=v_tex, command=lambda: tex_changed(), bg=PANEL,
                            fg=FG, selectcolor=PANEL2, activebackground=PANEL, activeforeground=FG, font=FONT_B).pack(anchor='w', pady=(6, 0))
@@ -4703,8 +4697,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                                if tex.get('tex') else T('Die Datei hat Farben: jedes Dreieck bekommt seine Farbe.')),
                      bg=PANEL, fg=MUTED, font=FONT, justify='left').pack(anchor='w', padx=(4, 0))
         big = ntri >= IMPORT_REDUCE_MIN
-        lvl = tk.StringVar(value=self.settings.get('import_level') if self.settings.get('import_level') in
-                           [k for k, _l, _t in IMPORT_REDUCE] else 'none')
+        lvl = tk.StringVar(value='none')
         rb0 = 7
         if big:                                    # Aufloesung waehlen (seit 0.112.7)
             tk.Label(win, text=T('Auflösung (die Datei hat %s Dreiecke)') % fmt_n(ntri), bg=PANEL, fg=FG,
@@ -4838,12 +4831,6 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         self._import_mode = res.get('mode', 'plain')
         self._import_level = res.get('level', 'none')
         self._import_texture = bool(res.get('tex'))
-        if tex:
-            self.settings['import_texture'] = self._import_texture
-            save_settings(self.settings)
-        if big:
-            self.settings['import_level'] = self._import_level           # beim naechsten grossen Import wieder vorgewaehlt
-            save_settings(self.settings)
         return res.get('v')
 
     # ================================================================= Events
@@ -5897,8 +5884,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                 pres = self._presenter
                 if pres is None and self._presenter_ok:
                     try:
-                        from . import present
-                        pres = self._presenter = present.Presenter(c)
+                        from . import direct
+                        pres = self._presenter = direct.make(c)
                     except Exception as ex:   # noqa
                         print('Schnelle Bilduebergabe aus:', ex, file=sys.stderr)
                         self._presenter_ok = False
@@ -5921,19 +5908,25 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                         g.overlay, self._wheel_gpu = None, None
                 try:
                     img = g.render(self.cam, vis, sel_ids, self.plane, step, grid=self._grid_shown(), gizmo=False,
-                                   raw=pres is not None)
+                                   raw=pres or False)
                 finally:
                     g.overlay = None
                     g.backdrop = g.backdrop_uv = None
                 c.delete('all')
                 c.configure(bg=render.BG)
                 if isinstance(img, tuple):
-                    # nur den geaenderten Bildausschnitt an Tk geben (siehe present.py) - haelt das Ziehen bei grossen Fenstern fluessig
+                    # nur den geaenderten Bildausschnitt an Tk geben (siehe direct.py) - haelt das Ziehen bei grossen Fenstern fluessig
                     try:
                         moved = self.cam.version != getattr(self, '_pres_camv', None)   # Kamera bewegt: kein Bildvergleich (4K: ~5 ms)
                         self._pres_camv = self.cam.version
                         pres.show(img[3], img[1], img[2], moved=moved)
                     except Exception as ex:   # noqa
+                        if getattr(pres, 'bgra', False):         # der direkte Weg geht hier nicht: ab dem naechsten Bild present.Presenter
+                            from . import direct
+                            direct.off(ex)
+                            self._presenter = None
+                            self.request_redraw()
+                            return
                         print('Schnelle Bilduebergabe aus:', ex, file=sys.stderr)
                         self._presenter, self._presenter_ok = None, False
                         c.delete('all')
@@ -6778,12 +6771,15 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                 m = self._sil_mask(o, ppm)
                 if m is not None:
                     mask.paste(255, (m[0], m[1], m[0] + m[2].size[0], m[1] + m[2].size[1]), m[2])
-            mask = mask.filter(ImageFilter.GaussianBlur(max(1.2, SHADOW_BLUR_MM * ppm)))      # leicht weich, aber klar erkennbar
+            soft = max(1.2, SHADOW_BLUR_MM * ppm)
+            m, q = int(3 * soft) + 3, mask.getbbox()               # nur der Ausschnitt mit Schatten (0.190.0): beim Ziehen entsteht er je Bild neu
+            u0, v0, u1, v1 = (max(0, q[0] - m), max(0, q[1] - m), min(W, q[2] + m), min(H, q[3] + m)) if q else (0, 0, 8, 8)
+            mask = mask.crop((u0, v0, u1, v1)).filter(ImageFilter.GaussianBlur(soft))      # leicht weich, aber klar erkennbar
             a = np.asarray(mask, dtype=np.float32) * (SHADOW_ALPHA_DARK if THEME_NAME == 'dark' else SHADOW_ALPHA)
-            rgba = np.zeros((H, W, 4), dtype=np.uint8)
+            rgba = np.zeros((v1 - v0, u1 - u0, 4), dtype=np.uint8)
             rgba[..., 0:3] = (0, 0, 0) if THEME_NAME == 'dark' else (24, 34, 58)
             rgba[..., 3] = a.astype(np.uint8)
-            return Image.fromarray(rgba, 'RGBA'), (-pw / 2.0, -pd / 2.0, pw / 2.0, pd / 2.0)
+            return Image.fromarray(rgba, 'RGBA'), (x0 + u0 * pw / W, y1 - v1 * pd / H, x0 + u1 * pw / W, y1 - v0 * pd / H)
         img, rect = self._decal_cached(key, build)
         return dict(key='shadow', img=img, rect=rect, z=0.03)
 
@@ -7140,7 +7136,9 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
 
     def _set_dirty(self, v):
         self.dirty = v
-        if not v:
+        if v:
+            self._dirty_n += 1                                # hat sich waehrend des Speicherns nebenher etwas geaendert?
+        else:
             self._saved_sig = self._state_sig()               # was jetzt in der Datei steht (Netz in startmenu._auto_flush)
         self._update_title()
 
@@ -7759,9 +7757,6 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
             o = sel[0]
             pk = key[2:]
             spec = next((s for s in PARAM_SPECS.get(o.kind, []) if s[0] == pk), None)
-            if o.kind == 'screw' and pk == 'tol':       # Toleranz merken: gilt fuer die naechsten Schrauben
-                self.settings['screw_tol'] = max(0.0, min(3.0, val))
-                save_settings(self.settings)
             if not spec:
                 return
             if pk in ('tb_x', 'tb_y', 'tb_z'):          # Text: Biegewinkel eintippen
@@ -8364,17 +8359,12 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         self.request_redraw()
 
     def _new_obj(self, entry):
-        if entry[1] == 'mech' and entry[2].get('style') == 'holescrew':      # Loch-Schraube: zuletzt benutzte Toleranz (dein Drucker)
-            entry = (entry[0], 'mech', dict(entry[2], tol=float(self.settings.get('screw_tol', 0.15))), entry[3], entry[4])
         if entry[1] == 'mech' and entry[2].get('style') == 'relief':         # rechnet laenger: sofort grob, das Fenster macht es fertig
             from . import mechgen as mg
             o = mg.quick_obj(entry[2], entry[0])
             self._mech_new_id = o.id
             return o
         o = sc.new_from_lib(entry)
-        if o.kind == 'screw':                           # zuletzt benutzte Toleranz (dein Drucker) uebernehmen
-            o.params['tol'] = float(self.settings.get('screw_tol', o.params.get('tol', 0.15)))
-            o.touch()
         return o
 
     def add_shape(self, entry, at):
@@ -8907,8 +8897,6 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
     # ---- Selektives Glätten (einzelne Kante / Ecke)
     def _selr_set_radius(self, r):
         self.selr_r = max(0.1, min(50.0, float(r)))
-        self.settings['selr_radius'] = self.selr_r
-        save_settings(self.settings)
         self.selr_r_var.set('%g' % self.selr_r)
         self._selr_hint()
 
@@ -8943,8 +8931,6 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
 
     def _selr_kind_changed(self):
         self.selr_kind = 'c' if self.selr_kind_var.get() == 'c' else 'r'
-        self.settings['selr_kind'] = self.selr_kind
-        save_settings(self.settings)
         self._selr_kind_show()
         self._selr_hint()
 
@@ -8955,8 +8941,6 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
 
     def _selr_set_steps(self, n):
         self.selr_steps = max(1, min(32, int(n)))
-        self.settings['selr_steps'] = self.selr_steps
-        save_settings(self.settings)
         self.selr_steps_var.set(str(self.selr_steps))
         self._selr_hint()
 
@@ -9063,14 +9047,11 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         if key not in self.SELR_DETECT:
             return
         self.selr_detect = key
-        self.settings['selr_detect'] = key
         self.selr_detect_var.set(key)
         self._selr_set_thr(self.SELR_DETECT[key][0] / 1.8)
 
     def _selr_set_thr(self, pct):
         self.selr_thr = max(0.0, min(100.0, float(pct)))
-        self.settings['selr_thr'] = self.selr_thr
-        save_settings(self.settings)
         if self.selr:
             mode = self.selr['mode']
             self._selr_exit()
@@ -9096,8 +9077,6 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
 
     def _selr_mode_changed(self):
         self.selr_mode = self.selr_mode_var.get()
-        self.settings['selr_mode'] = self.selr_mode
-        save_settings(self.settings)
         if self.selr:
             self.selr['mode'] = self.selr_mode
             self.selr['hover'] = None
@@ -11149,7 +11128,6 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
             return
         if self.fil_kind != 'c':
             self.fil_steps_pref = st
-            self.settings['fillet_steps'] = st
         if r <= 0 and not any(sc.has_round(o) for o in sel):
             return
         push = self._fil_gesture
@@ -12127,6 +12105,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         return self._save(p)
 
     def _save(self, p):
+        self._auto_wait()
         try:
             sc.save_scene(p, self.objs, self.plane)
         except Exception as ex:  # noqa

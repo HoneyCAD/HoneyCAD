@@ -258,52 +258,63 @@ TEXTS = {
     'Die Richtung darf nicht null sein.': 'The direction must not be zero.',
     # Magischer Pinsel
     'Magischer Pinsel': 'Magic brush',
-    'Auf ein Detail klicken oder es kurz übermalen: Augen, Embleme, Schnallen, Schnürsenkel. Der Rand wird gefunden und nur markiert. Umschalt = gehört nicht dazu.':
-        'Click a detail or paint over it briefly: eyes, emblems, buckles, shoelaces. The edge is found and only marked. Shift = does not belong to it.',
-    'Detail anklicken oder kurz übermalen: Es wird nur markiert. Mit Umschalt gehört die Stelle nicht dazu.':
-        'Click a detail or paint over it briefly: it is only marked. With Shift, the spot does not belong to it.',
+    'Auf ein Detail klicken oder es kurz übermalen: Augen, Fenster, Embleme, Schnallen. Alles Markierte wird ein einziges Teil. Umschalt = gehört nicht dazu.':
+        'Click a detail or paint over it briefly: eyes, windows, emblems, buckles. Everything marked becomes one single part. Shift = does not belong to it.',
+    'Anklicken oder übermalen: Jede Stelle kommt zum selben Teil dazu, mit Umschalt gehört sie nicht dazu. Erst nach dem Heraustrennen beginnt das nächste Teil.':
+        'Click or paint: every spot is added to the same part, with Shift it does not belong to it. The next part only starts after cutting this one out.',
     'Ränder': 'Edges',
     'automatisch': 'automatic',
     'harte': 'hard',
     'weiche': 'soft',
-    'Entfernen': 'Remove',
-    'Entfernt die gewählte Markierung.': 'Removes the selected mark.',
-    'Alle entfernen': 'Remove all',
-    'Entfernt alle Markierungen.': 'Removes all marks.',
+    'Stelle entfernen': 'Remove spot',
+    'Nimmt die zuletzt markierte Stelle wieder weg.': 'Takes back the spot marked last.',
+    'Alles entfernen': 'Remove all',
+    'Entfernt die ganze Markierung.': 'Removes everything marked.',
     'Tiefe in der Figur': 'Depth inside the figure',
     'Spiel rundum': 'Clearance all around',
-    'Markiertes heraustrennen': 'Cut out marked details',
-    'Schneidet alle markierten Details heraus. Sie bekommen einen Fuß, der in der Figur steckt.':
-        'Cuts out all marked details. They get a foot that sits inside the figure.',
-    'Nächster engerer Rand der gewählten Markierung': 'Next tighter edge of the selected mark',
-    'Nächster weiterer Rand der gewählten Markierung': 'Next wider edge of the selected mark',
+    'Markiertes heraustrennen': 'Cut out marked part',
+    'Schneidet alles Markierte als ein Teil heraus. Es bekommt einen Fuß, der in der Figur steckt.':
+        'Cuts out everything marked as one part. It gets a foot that sits inside the figure.',
+    'Nächster engerer Rand der zuletzt markierten Stelle': 'Next tighter edge of the spot marked last',
+    'Nächster weiterer Rand der zuletzt markierten Stelle': 'Next wider edge of the spot marked last',
     '  [Strg+Z]': '  [Ctrl+Z]',
     '  [Strg+Y]': '  [Ctrl+Y]',
-    'Magischer Pinsel beendet. Die Markierungen bleiben und sind mit [M] wieder da.': 'Magic brush closed. The marks are kept; press [M] to see them again.',
+    'Magischer Pinsel beendet. Die Markierung bleibt und ist mit [M] wieder da.': 'Magic brush closed. The mark is kept; press [M] to see it again.',
     'Noch nichts markiert.': 'Nothing marked yet.',
-    'Ein Detail ist markiert.': 'One detail is marked.',
-    '%d Details sind markiert.': '%d details are marked.',
-    'Gewählt: %s mm², Rand zu %d %% gefunden': 'Selected: %s mm², %d %% of the edge found',
+    'Es ist noch nichts markiert.': 'Nothing is marked yet.',
+    'Ein Teil ist markiert: %s mm²': 'One part is marked: %s mm²',
+    '(%d getrennte Stellen)': '(%d separate spots)',
+    'Rand zu %d %% gefunden': '%d %% of the edge found',
     'Der Rand wird gesucht …': 'Finding the edge …',
-    'Umschalt nimmt etwas von einer Markierung weg. Bitte zuerst ein Detail markieren.': 'Shift takes something away from a mark. Please mark a detail first.',
+    'Es wird gerechnet …': 'Calculating …',
+    'Die Naht wird gesucht …': 'Finding the seam …',
+    'Das Teil wird abgetrennt …': 'Separating the part …',
+    'Die Teile werden abgetrennt …': 'Separating the parts …',
+    'Die Teile kommen ins Projekt …': 'Adding the parts to the project …',
+    'Die Verbinder werden angepasst …': 'Adjusting the connectors …',
+    'Der Verbinder wird angepasst …': 'Adjusting the connector …',
+    'Das Detail wird herausgetrennt …': 'Cutting out the detail …',
+    'Bitte noch einen Moment, es wird gerade gerechnet.': 'One moment please, a calculation is still running.',
+    'Umschalt nimmt etwas von der Markierung weg. Bitte zuerst etwas markieren.': 'Shift takes something away from the mark. Please mark something first.',
+    'Es wird immer nur ein Teil auf einmal markiert. Bitte zuerst „Markiertes heraustrennen“ oder „Alles entfernen“, dann geht es an dieser Stelle weiter.':
+        'Only one part is marked at a time. Please use “Cut out marked part” or “Remove all” first, then you can continue at this spot.',
     'Von der Markierung ist nichts mehr übrig.': 'Nothing is left of the mark.',
-    'Markiert. Umschalt + Klick auf eine übergelaufene Stelle nimmt sie weg, – und + wechseln den Rand. „Markiertes heraustrennen“ schneidet.':
-        'Marked. Shift + click on a spot that spilled over removes it, – and + switch the edge. “Cut out marked details” does the cutting.',
+    'Markiert. Weitere Klicks und Striche gehören zum selben Teil, Umschalt nimmt eine Stelle weg, – und + wechseln den Rand. „Markiertes heraustrennen“ schneidet.':
+        'Marked. More clicks and strokes belong to the same part, Shift takes a spot away, – and + switch the edge. “Cut out marked part” does the cutting.',
     'Hier ist kein Rand zu finden. Bitte etwas mehr oder mit anderem Pinsel markieren.':
         'No edge can be found here. Please mark a bit more or use a different brush size.',
     'Markierung entfernt.': 'Mark removed.',
-    'Alle Markierungen entfernt.': 'All marks removed.',
-    'Diese Markierung gibt es nicht.': 'This mark does not exist.',
-    'Ein Detail ist herausgetrennt.': 'One detail has been cut out.',
-    '%d Details sind herausgetrennt.': '%d details have been cut out.',
-    'Bei %d ging es nicht, sie bleiben markiert: %s': '%d could not be cut out and stay marked: %s',
+    'Stelle entfernt.': 'Spot removed.',
+    'Das Teil ist herausgetrennt. Die nächste Markierung wird ein neues Teil.': 'The part has been cut out. The next mark becomes a new part.',
     'Das Detail reicht zu weit um die Figur herum und ließe sich nicht herausnehmen. Bitte in kleineren Stücken markieren.':
         'The detail reaches too far around the figure and could not be taken out. Please mark it in smaller pieces.',
     'Details stecken mit ihrem Fuß in der Figur und haben keinen Verbinder. Ändern lassen sich Tiefe und Spiel.':
         'Details sit in the figure with their foot and have no connector. Depth and clearance can be changed.',
     'Detail %d': 'Detail %d',
-    'Es gibt markierte Details, die noch nicht herausgetrennt sind. Trotzdem ohne sie übernehmen?':
-        'There are marked details that have not been cut out yet. Apply without them anyway?',
+    'Das markierte Teil ist noch nicht herausgetrennt. Trotzdem ohne es übernehmen?':
+        'The marked part has not been cut out yet. Apply without it anyway?',
+    'Was hinter anderen Stellen der Figur liegt, bleibt an ihr. So lässt sich das Detail gerade herausziehen.':
+        'Whatever lies behind other areas of the figure stays on the figure. This way the detail can be pulled out straight.',
     'Dieses Detail ist sehr fein: Mit einer 0.4-mm-Düse wird es kaum sauber. Eine größere Figur oder eine feinere Düse hilft.':
         'This detail is very fine: a 0.4 mm nozzle will hardly print it cleanly. A larger figure or a finer nozzle helps.',
     'Tiefer geht es hier nicht: Dieses Detail liegt nur glatt auf und wird geklebt.':
@@ -312,4 +323,28 @@ TEXTS = {
         'The figure is too thin or too strongly curved here: the detail does not reach as deep as requested.',
     'Steckt %s mm tief in der Figur, %s mm Spiel rundum': 'Sits %s mm deep in the figure, %s mm clearance all around',
     'Das Modell ist zu dünn oder nicht geschlossen.': 'The model is too thin or not closed.',
+    'Das Fenster ist geschlossen.': 'The window is closed.',
+    # Hohlraum
+    'Figur innen hohl, zum Beispiel für ein Licht': 'Hollow figure, for example for a light',
+    'Der Hohlraum wird gerechnet …': 'Calculating the cavity …',
+    'Innen hohl, hinter jedem Fenster ist es offen. Blende ein Fenster mit dem Auge in der Liste aus, um hineinzusehen.':
+        'Hollow inside, open behind every window. Hide a window with the eye in the list to look inside.',
+    'Die Figur ist innen wieder massiv.': 'The figure is solid inside again.',
+    'Hohlraum %s cm³. Größte Öffnung %s × %s mm: So groß darf das Licht sein.': 'Cavity %s cm³. Largest opening %s × %s mm: the light can be this big.',
+    'Hinter %d Fenstern ist kein Platz.': 'There is no room behind %d windows.',
+    'Hinter den Fenstern bleibt überall diese Wand stehen.': 'This wall thickness is kept everywhere behind the windows.',
+    'Geht, sobald ein Fenster markiert oder herausgetrennt ist.': 'Available as soon as a window has been marked or cut out.',
+    'Das Markierte wird dabei gleich herausgetrennt.': 'The marked area is cut out at the same time.',
+    'Bitte zuerst die Fenster markieren: Durch ihre Öffnung kommt man innen heran.': 'Please mark the windows first: their openings give access to the inside.',
+    'Eine Stelle ließ sich nicht herausnehmen, sie ist noch markiert.': 'One spot could not be taken out, it is still marked.',
+    '%d Stellen ließen sich nicht herausnehmen, sie sind noch markiert.': '%d spots could not be taken out, they are still marked.',
+    '%d von %d': '%d of %d',
+    'Bitte zuerst ein Fenster heraustrennen: Durch seine Öffnung kommt man innen heran.':
+        'Please cut out a window first: its opening gives access to the inside.',
+    'Für einen Hohlraum ist die Figur hier zu dünn. Eine dünnere Wand oder eine größere Figur hilft.':
+        'The figure is too thin for a cavity here. A thinner wall or a larger figure helps.',
+    'Hinter den Fenstern ist kein Platz für einen Hohlraum. Eine dünnere Wand, flachere Fenster oder eine größere Figur helfen.':
+        'There is no room for a cavity behind the windows. A thinner wall, shallower windows or a larger figure helps.',
+    'Der Hohlraum ließ sich hier nicht sauber anschließen. Eine etwas andere Wandstärke hilft.':
+        'The cavity could not be joined cleanly here. A slightly different wall thickness helps.',
 }

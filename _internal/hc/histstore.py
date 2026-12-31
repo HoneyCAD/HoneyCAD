@@ -29,6 +29,8 @@ import os
 import struct
 import zlib
 
+from . import bigtext
+
 MAGIC = b'HCVERLAUF1\n'
 NAME = 'verlauf.dat'
 LIGHT = ('name', 'pos', 'size', 'rot', 'flip', 'color', 'hole', 'hidden', 'locked')
@@ -63,12 +65,60 @@ def _glue(v, get):
     return v
 
 
+class Form:
+    """Schwere Felder eines Objekts; grosse Netze darin (bigtext.Big) werden erst beim Schreiben zu Text"""
+
+    def __init__(self, d):
+        self.d = d
+
+    def parts(self):
+        return bigtext.pieces(self.d, sort_keys=True, separators=(',', ':'))
+
+    def text(self):
+        return self.encode().decode('ascii')
+
+    def encode(self, _code='ascii'):
+        return b''.join(self.parts())
+
+    def __len__(self):
+        return sum(map(len, self.parts()))
+
+    def __eq__(self, other):
+        return self.text() == (other.text() if isinstance(other, Form) else other)
+
+    def cut(self, blobs):
+        """Wie _cut, grosse Netze stehen in blobs als Big. -> Text der Form"""
+        def out(v):
+            if isinstance(v, bigtext.Big):
+                h = hashlib.sha1(b'"')
+                for b in v.parts():
+                    h.update(b)
+                h.update(b'"')
+                blobs[h.hexdigest()] = v
+                return {REF: h.hexdigest()}
+            if isinstance(v, dict):
+                return {k: out(x) for k, x in v.items()}
+            return [out(x) for x in v] if isinstance(v, list) and v and all(isinstance(x, dict) for x in v) else v
+        return json.dumps(_cut(out(self.d), blobs), sort_keys=True, separators=(',', ':'))
+
+
+def _pack(t):
+    """Text oder Netz (Big) gepackt"""
+    if not isinstance(t, bigtext.Big):
+        return zlib.compress(t.encode('utf-8'), 6)
+    c = zlib.compressobj(6)
+    return b''.join([c.compress(b'"')] + [c.compress(b) for b in t.parts()] + [c.compress(b'"'), c.flush()])
+
+
 def split(o):
-    """Objekt -> (leichte Felder als dict, schwere Felder als Text, Pruefsumme des Texts)"""
-    d = o.to_dict()
+    """Objekt -> (leichte Felder als dict, schwere Felder als Form, Pruefsumme ihres Texts)"""
+    with bigtext.collect():
+        d = o.to_dict()
     light = {k: d[k] for k in LIGHT if k in d}
-    heavy = json.dumps({k: v for k, v in d.items() if k not in LIGHT}, sort_keys=True, separators=(',', ':'))
-    return light, heavy, hashlib.sha1(heavy.encode('utf-8')).hexdigest()
+    heavy, h = Form({k: v for k, v in d.items() if k not in LIGHT}), hashlib.sha1()
+    for b in heavy.parts():
+        h.update(b)
+    return light, heavy, h.hexdigest()
 
 
 class Store:
@@ -91,15 +141,17 @@ class Store:
                 if f.read(len(MAGIC)) != MAGIC:
                     return []
                 self.end = len(MAGIC)
+                size = os.fstat(f.fileno()).st_size
                 while True:
                     head = f.read(5)
                     if len(head) < 5:
                         break
                     kind, n = head[:1], struct.unpack('<I', head[1:])[0]
                     at = f.tell()
-                    data = f.read(n)
-                    if len(data) < n:
+                    if at + n > size:
                         break                                    # angefangener Satz am Ende: zaehlt nicht
+                    data = f.read(n if kind == b'S' else min(n, 20))      # von den Formen nur die Pruefsumme (0.190.0)
+                    f.seek(at + n)
                     if kind == b'P' and n > 20:
                         self.index[data[:20].hex()] = (at + 20, n - 20)
                     elif kind == b'S':
@@ -150,12 +202,14 @@ class Store:
                     if h in self.index:
                         continue
                     blobs = {}
-                    if len(text) >= BLOB_MIN:                    # grosse Stuecke einzeln (nur einmal in der Datei)
+                    if isinstance(text, Form):
+                        text = text.cut(blobs)
+                    elif len(text) >= BLOB_MIN:                    # grosse Stuecke einzeln (nur einmal in der Datei)
                         text = json.dumps(_cut(json.loads(text), blobs), sort_keys=True, separators=(',', ':'))
                     for bh, bt in blobs.items():
                         if bh in self.index:
                             continue
-                        z = zlib.compress(bt.encode('utf-8'), 6)
+                        z = _pack(bt)
                         f.write(self._rec(b'P', bytes.fromhex(bh) + z))
                         self.index[bh] = (f.tell() - len(z), len(z))
                     z = zlib.compress(text.encode('utf-8'), 6)

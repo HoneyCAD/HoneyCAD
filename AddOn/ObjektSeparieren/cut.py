@@ -12,6 +12,8 @@ from scipy import sparse as sp
 from scipy.sparse import linalg as sla
 from scipy.spatial import cKDTree
 
+from hc import bigmesh
+
 from . import net, voxel
 
 K = 72                        # Punkte im Umriss des Verbinders
@@ -35,13 +37,13 @@ def split(V, F, psi, src=None):
     """Netz entlang psi = 0 teilen. -> (V, F, psi, Herkunft je Dreieck, neue Ecken als (a, b, t), Schleifen). Schleifen laufen so, wie
     die Dreiecke der positiven Seite sie durchlaufen."""
     s = psi > 0
-    fs = s[F]
-    n = fs.sum(1)
+    n = bigmesh.tri_count(F, s)
     mix = np.flatnonzero((n == 1) | (n == 2))
     src = np.arange(len(F)) if src is None else src
     if not len(mix):
         return V, F, psi, src, (np.zeros(0, int),) * 2 + (np.zeros(0),), []
-    G, g = F[mix], fs[mix]
+    G = F[mix]
+    g = s[G]
     lone = np.where(n[mix] == 1, np.argmax(g, 1), np.argmax(~g, 1))        # Ecke, die allein auf ihrer Seite liegt
     r = np.arange(len(mix))
     i, j, k = G[r, lone], G[r, (lone + 1) % 3], G[r, (lone + 2) % 3]

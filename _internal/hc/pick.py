@@ -40,7 +40,7 @@ def raycast(o, d, objs, exclude=None, fast=False):
         if obj.kind in ('mesh', 'group'):
             from . import npmesh
             base = obj.base_polys()
-            if len(base) > npmesh.NP_LIMIT:                # grosse Netze: Strahlentest vektorisiert (numpy)
+            if len(base) > (npmesh.RAY_LIMIT if fast else npmesh.NP_LIMIT):      # grosse Netze: Strahlentest vektorisiert (numpy) oder mit Kaesten (Rust)
                 r = npmesh.raycast(base, obj.rot_mat(), [obj.size[i] * obj.flip[i] for i in range(3)], obj.pos, o, d)
                 if r is not None and 1e-6 < r[0] < bt:
                     bt = r[0]

@@ -1,23 +1,87 @@
 # HoneyCAD - Copyright (C) 2026 The HoneyCAD Authors
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Licensed under the GNU GPL v3 or later with the HoneyCAD add-on exception (see LICENSE and ADDON-EXCEPTION.md).
-"""Objekt separieren - Nahtsuche auf allen Kernen: HoneyCAD startet sich ohne Fenster mehrfach selbst (hc/worker.py, Aufgabe "addon"). Jeder
-Hilfsprozess liest Auftraege von der Standardeingabe (Datei mit der Arbeit, Datei fuer das Ergebnis) und endet mit dem Programm. Geht das
-nicht, wird im Hauptprozess gerechnet - das Ergebnis ist dasselbe."""
+"""Objekt separieren - Nahtsuche auf allen Kernen. Crew (seit 0.190.0, mit dem Rust-Modul): Faeden im selben Programm, denn die Rechenkerne
+(hc/bigmesh.py) laufen ohne Python-Sperre; nichts wird kopiert, nichts muss erst starten. Farm (ohne das Modul): HoneyCAD startet sich ohne Fenster
+mehrfach selbst (hc/worker.py, Aufgabe "addon"). Jeder Hilfsprozess liest Auftraege von der Standardeingabe (Datei mit der Arbeit, Datei fuer das
+Ergebnis) und endet mit dem Programm. Geht das nicht, wird im Hauptprozess gerechnet - das Ergebnis ist ueberall dasselbe."""
 import os
 import pickle
 import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import CancelledError, ThreadPoolExecutor
 
-from hc import tmpdir
+from hc import bigmesh, tmpdir
 
 MOST = 14                    # mehr Prozesse bringen nichts mehr, kosten aber Speicher
 
 
 def count():
     return max(1, min(MOST, (os.cpu_count() or 2) - 2))
+
+
+def make():
+    """Helfer fuer die Nahtsuche: Faeden, ohne das Rust-Modul Hilfsprozesse"""
+    return Crew() if bigmesh.R is not None and count() > 1 else Farm()
+
+
+def calm():
+    """Dieser Faden rechnet mit niedriger Vorfahrt: Das Fenster geht vor"""
+    if os.name == 'nt':
+        import ctypes
+        k = ctypes.WinDLL('kernel32')
+        k.GetCurrentThread.restype = ctypes.c_void_p
+        k.SetThreadPriority(ctypes.c_void_p(k.GetCurrentThread()), -1)
+
+
+class Crew:
+    """Faeden statt Hilfsprozesse, gleiche Aufrufe wie Farm"""
+
+    def __init__(self, n=None):
+        self.n = n or count()
+        self.pool = ThreadPoolExecutor(self.n, initializer=calm)
+        self.procs = [None] * self.n
+        self.closed = self.pause = False
+
+    @staticmethod
+    def hand(skin):
+        return skin
+
+    @staticmethod
+    def share(**arrays):
+        from . import body
+        return body.Body.light(arrays)
+
+    def map(self, shared, job, items, tick=None, stop=None):
+        """job fuer jeden Eintrag; Ergebnisse in derselben Reihenfolge"""
+        from . import body, seams
+
+        def one(it):
+            while self.pause and not self.closed:
+                time.sleep(0.02)
+            if self.closed or stop is not None and stop():
+                raise InterruptedError()
+            return body.job_trace(shared, *it) if job == 'trace' else seams.JOBS[job](shared, it)
+        if self.closed:
+            raise OSError('geschlossen')
+        fs, out = [self.pool.submit(one, it) for it in items], []
+        try:
+            for i, f in enumerate(fs):
+                out.append(f.result())
+                if tick is not None:
+                    tick((i + 1) / len(fs))
+        except CancelledError:                                    # geschlossen, waehrend noch gerechnet wurde
+            raise InterruptedError() from None
+        finally:
+            for f in fs:
+                f.cancel()
+        return out
+
+    def close(self):
+        self.closed = True
+        self.pool.shutdown(wait=False, cancel_futures=True)
 
 
 class Farm:
@@ -51,6 +115,9 @@ class Farm:
         with open(f, 'wb') as h:
             pickle.dump(arrays, h, protocol=5)
         return f
+
+    def hand(self, skin):
+        return self.share(coarse=skin.state())
 
     def map(self, shared, job, items, tick=None, stop=None):
         """job fuer jeden Eintrag; Ergebnisse in derselben Reihenfolge. Faellt ein Hilfsprozess aus, uebernimmt ein anderer"""

@@ -10,7 +10,10 @@ import re
 
 import numpy as np
 
+from . import bigmesh
+
 NP_LIMIT = 20000          # ab dieser Flaechenzahl wird der numpy-Weg benutzt
+RAY_LIMIT = 2000 if bigmesh.R is not None else NP_LIMIT          # ab hier der Strahlentest mit Kaesten (nur wo es schnell gehen soll, z. B. beim Zoomen)
 _ARR = {}                 # id(base) -> dict(base, A, e1, e2, hull)
 
 
@@ -185,13 +188,18 @@ def raycast(base, R, s, pos, o, d):
     """Naechster Treffer des Strahls o + t*d mit dem transformierten Netz -> (t, Welt-Normale) oder None."""
     e = _entry(base)
     A = e['A']
-    if e['e1'] is None:
-        e['e1'] = (A[:, 1] - A[:, 0]).astype(np.float32)
-        e['e2'] = (A[:, 2] - A[:, 0]).astype(np.float32)
     Rm = np.asarray(R, dtype=np.float64)
     s = np.asarray(s, dtype=np.float64)
     ol = (Rm.T @ (np.asarray(o, dtype=np.float64) - np.asarray(pos, dtype=np.float64))) / s
     dl = (Rm.T @ np.asarray(d, dtype=np.float64)) / s
+    if 'ray' not in e:                               # Kaesten einmal je Netz (0.190.0): danach kostet ein Strahl Mikrosekunden statt 180 ms
+        e['ray'] = bigmesh.ray_mesh(A)
+    if e['ray'] is not None:
+        h = e['ray'].hit(tuple(ol.tolist()), tuple(dl.tolist()))
+        return None if h is None else (h[0], _normal(Rm, s, (A[h[1], 1] - A[h[1], 0]).astype(np.float64), (A[h[1], 2] - A[h[1], 0]).astype(np.float64), d))
+    if e['e1'] is None:
+        e['e1'] = (A[:, 1] - A[:, 0]).astype(np.float32)
+        e['e2'] = (A[:, 2] - A[:, 0]).astype(np.float32)
     ol32, dl32 = ol.astype(np.float32), dl.astype(np.float32)
     e1, e2, v0 = e['e1'], e['e2'], A[:, 0]
     best_t, best_i = None, -1
@@ -220,14 +228,17 @@ def raycast(base, R, s, pos, o, d):
                 best_t, best_i = float(tt[i]), a + i
     if best_i < 0:
         return None
-    e1w = Rm @ (e['e1'][best_i].astype(np.float64) * s)
-    e2w = Rm @ (e['e2'][best_i].astype(np.float64) * s)
-    n3 = np.cross(e1w, e2w)
+    return best_t, _normal(Rm, s, e['e1'][best_i].astype(np.float64), e['e2'][best_i].astype(np.float64), d)
+
+
+def _normal(Rm, s, e1, e2, d):
+    """Welt-Normale des getroffenen Dreiecks (Kanten e1, e2 in Einheitskoordinaten), dem Strahl d entgegen"""
+    n3 = np.cross(Rm @ (e1 * s), Rm @ (e2 * s))
     ln = float(np.linalg.norm(n3)) or 1.0
     n3 = n3 / ln
     if float(np.dot(n3, d)) > 0:
         n3 = -n3
-    return best_t, tuple(float(v) for v in n3)
+    return tuple(float(v) for v in n3)
 
 
 def components(base):

@@ -51,10 +51,16 @@ class DeformModeMixin:
         self._df_panel = None
         self._df_sliding = False
         self._df_w = {}
-        self.deform_s = float(self.settings.get('deform_strength', 0.0))
-        self.deform_sharp = float(self.settings.get('deform_sharp', 85.0))
-        self.deform_detail = self.settings.get('deform_detail', 'mid') if self.settings.get('deform_detail') in DETAIL else 'mid'
-        self.deform_simplify = bool(self.settings.get('deform_simplify', True))
+        self._deform_defaults()
+
+    def _deform_defaults(self):
+        """Vorgaben; nach jedem Beenden stehen sie wieder da, auch im offenen Menue (Nutzer, 0.190.0: die letzten Werte werden nicht uebernommen)"""
+        for k, v in (('s', 0.0), ('sharp', 85.0), ('detail_var', 'mid'), ('simp_var', True)):
+            try:
+                self._df_w[k].set(v)
+            except (KeyError, tk.TclError):                      # Menue zu
+                pass
+        self.deform_s, self.deform_sharp, self.deform_detail, self.deform_simplify = 0.0, 85.0, 'mid', True
 
     def _deform_get(self):
         """(Former, Zielobjekt) des aktiven Modus oder (None, None), wenn eines fehlt (dann endet der Modus)."""
@@ -99,6 +105,7 @@ class DeformModeMixin:
         self.deform = None
         if self.gpu is not None:
             self.gpu.raw = []
+        self._deform_defaults()
         self._deform_ui()
         self.request_redraw()
 
@@ -511,34 +518,26 @@ class DeformModeMixin:
                 pass
 
     def _deform_set_detail(self):
-        from .ui import save_settings
         v = self._df_w['detail_var'].get()
         if v in DETAIL and v != self.deform_detail:
             self.deform_detail = v
-            self.settings['deform_detail'] = v
-            save_settings(self.settings)
             self.hint('Deformer Detailgrad: %s' % {'low': 'Gering', 'mid': 'Mittel', 'fine': 'Fein'}[v])
             if self.deform is not None:
                 self.request_redraw()
 
     def _deform_set_simplify(self):
-        from .ui import save_settings
         v = bool(self._df_w['simp_var'].get())
         if v != self.deform_simplify:
             self.deform_simplify = v
-            self.settings['deform_simplify'] = v
-            save_settings(self.settings)
             self.hint('Deformer: Netz wird beim Übernehmen vereinfacht' if v else 'Deformer: Netz wird beim Übernehmen nicht vereinfacht')
 
     def _deform_set(self, which, v):
-        from .ui import save_settings
         v = float(v)
         if which == 's':
             v = round(max(0.0, min(20.0, v)) * 10.0) / 10.0
             if abs(v - self.deform_s) < 1e-9:
                 return
             self.deform_s = v
-            self.settings['deform_strength'] = v
             lab = self._df_w.get('s_val')
             if lab is not None:
                 lab.configure(text='%.1f mm' % v)
@@ -547,10 +546,8 @@ class DeformModeMixin:
             if abs(v - self.deform_sharp) < 1e-9:
                 return
             self.deform_sharp = v
-            self.settings['deform_sharp'] = v
             lab = self._df_w.get('sharp_val')
             if lab is not None:
                 lab.configure(text='%.0f %%' % v)
-        save_settings(self.settings)
         if self.deform is not None:
             self.request_redraw()

@@ -626,7 +626,7 @@ class PaintTools:
 
     # ------------------------------------------------------------------ Schluss
     def _remember(self):
-        st = dict(self.st)
+        st = {k: self.st[k] for k in ('recent', 'zoomed', 'geom')}
         try:
             st['zoomed'] = self.win.state() == 'zoomed'
             if not st['zoomed'] and self.win.state() == 'normal':

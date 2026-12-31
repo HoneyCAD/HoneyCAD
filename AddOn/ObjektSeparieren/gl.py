@@ -6,6 +6,8 @@ Farbe und seine Verschiebung - Auseinanderziehen kostet darum nichts. Die Auswah
 psi = 0 und wird auf den Bildpunkt genau gezeichnet. Dazu ein Bild mit Teil, Dreieck und Tiefe je Bildpunkt (was liegt unter der Maus)."""
 import numpy as np
 
+from hc import bigmesh
+
 from .session import STEP, rgb
 
 VS = """
@@ -93,6 +95,8 @@ class SepGL:
         self._fbo = None
         self._idkey = None
         self.version = 0
+        self.hold = False                                         # die Sitzung rechnet gerade in einem anderen Faden: alles bleibt, wie es zuletzt war
+        self._home = {}
         self.off = {}                                             # Teil -> Verschiebung (Modell-mm)
         self.rot = {}                                             # Teil -> Drehung (3x3) um die Mitte seines Kastens
         self.under = False                                        # Unterseiten schraffieren, die gestuetzt werden
@@ -141,6 +145,8 @@ class SepGL:
 
     def sync(self):
         """Neue oder geaenderte Teile hochladen"""
+        if self.hold:
+            return
         for i, g in enumerate(self.s.figs):
             b, f = g.body if g.state in ('ready', 'find') and g.body is not None else None, self.fig[i]
             V, F = (g.V, g.F) if b is None else (b.V, b.F)
@@ -165,21 +171,21 @@ class SepGL:
         c = self.ctx
         d = np.empty((len(V), 4), 'f4')
         d[:, :3], d[:, 3] = V, H
-        f = dict(V=V, F=F, lab=lab, vb=c.buffer(d.tobytes()), psi=c.buffer(reserve=len(V) * 4, dynamic=True), pre=c.buffer(reserve=len(V) * 4, dynamic=True),
+        f = dict(V=V, F=F, lab=lab, vb=c.buffer(d), psi=c.buffer(reserve=len(V) * 4, dynamic=True), pre=c.buffer(reserve=len(V) * 4, dynamic=True),
                  own=c.buffer(self._own(i, len(V))), p={}, ver=None)
-        f['psi'].write(np.full(len(V), -1, 'f4').tobytes())
+        f['psi'].write(np.full(len(V), -1, 'f4'))
         f['pre'].write(bytes(len(V) * 4))
         ids = [0] if lab is None else sorted(self.s.figs[i].body.pieces)
+        box, F4 = bigmesh.boxes(V, F, lab, max(ids) + 1), F.astype('u4', order='C')
         for pid in ids:
             k = np.arange(len(F)) if lab is None else np.flatnonzero(lab == pid)
-            ib = c.buffer(F[k].astype('u4').tobytes())
+            ib = c.buffer(F4 if lab is None else F4[k])
             v1 = c.vertex_array(self.prog, [(f['vb'], '3f 1f', 'in_pos', 'in_h'), (f['psi'], '1f', 'in_psi'), (f['pre'], '4f1', 'in_pre'), (f['own'], '4f1', 'in_own')], ib)
             v2 = c.vertex_array(self.pid, [(f['vb'], '3f 4x', 'in_pos')], ib)
             f['p'][pid] = dict(vao=(v1, v2), ib=ib, tri=k, n=3 * len(k), cvao=(), cb=None, nc=0)
-            A = V[F[k]].reshape(-1, 3)
             u = i * STEP + pid
             old = self.pivot(u) if u in self.rot else None
-            self._box[u] = (A.min(0), A.max(0))
+            self._box[u] = tuple(box[pid]) if len(k) else (self.mid, self.mid)
             if old is not None:                                   # gedrehtes Teil mit neuer Mitte: es bleibt liegen, wo es ist
                 R, n = self.rot[u], self.pivot(u)
                 self.off[u] = np.asarray(self.offset(u)) + (old - R @ old) - (n - R @ n)
@@ -196,7 +202,7 @@ class SepGL:
     def set_psi(self, fi, psi):
         f = self.fig[fi]
         if f is not None and len(psi) == len(f['V']):
-            f['psi'].write(np.asarray(psi, 'f4').tobytes())
+            f['psi'].write(np.ascontiguousarray(psi, 'f4'))
             return True
         return False
 
@@ -204,7 +210,13 @@ class SepGL:
         """Vorschaufarbe je Punkt (n, 4) uint8"""
         f = self.fig[fi]
         if f is not None and len(rgba) == len(f['V']):
-            f['pre'].write(np.asarray(rgba, np.uint8).tobytes())
+            f['pre'].write(np.ascontiguousarray(rgba, np.uint8))
+
+    def home(self):
+        """Zu welchem Teil gehoeren winzige Huellen und Einsaetze?"""
+        if not self.hold:
+            self._home = self.s.small_home()
+        return self._home
 
     # ------------------------------------------------------------------ Lage
     def offset(self, uid):
@@ -296,7 +308,7 @@ class SepGL:
         p['mid'].value = (*[float(v) for v in self.mid], float(self.s.scale))
         p['pre'].value = float(self.pre)
         self.ctx.disable(moderngl.CULL_FACE)
-        home = self.s.small_home()
+        home = self.home()
         for u, i, q in self._pieces():
             h = home.get(i, u) if u % STEP == 0 else u            # winzige Huellen gehoeren zum naechsten Teil
             if h in self.hidden:
@@ -376,7 +388,7 @@ class SepGL:
         p['eye'].value = tuple(cam.eye)
         p['fwd'].value = tuple(cam.f)
         p['mid'].value = (*[float(v) for v in self.mid], float(self.s.scale))
-        home = self.s.small_home()
+        home = self.home()
         self._idx = []
         for u, i, q in self._pieces():
             h = home.get(i, u) if u % STEP == 0 else u

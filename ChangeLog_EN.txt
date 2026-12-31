@@ -2,6 +2,23 @@ HoneyCAD - Changes
 ==================
 (Latest version first. Only new features and important changes, each described briefly. German version: ChangeLog_DE.txt)
 
+0.190.1 - 2026-12-31
+- Split object: “Hollow figure” now also works for figures with many different windows. Just mark the windows and tick the box, they are cut
+  out in the same step.
+- If a marked spot cannot be taken out, only that spot stays behind and remains marked. All others are cut out, and you can see how far the
+  program has got.
+
+0.190.0 - 2026-12-30
+- Large models run smoothly: zooming, rotating and selecting are up to eight times as fast with millions of triangles. Autosave now works in
+  the background, the program no longer pauses for it.
+- Split object is much faster: splitting, checking, laying out, painting and applying. You can keep rotating the figure while it computes.
+- Magic brush: everything you mark belongs to one single part, including spots next to it. Only “Cut out marked part” finishes that part, then
+  the next one begins.
+- New in the magic brush: “Hollow figure, for example for a light”. Once the windows are cut out, the figure becomes hollow; the wall
+  thickness is adjustable, and you can see how big the light may be.
+- All generators always open with their default values. Keep your own settings as profiles.
+- Fixed: in rare cases the program could freeze during a calculation.
+
 0.189.1 - 2026-12-28
 - Split object: figures with a texture or colours of their own now keep them when you apply. Until now every part got a single colour. If you
   still want that, untick “Keep the colours of the figure” under “When applying”.

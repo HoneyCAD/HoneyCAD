@@ -1171,8 +1171,7 @@ class HollowMixin:
     def _hollow_init(self):
         self._hw_win = None
         self._lid_win = None
-        self._hw_state = hw.hollow_norm(self.settings.get('hollow') or {})
-        self._lid_state = hw.lid_norm(self.settings.get('lid') or {})
+        self._hw_state, self._lid_state = hw.hollow_norm({}), hw.lid_norm({})
 
     # ------------------------------------------------------------ gemeinsam
     def _hw_target(self, what):
@@ -1227,6 +1226,7 @@ class HollowMixin:
             return
         self._lid_close()
         o = self.sel[0]
+        self._hw_state = hw.hollow_norm({})                      # immer die Vorgaben (Nutzer, 0.190.0: kein Generator uebernimmt die letzten Werte)
         sh = o.params.get('shell')
         if sh:                                                   # schon ausgehoehlt: seine Einstellungen zeigen und aendern
             ws = hw.world_sides(o, sh[1])
@@ -1249,12 +1249,6 @@ class HollowMixin:
             self._hw_win.win.destroy()
             self._hw_win = None
             self.b_hollow.set_active(False)
-            self.settings['hollow'] = dict(self._hw_state)
-            self._hw_save()
-
-    def _hw_save(self):
-        from . import ui
-        ui.save_settings(self.settings)
 
     def _hw_size(self):
         o = self.sel[0] if len(self.sel) == 1 else None
@@ -1510,8 +1504,7 @@ class HollowMixin:
         if self._hw_target('Deckel') is None:
             return
         self._hollow_close()
-        # Magnete sind bei jedem neuen Deckel aus; gemerkt werden nur die Masse (Nutzer 0.170.0: „standartmäßig immer an, kann das bitte aus“)
-        self._lid_state = hw.lid_norm(dict(self._lid_state, magnets=False))
+        self._lid_state = hw.lid_norm({})                        # immer die Vorgaben, Magnete aus (Nutzer 0.170.0, 0.190.0)
         self._lid_win = _ToolWin(self, 'Deckel', 'Ein Deckel für einen oben offenen Körper', 'Deckel machen', self._lid_apply, self._lid_close)
         self._lid_win.help.configure(text='Der Deckel folgt dem Umriss des Körpers und der Öffnung oben. Höhle den Körper vorher mit '
                                           'offener Oberseite aus. Der Deckel liegt danach daneben, umgedreht mit der Platte nach unten, '
@@ -1530,8 +1523,6 @@ class HollowMixin:
             self._lid_win.win.destroy()
             self._lid_win = None
             self.b_lid.set_active(False)
-            self.settings['lid'] = dict(self._lid_state)
-            self._hw_save()
 
     def _lid_scene(self):
         """Vorschau des Deckels: zu, offen (angehoben, aufgeklappt oder herausgezogen), im Schnitt, und wie er zum Drucken liegt."""

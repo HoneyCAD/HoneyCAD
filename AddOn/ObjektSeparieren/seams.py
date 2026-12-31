@@ -18,6 +18,8 @@ from scipy.sparse import csgraph as cg
 from scipy.sparse import linalg as sla
 from scipy.spatial import cKDTree
 
+from hc import bigmesh
+
 NODES = 45000
 SEEDS = 26                    # verteilte Punkte zusaetzlich zu den Spitzen
 FLOOR = 0.04                  # so billig ist ein Schnitt mitten in einer tiefen Falte
@@ -50,7 +52,7 @@ class Coarse:
 
     def _wire(self):
         self.nl = np.linalg.norm(self.P[self.a] - self.P[self.b], axis=1)
-        self.gr = sp.csr_matrix((np.r_[self.nl, self.nl], (np.r_[self.a, self.b], np.r_[self.b, self.a])), shape=(self.nn, self.nn))
+        self.ways = bigmesh.Ways(self.nn, self.a, self.b, self.nl)
         self.tree = cKDTree(self.P)
 
     def only(self, keep, search=True):
@@ -101,14 +103,14 @@ class Coarse:
         s = [int(q) for q in np.atleast_1d(self.tree.query(tips)[1])] if len(tips) else []
         s = list(dict.fromkeys(q for q in s if not self.sink[q]))
         k = len(s)
-        d = cg.dijkstra(self.gr, directed=False, indices=np.r_[s, np.flatnonzero(self.sink)[:1]].astype(int), min_only=True)
+        d = self.ways.near(np.r_[s, np.flatnonzero(self.sink)[:1]])
         d[~np.isfinite(d)] = -1
         for _ in range(n):
             q = int(np.argmax(np.where(self.sink, -1, d)))
             if d[q] <= 0:
                 break
             s.append(q)
-            d = np.minimum(d, cg.dijkstra(self.gr, directed=False, indices=q, limit=float(d[q])))
+            d = np.minimum(d, self.ways.near(q, float(d[q])))
         return s, k
 
     def field(self, seed):
@@ -139,19 +141,7 @@ class Coarse:
         s = 0.35 * float(self.l[c].sum()) / 1.27 / (2 * np.pi)
         rim = np.unique(np.r_[self.a[c], self.b[c]])
         rim = rim[np.linspace(0, len(rim) - 1, min(n, len(rim))).astype(int)]
-        d = cg.dijkstra(self.gr, directed=False, indices=rim, limit=2.0 * s)
-        out = []
-        for e in d:
-            k = np.isfinite(e) & (e > 0.4 * s)
-            A, B = np.flatnonzero(k & m), np.flatnonzero(k & ~m)
-            if len(A) < 3 or len(B) < 3:
-                continue
-            u, v = self.na[A] @ self.nq[A], self.na[B] @ self.nq[B]
-            u, v = u / max(np.linalg.norm(u), 1e-20), v / max(np.linalg.norm(v), 1e-20)
-            w = np.degrees(np.arccos(np.clip(u @ v, -1, 1)))
-            way = np.average(self.P[B], axis=0, weights=self.na[B] + 1e-12) - np.average(self.P[A], axis=0, weights=self.na[A] + 1e-12)
-            out.append(min(w / 40.0, 1.0) if way @ (u - v) > 0 else 0.0)
-        return float(np.mean(out)) if out else 1.0
+        return self.ways.bend(rim, m, self.na, self.nq, self.P, s)
 
     def snap(self, m, reach=0.45, must=None):
         """Naht in die Falte ziehen: kleinster Schnitt in einem Streifen um die Naht. m = bool je Knoten -> bool je Knoten"""
@@ -161,7 +151,7 @@ class Coarse:
         ln = float(self.l[c].sum()) / 1.27
         rim = np.unique(np.r_[self.a[c], self.b[c]])
         r = reach * max(ln / (2 * np.pi), 2 * self.nl.mean())
-        d = cg.dijkstra(self.gr, directed=False, indices=rim, min_only=True, limit=r)
+        d = self.ways.near(rim, r)
         return self._mincut(m, np.isfinite(d), self.a, self.b, self.w, self.sink if must is None else None)
 
     @staticmethod
@@ -179,16 +169,7 @@ class Coarse:
         p, q = ix[a[e]], ix[b[e]]
         k = p != q
         cap = np.maximum(1, np.rint(w[e][k] / max(w[e].mean(), 1e-12) * 1000)).astype(np.int64)
-        g = sp.coo_matrix((np.r_[cap, cap], (np.r_[p[k], q[k]], np.r_[q[k], p[k]])), shape=(len(nod) + 2,) * 2).tocsr()
-        g.data = np.minimum(g.data, 2 ** 30).astype(np.int32)
-        f = cg.maximum_flow(g, 0, 1, method='dinic').flow
-        res = g - f
-        res.data[res.data <= 0] = 0
-        res.eliminate_zeros()
-        reach = cg.breadth_first_order(res, 0, directed=True, return_predecessors=False)
-        on = np.zeros(len(nod) + 2, bool)
-        on[reach] = True
-        return on[ix]
+        return bigmesh.mincut(len(nod) + 2, p[k], q[k], cap)[ix]
 
     def thick(self, m):
         """Groesster Innenkreis der Schnittstelle in mm (Radius): duenner Stoff hat fast keinen"""
@@ -251,7 +232,7 @@ class Coarse:
         c = np.flatnonzero(m[self.a] != m[self.b])
         r = float(self.l[c].sum()) / 1.27 / (2 * np.pi)
         rim = np.unique(np.r_[self.a[c], self.b[c]])
-        d = cg.dijkstra(self.gr, directed=False, indices=rim, min_only=True, limit=far * r)
+        d = self.ways.near(rim, far * r)
         x = ~m if inward else m
         src, snk = x | (d < near * r), ~x & ~np.isfinite(d)
         if float(self.na[snk].sum()) < 0.5 * SMIN * self.tot:
@@ -260,8 +241,7 @@ class Coarse:
         return ~y if inward else y
 
     def _comps(self, x):
-        k = x[self.a] & x[self.b]
-        nc, cc = cg.connected_components(sp.coo_matrix((np.ones(int(k.sum()), np.int8), (self.a[k], self.b[k])), shape=(self.nn, self.nn)), directed=False)
+        nc, cc = bigmesh.mask_comps(self.a, self.b, x)
         return cc, np.bincount(cc, weights=self.na * x, minlength=nc)
 
     def solid(self, m):
@@ -285,6 +265,11 @@ class Coarse:
         return out
 
 
+def _norm(X):
+    """np.linalg.norm(X, axis=1) fuer viele kurze Zeilen"""
+    return np.sqrt(np.einsum('ij,ij->i', X, X))
+
+
 class Skin(Coarse):
     """Oberflaeche eines geschlossenen Koerpers mit Falten"""
 
@@ -292,26 +277,16 @@ class Skin(Coarse):
         """rgb = Farbe je Dreieck (n, 3), 0 bis 1, oder None"""
         self.V, self.F = V, F
         nv, nf = len(V), len(F)
-        A = V[F]
-        fn = np.cross(A[:, 1] - A[:, 0], A[:, 2] - A[:, 0])
-        self.ar = np.linalg.norm(fn, axis=1) * 0.5
-        C = A.mean(1)
-        self.va = np.bincount(F.ravel(), weights=np.repeat(self.ar / 3, 3), minlength=nv)
+        fn, self.ar, C = bigmesh.tri_shape(V, F)
+        self.va = bigmesh.tri_sum(F, self.ar / 3, nv)
         self.size = float(np.ptp(V, axis=0).max())
-        e = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
-        e.sort(axis=1)
-        k = e[:, 0].astype(np.int64) * nv + e[:, 1]
-        o = np.argsort(k, kind='stable')
-        k = k[o]
-        i = np.flatnonzero(k[1:] == k[:-1])
-        self.E = e[o[i]]                                          # Kanten mit zwei Nachbarn
-        self.fa, self.fb = o[i] % nf, o[i + 1] % nf
-        self.dl = np.linalg.norm(C[self.fa] - C[self.fb], axis=1)
+        self.E, self.fa, self.fb, _open = bigmesh.edge_pairs(F, nv)      # Kanten mit zwei Nachbarn
+        self.dl = _norm(C[self.fa] - C[self.fb])
         E = self.E
-        self.W = sp.csr_matrix((np.ones(2 * len(E), np.float32), (np.r_[E[:, 0], E[:, 1]], np.r_[E[:, 1], E[:, 0]])), shape=(nv, nv))
-        self.deg = np.maximum(np.asarray(self.W.sum(1)).ravel(), 1).astype(np.float32)
-        self.el = float(np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1).mean())
-        vn = np.stack([np.bincount(F.ravel(), weights=np.repeat(fn[:, j], 3), minlength=nv) for j in range(3)], 1)
+        self.near = bigmesh.neighbors(E, nv)
+        self.deg = np.maximum(np.diff(self.near[0]), 1).astype(np.float32)
+        self.el = float(_norm(V[E[:, 0]] - V[E[:, 1]]).mean())
+        vn = bigmesh.tri_sum(F, fn, nv)
         self.vn = vn / np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-30)
         self.fold_ = self.H = self._hollow(stop)                  # fold_: nur die Form
         self.tint = None                                          # Farbe je Punkt (Lab), leicht geglaettet
@@ -322,12 +297,7 @@ class Skin(Coarse):
 
     def smooth(self, X, s, most=60):
         n = min(most, max(1, int(round(2 * (s / self.el) ** 2))))
-        X = X.astype(np.float32)
-        d = 0.5 / self.deg
-        d = d if X.ndim == 1 else d[:, None]
-        for _ in range(n):
-            X = 0.5 * X + d * (self.W @ X)
-        return X
+        return bigmesh.smooth(X, *self.near, 0.5 / self.deg, n)
 
     def _hollow(self, stop):
         """0 = eben oder erhaben, 1 = tief in einer Falte"""
@@ -376,7 +346,7 @@ class Skin(Coarse):
             c = np.floor((V - V.min(0)) / s).astype(np.int64)
             key = ((c[:, 0] * 2000003 + c[:, 1]) * 2000003 + c[:, 2]) * 2 + (self.H > 0.3)     # Falten bekommen eigene Knoten
             m = key[E[:, 0]] == key[E[:, 1]]
-            self.nn, self.lb = cg.connected_components(sp.coo_matrix((np.ones(int(m.sum()), np.int8), (E[m, 0], E[m, 1])), shape=(nv, nv)), directed=False)
+            self.nn, self.lb = bigmesh.comps(nv, E[m, 0], E[m, 1])
         else:
             self.nn, self.lb = nv, np.arange(nv)
         lb, n = self.lb, self.nn
@@ -384,7 +354,7 @@ class Skin(Coarse):
         a, b = lb[E[:, 0]], lb[E[:, 1]]
         m = a != b
         a, b = np.minimum(a, b)[m].astype(np.int64), np.maximum(a, b)[m].astype(np.int64)
-        u, inv = np.unique(a * n + b, return_inverse=True)
+        u, _f, inv = bigmesh.uniq(a * n + b)
         self.a, self.b = u // n, u % n
         self.w = np.bincount(inv, weights=w[m])
         self.l = np.bincount(inv, weights=self.dl[m])

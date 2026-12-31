@@ -29,6 +29,7 @@ LACKS = ('druckbare Mischfarben aus fünf Rollen', 'die Vorhersage, wie eine Far
          'der Export mit Mischfarben für Bambu Studio (sonst braucht jede Farbe eine eigene Rolle)')
 DEFAULTS = dict(tool='brush', size=2.0, shape='sphere', color='#d7a12c', level=8.0, gap=0.6, inside=False, sym=False, sym_axis='x', apply='all',
                 visible=True, snap=False, band=2.0, tidy=0.5, recent=[], zoomed=True, geom='', print='mix', proof=False)
+KEPT = 'recent', 'zoomed', 'geom'      # nur zuletzt benutzte Farben und Lage des Fensters; Werkzeuge oeffnen immer mit den Vorgaben (0.190.0)
 SIZE_MIN, SIZE_MAX = 0.1, 60.0
 LEVEL_MIN, LEVEL_MAX = 3.0, 60.0
 RW = 300                     # Breite der rechten Spalte bei Schrift in Normalgroesse (PaintWin.k = Vergroesserung)
@@ -58,7 +59,7 @@ class PaintWin(PaintTools):
         self.api, self.app, self.U = api, api.app, U
         self.obj, self.oid = obj, obj.id
         st = dict(DEFAULTS)
-        st.update({k: v for k, v in (api.settings.get('paint') or {}).items() if k in DEFAULTS})
+        st.update({k: v for k, v in (api.settings.get('paint') or {}).items() if k in KEPT})
         if (obj.params or {}).get('painted'):                     # schon bemalt: seine Druckart zeigen, nicht die zuletzt benutzte
             st['print'] = 'mix' if obj.params.get('cymk_mix') else 'single'
         st['color'] = ss.hex_ok(st['color']) or DEFAULTS['color']

@@ -24,7 +24,7 @@ THUMB_VERSION = 1          # hochzaehlen, wenn sich das Aussehen der Kacheln aen
 # nummer, alle Bilder ungueltig: erster Start nach jedem Update 9 s statt 2,6 s). tests/test_startspeed.py verfolgt, welche
 # Dateien beim Bau der Kacheln und beim Laden von Gruppen wirklich laufen, und meldet, wenn hier eine davon steht.
 NOT_SHAPE = frozenset((
-    'aboutwin.py', 'aero.py', 'alongmode.py', 'bendmode.py', 'chainmode.py', 'deformmode.py', 'dockmode.py', 'drawing.py', 'drawingmode.py', 'fontpicker.py',
+    'aboutwin.py', 'aero.py', 'alongmode.py', 'bendmode.py', 'bigtext.py', 'chainmode.py', 'deformmode.py', 'direct.py', 'dockmode.py', 'drawing.py', 'drawingmode.py', 'fontpicker.py',
     'glrender.py', 'historymode.py', 'histstore.py', 'hollowmode.py', 'i18n.py', 'i18n_en2.py', 'mascot.py', 'mcpserver.py',
     'mcptools.py', 'mcpui.py', 'mechmode.py', 'mirrormode.py', 'moldgen.py', 'moldmode.py', 'negmold.py', 'negmoldmode.py', 'negseal.py', 'stallrec.py', 'colorplate.py', 'colorplatemode.py', 'texcolor.py', 'paintguide.py', 'paints.py',
     'pick.py', 'present.py', 'preview3d.py', 'printers.py', 'ruler.py', 'selbox.py', 'setup_pakete.py', 'signmode.py',

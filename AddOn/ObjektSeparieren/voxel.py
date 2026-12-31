@@ -6,8 +6,8 @@ die Spitzen (Ohr, Pfote, Hand), die Wandstaerke fuer den Verbinder und die Pruef
 Nur numpy und scipy."""
 import numpy as np
 from scipy import ndimage as ndi
-from scipy import sparse as sp
-from scipy.sparse import csgraph as cg
+
+from hc import bigmesh
 
 CELLS = 400000                # Wuerfel im Koerper
 VMIN = 0.0012                 # kleinste Spitze, Anteil am Volumen
@@ -102,8 +102,7 @@ class Grid:
             L.append(np.full(len(P[-1]), np.sqrt(sum(x * x for x in d)), np.float32))
             if k == 2:
                 self.p6, self.q6 = np.concatenate(P), np.concatenate(Q)      # Nachbarn ueber eine Flaeche
-        self.P, self.Q, L = np.concatenate(P), np.concatenate(Q), np.concatenate(L)
-        self.gr = sp.csr_matrix((np.r_[L, L], (np.r_[self.P, self.Q], np.r_[self.Q, self.P])), shape=(self.n, self.n))
+        self.P, self.Q, self.L = np.concatenate(P), np.concatenate(Q), np.concatenate(L)
         self._near = None
 
     def only(self, keep):
@@ -161,7 +160,8 @@ class Grid:
         return out
 
     def dist(self, src, limit=np.inf):
-        return cg.dijkstra(self.gr, directed=False, indices=src, limit=limit)
+        """Weg durch den Koerper von jedem Wuerfel zum Wuerfel src (haelt das Fenster nicht auf)"""
+        return bigmesh.Ways(self.n, self.P, self.Q, self.L).near(src, limit)
 
     def sample(self, arr, X, outside=0.0):
         """arr (Gitterform) an Punkten X (.., 3), dazwischen gemittelt"""
@@ -192,7 +192,7 @@ def tips(g, w=2.0):
     D[~np.isfinite(D)] = 0.0
     band = (D / w).astype(np.int64)
     m = band[g.P] == band[g.Q]
-    nn, lb = cg.connected_components(sp.coo_matrix((np.ones(int(m.sum()), np.int8), (g.P[m], g.Q[m])), shape=(g.n, g.n)), directed=False)
+    nn, lb = bigmesh.comps(g.n, g.P[m], g.Q[m])
     nb = np.zeros(nn, np.int64)
     nb[lb] = band
     vol = np.bincount(lb, minlength=nn).tolist()
@@ -200,7 +200,9 @@ def tips(g, w=2.0):
     o = np.argsort(D, kind='stable')
     far[lb[o]] = o                                                # fernster Wuerfel je Stueck
     m = ~m
-    e = np.unique(np.sort(np.stack([lb[g.P[m]], lb[g.Q[m]]], 1), 1), axis=0) if m.any() else np.zeros((0, 2), np.int64)
+    a, b = lb[g.P[m]].astype(np.int64), lb[g.Q[m]].astype(np.int64)
+    e = np.unique(np.minimum(a, b) * nn + np.maximum(a, b))
+    e = np.stack([e // nn, e % nn], 1)
     hi = np.where(nb[e[:, 0]] > nb[e[:, 1]], e[:, 0], e[:, 1])
     lo = e[:, 0] + e[:, 1] - hi
     up = [[] for _ in range(nn)]

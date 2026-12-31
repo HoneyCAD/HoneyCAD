@@ -22,7 +22,7 @@ TOOLS = (('part', 'Körperteil', 'k', 'Findet Arm, Bein, Kopf … samt dem natü
          ('brush', 'Pinsel', 'p', 'Auswahl von Hand malen. Umschalt = wegnehmen, Strg + Mausrad = Größe.'),
          ('line', 'Linie', 'l', 'Mit gedrückter linker Taste eine Linie quer über ein Teil ziehen: dort wird gerade geschnitten. Umschalt = waagerecht oder senkrecht.'),
          ('seam', 'Naht', 'n', 'Punkte entlang der gewünschten Naht setzen: Dazwischen rastet die Linie in Falten und auf Farbgrenzen ein.'),
-         ('magic', 'Magischer Pinsel', 'm', 'Auf ein Detail klicken oder es kurz übermalen: Augen, Embleme, Schnallen, Schnürsenkel. Der Rand wird gefunden und nur markiert. Umschalt = gehört nicht dazu.'))
+         ('magic', 'Magischer Pinsel', 'm', 'Auf ein Detail klicken oder es kurz übermalen: Augen, Fenster, Embleme, Schnallen. Alles Markierte wird ein einziges Teil. Umschalt = gehört nicht dazu.'))
 KINDS = (('part', 'Zapfen am Teil, Loch im Körper'), ('body', 'Zapfen am Körper, Loch im Teil'), ('pin', 'Loser Stift, Loch in beiden'),
          ('fil', 'Stück Filament (1.75 mm) als Stift'), ('none', 'Ohne Verbinder (nur kleben)'))
 SHAPES = (('square', 'Vierkant'), ('round', 'Rund'), ('hex', 'Sechskant'))
@@ -33,7 +33,8 @@ NOTES = {'thin': 'Für einen gedruckten Zapfen ist es hier zu schmal: Beide Seit
          'stuck': 'Beim Zusammenstecken könnte dieses Teil anstoßen.',
          'tiny': 'Dieses Detail ist sehr fein: Mit einer 0.4-mm-Düse wird es kaum sauber. Eine größere Figur oder eine feinere Düse hilft.',
          'flat': 'Tiefer geht es hier nicht: Dieses Detail liegt nur glatt auf und wird geklebt.',
-         'shallow': 'Hier ist die Figur zu dünn oder zu stark gewölbt: Das Detail reicht nicht so tief hinein wie gewünscht.'}
+         'shallow': 'Hier ist die Figur zu dünn oder zu stark gewölbt: Das Detail reicht nicht so tief hinein wie gewünscht.',
+         'behind': 'Was hinter anderen Stellen der Figur liegt, bleibt an ihr. So lässt sich das Detail gerade herausziehen.'}
 TROUBLE = {'open': 'Das Teil ist nicht geschlossen. Bitte „Zurück“ und die Stelle etwas anders trennen.',
            'fit': 'Zusammengesteckt stößt das Teil an seinen Nachbarn. Mehr Toleranz oder ein kleinerer Verbinder hilft.',
            'pull': 'Das Teil lässt sich nicht gerade herausziehen. Bitte die Naht etwas anders legen.',
@@ -41,7 +42,7 @@ TROUBLE = {'open': 'Das Teil ist nicht geschlossen. Bitte „Zurück“ und die 
            'bare': 'Passt und hält, aber hier ist keine deutliche Falte: Die Naht läuft über glatte Fläche und kann sichtbar bleiben (eingekreist). Mit „Naht“ kannst du sie selbst ziehen.'}
 DEFAULTS = dict(tool='part', brush=4.0, brush_mode='add', snap=True, snap_line=False, snap_seam=True, far=1.0, kind='part', shape='square', tol=0.2, size=1.0,
                 depth=1.0, gap=0.15, spread=False, paint=True, texture=True, pairs=True, hues=True, own=True, edges='auto',
-                deep=2.0, dtol=0.15)
+                deep=2.0, dtol=0.15, wall=2.0)               # so oeffnet das Fenster immer, nichts wird von letztem Mal uebernommen
 SHARE = 0.9                  # Anteil des Bildschirms
 
 
@@ -70,15 +71,7 @@ class SepWin(SepTools, SeamTool, MagicTool):
         from hc import ui as U
         self.api, self.app, self.U = api, api.app, U
         self.obj, self.oid = obj, obj.id
-        st = dict(DEFAULTS)
-        for k, v in (api.settings.get('separate') or {}).items():
-            if k in DEFAULTS and isinstance(v, (int, float, str)) and isinstance(v, str) == isinstance(DEFAULTS[k], str):
-                st[k] = v
-        if st['tool'] not in [t[0] for t in TOOLS]:
-            st['tool'] = 'part'
-        for k in ('tol', 'gap', 'edges', 'deep', 'dtol'):         # Spiel, Tiefe und Randsuche beginnen immer bei der Vorgabe
-            st[k] = DEFAULTS[k]
-        self.st = st
+        st = self.st = dict(DEFAULTS)
         self.closed = False
         self.result = None
         self._conn_job = None
@@ -331,8 +324,7 @@ class SepWin(SepTools, SeamTool, MagicTool):
             w.destroy()
         t = self.st['tool']
         for k, b in self.tbtn.items():
-            b.configure(bg=U.HONEY if k == t else U.PANEL2, fg='#1b1b1b' if k == t else U.FG)
-            b._bg = b._bg0 = U.HONEY if k == t else U.PANEL2
+            self._lit(b, k == t)
         self.brush_show = self.b_small = self.b_big = None
         if t == 'magic':                                          # er hat sein eigenes Feld neben dem Menue
             self.b_cut.pack_forget()
@@ -543,7 +535,6 @@ class SepWin(SepTools, SeamTool, MagicTool):
     def _pairs_changed(self):
         self.st['pairs'] = self.s.together = bool(self.v_pairs.get())
         self.nauto = None
-        self._remember()
         if self.preview:
             self._fill_preview()
             self._show()
@@ -705,11 +696,14 @@ class SepWin(SepTools, SeamTool, MagicTool):
         if self._conn_job is not None:
             self.win.after_cancel(self._conn_job)
             self._conn_job = None
+        if self._busy and self._conn_new:                         # es wird noch gerechnet: gleich danach
+            self._conn_job = self.win.after(100, self.conn_now)
+            return
         kw, self._conn_new = self._conn_new, None
         if not kw or self.cur is None or self.closed:
             return
         try:
-            self._wait(lambda: self.s.connector(self.cur, **kw))
+            self._wait(lambda: self.s.connector(self.cur, **kw), 'Der Verbinder wird angepasst …')
         except (SepError, ValueError) as ex:
             self.say(str(ex))
         self.after_change()
@@ -722,7 +716,7 @@ class SepWin(SepTools, SeamTool, MagicTool):
         kw = {k: self._conn(k) for k in ('kind', 'shape', 'tol', 'size', 'depth', 'gap')}
         self.st.update(kw)
         self.s.opt.update(kw)
-        n = self._wait(lambda: self.s.connector_all(**kw))
+        n = self._wait(lambda: self.s.connector_all(**kw), 'Die Verbinder werden angepasst …')
         self.after_change()
         self.say(T('Verbinder von %d Teilen angepasst.') % n if n else 'Gilt jetzt für alle neuen Teile.')
 
@@ -811,7 +805,7 @@ class SepWin(SepTools, SeamTool, MagicTool):
         self._size_refresh()
 
     def set_scale(self, z):
-        if self.s is None or self._busy or abs(z - self.s.scale) < 1e-9:
+        if self.closed or self.s is None or self._busy or abs(z - self.s.scale) < 1e-9:
             return
         try:
             self._wait(lambda: self.s.resize(z))
@@ -831,10 +825,3 @@ class SepWin(SepTools, SeamTool, MagicTool):
             self.v_scale.set(fmt(100 * self.s.scale, 2))
         elif abs(z / 100 - self.s.scale) > 1e-6:
             self.set_scale(z / 100)
-
-    def _remember(self):
-        self.api.settings['separate'] = {k: v for k, v in self.st.items() if k not in ('tol', 'gap', 'hues', 'edges', 'deep', 'dtol')}      # Spiel und Farbhilfe: bei jedem Start die Vorgabe
-        try:
-            self.api.save_settings()
-        except Exception:   # noqa
-            pass

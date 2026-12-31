@@ -772,8 +772,9 @@ class Obj:
         if self.merge_members:
             d['merge'] = [c.to_dict() for c in self.merge_members]
         if self.sel_base is not None and self.kind == 'mesh':       # scharfer Koerper + Rundungen (hc.roundsave)
-            from . import roundsave
-            z = roundsave.packen(self.sel_base)
+            from . import bigtext, roundsave
+            with bigtext.collect(False):                            # packt selbst und merkt sich das Ergebnis
+                z = roundsave.packen(self.sel_base)
             if z:
                 d['round_save'] = z
         if self.wrap:
@@ -1166,8 +1167,9 @@ def _mesh_field(base):
         from . import npmesh
         A = npmesh.tri_array(base)
         if len(A) == len(base):
-            d = {'mesh_f32': base64.b64encode(np.ascontiguousarray(A, dtype='<f4').tobytes()).decode('ascii'),
-                 'mesh_n': int(len(A))}
+            from . import bigtext
+            A = np.ascontiguousarray(A, dtype='<f4')
+            d = {'mesh_f32': bigtext.Big(A) if bigtext.wanted() else base64.b64encode(A).decode('ascii'), 'mesh_n': int(len(A))}
             d.update(_color_field(_npm.tri_colors(base), len(A)))
             return d
     d = {'mesh': [[round(c, 5) for v in verts for c in v] for verts, _ in base]}
@@ -1499,10 +1501,13 @@ def find_source(objs, info, key, part):
 
 
 def save_scene(path, objs, plane):
-    data = {'app': 'HoneyCAD', 'version': 1, 'plane': list(plane) if isinstance(plane, (tuple, list)) else [plane, plane],
-            'objects': [o.to_dict() for o in objs]}
-    with open(path, 'w', encoding='utf-8') as f:
-        json.dump(data, f)
+    from . import bigtext
+    with bigtext.collect():                                      # grosse Netze werden erst beim Schreiben zu Text, Stueck fuer Stueck
+        data = {'app': 'HoneyCAD', 'version': 1, 'plane': list(plane) if isinstance(plane, (tuple, list)) else [plane, plane],
+                'objects': [o.to_dict() for o in objs]}
+    with open(path, 'wb') as f:
+        for b in bigtext.pieces(data):
+            f.write(b)
 
 
 def load_scene(path):

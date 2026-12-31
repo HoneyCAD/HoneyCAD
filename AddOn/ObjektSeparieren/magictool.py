@@ -1,9 +1,9 @@
 # HoneyCAD - Copyright (C) 2026 The HoneyCAD Authors
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Licensed under the GNU GPL v3 or later with the HoneyCAD add-on exception (see LICENSE and ADDON-EXCEPTION.md).
-"""Werkzeug „Magischer Pinsel“: ein eigener Bearbeitungsmodus. Klick oder Strich findet den Rand des Details darunter und markiert es nur;
-mit Umschalt gehoert die Stelle nicht dazu und die Grenze wird neu gerechnet. Zurueck und Vor gelten hier zuerst fuer die Markierungen.
-Erst „Markiertes heraustrennen“ schneidet. Gerechnet wird in einem eigenen Faden, damit das Fenster bedienbar bleibt."""
+"""Werkzeug „Magischer Pinsel“: ein eigener Bearbeitungsmodus. Klick oder Strich findet den Rand der Stelle darunter und markiert sie nur. Alles, was
+markiert wird, gehoert zu EINEM Teil, bis es herausgetrennt ist; mit Umschalt gehoert eine Stelle nicht dazu und die Grenze wird neu gerechnet.
+Zurueck und Vor gelten hier zuerst fuer die Markierung. Erst „Markiertes heraustrennen“ schneidet, danach beginnt das naechste Teil. Gerechnet wird in einem eigenen Faden, damit das Fenster bedienbar bleibt."""
 import threading
 import tkinter as tk
 
@@ -25,6 +25,7 @@ class MagicTool:
         self._mpoll = None
         self.magic_r = None                                       # Halbmesser in mm; None: passend zur Figur
         self.f_magic = None                                       # das Feld neben dem Menue
+        self._wall_job = self._cave_job = None
 
     def magic_on(self):
         return self.st['tool'] == 'magic'
@@ -76,7 +77,7 @@ class MagicTool:
         self.b_mclose.bind('<Button-1>', lambda _e: self.magic_end())
         o = tk.Frame(self.f_magic, bg=P, padx=int(7 * k), pady=int(5 * k))
         o.pack(fill='both', expand=True, padx=2, pady=(0, 2))
-        self._label(o, 'Detail anklicken oder kurz übermalen: Es wird nur markiert. Mit Umschalt gehört die Stelle nicht dazu.', self.mw, U.MUTED)
+        self._label(o, 'Anklicken oder übermalen: Jede Stelle kommt zum selben Teil dazu, mit Umschalt gehört sie nicht dazu. Erst nach dem Heraustrennen beginnt das nächste Teil.', self.mw, U.MUTED)
         r = tk.Frame(o, bg=P)
         r.pack(fill='x', pady=(4, 0))
         self.b_mundo = self._btn(r, 'Zurück', self.undo, T('Letzten Schritt zurücknehmen') + '  [Strg+Z]', side='left')
@@ -91,48 +92,141 @@ class MagicTool:
         self.l_marks = self._label(o, width=self.mw, height=2, pady=(5, 2))
         r = tk.Frame(o, bg=P)
         r.pack(fill='x')
-        self.b_msmall = self._btn(r, 'Kleiner', lambda: self.magic_level(-1), T('Nächster engerer Rand der gewählten Markierung') + '  [–]', side='left')
-        self.b_mbig = self._btn(r, 'Größer', lambda: self.magic_level(1), T('Nächster weiterer Rand der gewählten Markierung') + '  [+]', side='left')
+        self.b_msmall = self._btn(r, 'Kleiner', lambda: self.magic_level(-1), T('Nächster engerer Rand der zuletzt markierten Stelle') + '  [–]', side='left')
+        self.b_mbig = self._btn(r, 'Größer', lambda: self.magic_level(1), T('Nächster weiterer Rand der zuletzt markierten Stelle') + '  [+]', side='left')
         r = tk.Frame(o, bg=P)
         r.pack(fill='x', pady=(2, 0))
-        self.b_unmark = self._btn(r, 'Entfernen', self.magic_drop, T('Entfernt die gewählte Markierung.') + '  [' + T('Entf') + ']', side='left')
-        self.b_unall = self._btn(r, 'Alle entfernen', self.clear, 'Entfernt alle Markierungen.', side='left')
+        self.b_unmark = self._btn(r, 'Stelle entfernen', self.magic_drop, T('Nimmt die zuletzt markierte Stelle wieder weg.') + '  [' + T('Entf') + ']', side='left')
+        self.b_unall = self._btn(r, 'Alles entfernen', self.clear, 'Entfernt die ganze Markierung.', side='left')
         tk.Frame(o, bg=U.LINE, height=1).pack(fill='x', pady=(8, 4))
         self._slider(o, 'Tiefe in der Figur', 0.4, 8.0, lambda: self.st['deep'], lambda v: self.st.update(deep=v), 'mm', 0.1, 1.0, 50.0)
         self._slider(o, 'Spiel rundum', 0.0, 0.6, lambda: self.st['dtol'], lambda v: self.st.update(dtol=v), 'mm', 0.01, 1.0, 2.0)
-        self.b_mcut = self._btn(o, 'Markiertes heraustrennen', self.cut, T('Schneidet alle markierten Details heraus. Sie bekommen einen Fuß, der in der Figur steckt.') + '  [' + T('Eingabetaste') + ']',
+        self.b_mcut = self._btn(o, 'Markiertes heraustrennen', self.cut, T('Schneidet alles Markierte als ein Teil heraus. Es bekommt einen Fuß, der in der Figur steckt.') + '  [' + T('Eingabetaste') + ']',
                                 main=True, pady=(5, 1))
 
+        tk.Frame(o, bg=U.LINE, height=1).pack(fill='x', pady=(8, 2))
+        self.v_hollow = tk.BooleanVar(value=False)
+        self.c_hollow = self._check(o, 'Figur innen hohl, zum Beispiel für ein Licht', self.v_hollow, lambda: self.hollow_set(self.v_hollow.get()), width=self.mw)
+        self.wall_show = self._slider(o, 'Wandstärke', 0.8, 6.0, lambda: self.st['wall'], self.hollow_wall, 'mm', 0.1, 1.0, 10.0)
+        self.l_hollow = self._label(o, width=self.mw, height=3, pady=(2, 0))
+
+    # ------------------------------------------------------------------ Innen hohl
+    def hollow_set(self, on):
+        """Figur hinter den Fenstern aushoehlen oder wieder massiv machen. Ist erst markiert, wird das Markierte gleich herausgetrennt"""
+        u = self.s.hollow_at(self.cur) if self.s is not None else None
+        if u is None and on and not self._busy and self.s is not None:
+            if not self.s.marks:
+                self.say('Bitte zuerst die Fenster markieren: Durch ihre Öffnung kommt man innen heran.')
+            elif self.magic_cut() is not None:
+                u = self.s.hollow_at(self.cur)
+        if u is None or self._busy:
+            self._magic_buttons()
+            return
+        try:
+            r = self._wait(lambda: self.s.hollow(u, self.st['wall'] if on else None), 'Der Hohlraum wird gerechnet …')
+        except (SepError, ValueError) as ex:
+            self.say(str(ex))
+            self._magic_buttons()
+            return
+        self.after_change()
+        self.say(T('Innen hohl, hinter jedem Fenster ist es offen. Blende ein Fenster mit dem Auge in der Liste aus, um hineinzusehen.') + self._left_text() if r is not None else 'Die Figur ist innen wieder massiv.')
+
+    def _left_text(self):
+        """Stellen, die sich eben nicht heraustrennen liessen"""
+        n = self.s.mark_left if self.s.marks else 0
+        return ' ' + (T('Eine Stelle ließ sich nicht herausnehmen, sie ist noch markiert.') if n == 1 else T('%d Stellen ließen sich nicht herausnehmen, sie sind noch markiert.') % n) if n else ''
+
+    def hollow_wall(self, v):
+        """Wandstaerke; ist die Figur schon hohl, wird neu gerechnet, sobald der Regler ruht"""
+        self.st['wall'] = float(v)
+        self._later('_wall_job', 350, self._wall_now)
+
+    def _later(self, job, ms, fn):
+        if getattr(self, job) is not None:
+            self.win.after_cancel(getattr(self, job))
+        setattr(self, job, self.win.after(ms, fn))
+
+    def _wall_now(self):
+        self._wall_job = None
+        if self.closed or self.s is None:
+            return
+        u = self.s.hollow_at(self.cur)
+        if u is None or self.s.piece(u).hollow in (None, self.st['wall']):
+            return
+        if self._busy:
+            self._later('_wall_job', 200, self._wall_now)
+        else:
+            self.hollow_set(True)
+
+    def _caves(self):
+        """Verbindungen oder Groesse haben sich geaendert: Hohlraum nachrechnen"""
+        self._cave_job = None
+        if self.closed or not self.s.stale():
+            return
+        if self._busy or self._mjob is not None:
+            self._later('_cave_job', 200, self._caves)
+            return
+        self._wait(self.s.caves, 'Der Hohlraum wird gerechnet …')
+        self._show()
+        q = self.s.cave(self.s.hollow_at(self.cur))
+        if isinstance(q, str):
+            self.say(q)
+
+    def _hollow_buttons(self):
+        s, u = self.s, self.s.hollow_at(self.cur)
+        q = s.cave(u)
+        on = u is not None and s.piece(u).hollow is not None
+        if on and self._wall_job is None and s.piece(u).hollow != self.st['wall']:
+            self.st['wall'] = s.piece(u).hollow
+            self.wall_show()
+        self.v_hollow.set(on)
+        self.c_hollow.configure(state='normal' if u is not None or s.marks else 'disabled')
+        if isinstance(q, dict):
+            t = T('Hohlraum %s cm³. Größte Öffnung %s × %s mm: So groß darf das Licht sein.') % (('%.3g' % q['volume'],) + tuple(self._mm(x) for x in q['opening']))
+            if q['closed']:
+                t += ' ' + T('Hinter %d Fenstern ist kein Platz.') % q['closed']
+        else:
+            t = q if isinstance(q, str) else T('Hinter den Fenstern bleibt überall diese Wand stehen.') if u is not None else \
+                T('Das Markierte wird dabei gleich herausgetrennt.') if s.marks else T('Geht, sobald ein Fenster markiert oder herausgetrennt ist.')
+        self.l_hollow.configure(text=t, fg=self.warn_col() if isinstance(q, str) else self.U.MUTED)
+
+    @staticmethod
+    def _mm(x):
+        return ('%.1f' % x).rstrip('0').rstrip('.')
+
     def magic_end(self):
-        """Bearbeitungsmodus verlassen, die Markierungen bleiben"""
+        """Bearbeitungsmodus verlassen, die Markierung bleibt"""
         self.set_tool('part')
         if self.s is not None and self.s.marks:
-            self.say('Magischer Pinsel beendet. Die Markierungen bleiben und sind mit [M] wieder da.')
+            self.say('Magischer Pinsel beendet. Die Markierung bleibt und ist mit [M] wieder da.')
 
     def _magic_buttons(self):
         s = self.s
         if self.f_magic is None:
             return
-        n = len(s.marks)
+        n, q = len(s.marks), s.marked()
         m = next((m for m in s.marks if m.id == s.active), None)
-        t = T('Noch nichts markiert.') if not n else T('Ein Detail ist markiert.') if n == 1 else T('%d Details sind markiert.') % n
+        t = T('Noch nichts markiert.') if q is None else T('Ein Teil ist markiert: %s mm²') % ('%.3g' % q[3])
+        if q is not None and q[4] > 1:
+            t += ' ' + T('(%d getrennte Stellen)') % q[4]
         if m is not None:
-            t += '\n' + T('Gewählt: %s mm², Rand zu %d %% gefunden') % (('%.3g' % m.area(s.figs[m.fi].body)), round(100 * m.on))
+            t += '\n' + T('Rand zu %d %% gefunden') % round(100 * m.on)
         self.l_marks.configure(text=t)
         self._on(self.b_mundo, bool(s.mundo or s.undo))
         self._on(self.b_mredo, bool(s.mredo or s.redo))
         self._on(self.b_msmall, m is not None and m.k > 0)
         self._on(self.b_mbig, m is not None and m.k < m.levels - 1)
-        self._on(self.b_unmark, m is not None)
+        self._on(self.b_unmark, m is not None and n > 1)
         self._on(self.b_unall, n > 0)
         bg = self.U.HONEY if n else self.U.PANEL2                 # leuchtet erst, wenn es etwas zu trennen gibt
         self.b_mcut._bg = self.b_mcut._bg0 = bg
         self.b_mcut.configure(bg=bg)
         self._on(self.b_mcut, n > 0)
+        self._hollow_buttons()
 
     # ------------------------------------------------------------------ Bild
     def _show_marks(self):
-        """Alle Markierungen in ihren Farben, die gewaehlte kraeftiger; jede mit klarem Rand"""
+        """Das markierte Teil in seiner Farbe mit klarem Rand"""
         g, s = self.pgl, self.s
         g.marks = {}
         if self.magic_on() and not self.preview:
@@ -148,10 +242,7 @@ class MagicTool:
             c.create_line(*q, fill='#101010', width=7, capstyle='round', joinstyle='round')
             c.create_line(*q, fill='#ff5040' if d['out'] else '#ffd21f', width=4, capstyle='round', joinstyle='round')
         if self._mjob is not None:
-            U, w, k = self.U, int(230 * self.k), int(34 * self.k)
-            x, y = (self.view.cam.w - w) // 2, 14
-            c.create_rectangle(x, y, x + w, y + k, fill=U.PANEL, outline=U.HONEY)
-            c.create_text(x + w // 2, y + k // 2, text=T('Der Rand wird gesucht …'), fill=U.FG, font=U.FONT)
+            self._banner(c, 'Der Rand wird gesucht …')
 
     # ------------------------------------------------------------------ Maus
     def _magic_press(self, e, h, fi, pid):
@@ -191,30 +282,18 @@ class MagicTool:
             if np.linalg.norm(X[i] - X[keep[-1]]) > 0.25 * r:
                 keep.append(i)
         X = X[keep]
-        to = s.mark_for(d['fi'], d['N'], d['out'])
-        if d['out']:
-            if not to:
-                self.say('Umschalt nimmt etwas von einer Markierung weg. Bitte zuerst ein Detail markieren.')
-                self.redraw()
-                return
-        elif len(to) == 1 and len(X) < 3 and s.active not in to:  # nur angeklickt: diese Markierung waehlen
-            s.active = to.pop()
-            self._show()
-            self._magic_tell()
-            return
-        self._magic_work(lambda: s.mark_find(d['fi'], d['pid'], X, r, d['out'], self.st['edges'], to), self._magic_put)
+        self._magic_work(lambda: s.mark_stroke(d['fi'], d['pid'], X, r, d['out'], self.st['edges'], d['N']), self._magic_put)
 
     def _magic_put(self, q):
-        m, gone = q
-        self.s.mark_put(m, gone)
+        self.s.mark_set(q)
         self._show()
-        if m is None:
+        if not q[0]:
             self.say('Von der Markierung ist nichts mehr übrig.')
         else:
             self._magic_tell()
 
     def _magic_tell(self):
-        self.say('Markiert. Umschalt + Klick auf eine übergelaufene Stelle nimmt sie weg, – und + wechseln den Rand. „Markiertes heraustrennen“ schneidet.')
+        self.say('Markiert. Weitere Klicks und Striche gehören zum selben Teil, Umschalt nimmt eine Stelle weg, – und + wechseln den Rand. „Markiertes heraustrennen“ schneidet.')
 
     # ------------------------------------------------------------------ Rechnen im Hintergrund
     def _magic_work(self, fn, done):
@@ -261,69 +340,68 @@ class MagicTool:
 
     # ------------------------------------------------------------------ Knoepfe
     def magic_level(self, n):
-        """Engeren oder weiteren Rand fuer die gewaehlte Markierung"""
+        """Engeren oder weiteren Rand fuer die zuletzt markierte Stelle"""
         s = self.s
         if self._mjob is not None or s.active is None:
             return
-        i = s.active
 
-        def put(m):
-            if m is None:
+        def put(q):
+            if q is None:
                 self.say('Größer geht es hier nicht.' if n > 0 else 'Kleiner geht es hier nicht.')
-                return
-            s.mark_put(m)
-            self._show()
-            self._magic_tell()
-        self._magic_work(lambda: s.mark_level(i, n), put)
+            else:
+                self._magic_put(q)
+        self._magic_work(lambda: s.mark_level(n), put)
 
     def magic_edges(self, kind):
-        """Harte, weiche oder alle Raender suchen; gilt auch gleich fuer die gewaehlte Markierung"""
+        """Harte, weiche oder alle Raender suchen; gilt auch gleich fuer die zuletzt markierte Stelle"""
         self.st['edges'] = kind
         s = self.s
         if self._mjob is not None or s is None or s.active is None:
             return
-        m = s.mark(s.active)
-        if m.kind == kind:
-            return
-        b = s.figs[m.fi].body
-        self._magic_work(lambda: s.mark_find(m.fi, m.part(b), m.at, m.r, False, kind, {m.id}, like=False), self._magic_put)
+        if s.mark(s.active).kind != kind:
+            self._magic_work(lambda: s.mark_kind(kind), self._magic_put)
 
     def magic_drop(self):
         if self._mjob is None and self.s.active is not None:
-            self.s.mark_drop(self.s.active)
+            self.s.mark_drop(True)
             self._show()
-            self.say('Markierung entfernt.')
+            self.say('Stelle entfernt.' if self.s.marks else 'Markierung entfernt.')
 
     def magic_cut(self):
-        """Alle Markierungen heraustrennen -> Nummern der neuen Teile"""
+        """Alles Markierte als ein Teil heraustrennen -> seine Nummer oder None"""
         self.magic_wait()
         s = self.s
         if self._busy or self.closed:
-            return []
+            return None
         if not s.marks:
             self.say('Es ist noch nichts markiert.')
-            return []
+            return None
         whole = self.in_view()
         self._busy = True
         try:
-            got, bad = self._wait(lambda: s.mark_cut(self.st['deep'], self.st['dtol']))
-            R = self._wait(lambda: [r for u in got for r in s.verify(u)])
+            def tell(i, n):
+                if self._work is not None:
+                    self._work['text'] = T('Das Detail wird herausgetrennt …') + ' ' + T('%d von %d') % (i, n)
+
+            def work():
+                u = s.mark_cut(self.st['deep'], self.st['dtol'], tell=tell)
+                s.caves()
+                return u, s.verify(u)
+            u, R = self._wait(work, 'Das Detail wird herausgetrennt …')
         except (SepError, ValueError) as ex:
             self.say(str(ex))
-            return []
+            return None
         finally:
             self._busy = False
-        self.select(got[-1])
+        self.select(u)
         self.after_change()
         if whole:
             self.fit_if_needed()
-        t = T('Ein Detail ist herausgetrennt.') if len(got) == 1 else T('%d Details sind herausgetrennt.') % len(got)
+        t = T('Das Teil ist herausgetrennt. Die nächste Markierung wird ein neues Teil.')
         weak = [r for r in R if r['trouble']]
-        if bad:
-            t += ' ' + T('Bei %d ging es nicht, sie bleiben markiert: %s') % (len(bad), T(bad[0][1]))
-        elif weak:
+        if weak:
             t += ' ' + self.trouble_text(weak[0])
-        elif len(got) == 1 and s.hints(got[0]):
-            t += ' ' + self.note_text(s.hints(got[0])[0])
-        self.say(t)
-        return got
+        elif s.hints(u):
+            t += ' ' + self.note_text(s.hints(u)[0])
+        self.say(t + self._left_text())
+        return u

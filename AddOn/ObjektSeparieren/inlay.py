@@ -74,9 +74,11 @@ def shrink(polys, g):
     all_, polys = polys, [q for i, q in enumerate(polys) if i not in tiny]
     cs = mf.CrossSection([np.asarray(q, float) for q in polys], mf.FillRule.Positive).offset(-g, mf.JoinType.Miter, 2.5)
     R = [np.asarray(q, float) for q in cs.to_polygons()]
-    R = [q for q in R if abs(_area(q)) > 0.02 * g]
-    if len(R) != len(polys):
+    R = sorted((q for q in R if abs(_area(q)) > 0.02 * g), key=lambda q: -abs(_area(q)))
+    more = R[len(polys):]                                         # schmale Zungen reissen ab: Kruemel weglassen
+    if len(R) < len(polys) or sum(abs(_area(q)) for q in more) > 0.02 * sum(abs(_area(q)) for q in polys):
         return None
+    R = R[:len(polys)]
     out, left = [], list(range(len(R)))
     for q in polys:
         s = np.sign(_area(q))
@@ -281,15 +283,15 @@ DEPTHS = ((1.0, 0.0), (0.7, 0.5), (0.45, 1.1), (0.25, 2.6))
 SLOPES = ((0.0, 0.0), (0.2, 1.2), (0.45, 1.5))
 
 
-def make(V, F, up, loops, phi, solid=None, deep=DEEP, tol=TOL, force=False):
+def make(V, F, up, loops, phi, solid=None, deep=DEEP, tol=TOL, force=False, way=None):
     """Einsatz bauen. V, F = Haut (mm), up = Dreieck gehoert zum Detail, loops = Schnittlinien (Nummern in V), phi = (Tiefe je Wuerfel, Ursprung, Weite),
-    solid = (Wuerfel des Teils, Ursprung, Weite)"""
+    solid = (Wuerfel des Teils, Ursprung, Weite), way = feste Steckrichtung"""
     L = np.concatenate(loops)
     n, P = len(L), V[L]
     cuts = np.r_[0, np.cumsum([len(q) for q in loops])]
     si = np.unique(F[up])
     S = V[si]
-    d0 = axis(V, F, up, P)
+    d0 = axis(V, F, up, P) if way is None else way
     few = S[np.linspace(0, len(S) - 1, min(len(S), 2500)).astype(int)]
 
     def plan(d):
@@ -298,7 +300,7 @@ def make(V, F, up, loops, phi, solid=None, deep=DEEP, tol=TOL, force=False):
             s.score += 0.8 * (1.0 - float(d @ d0))
         return s
     best = plan(d0)
-    if best is None or best.score > GOOD:                         # gekippt besser?
+    if way is None and (best is None or best.score > GOOD):                         # gekippt besser?
         with ThreadPoolExecutor(8) as ex:
             R = [s for s in ex.map(plan, tilts(d0)) if s is not None] + ([] if best is None else [best])
         best = min(R, key=lambda s: s.score, default=None)

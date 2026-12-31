@@ -83,9 +83,8 @@ class OptionsDialog:
         _dialog = self
         self.api, self.img, self.path = api, img, path
         c = api.colors()
-        st = api.settings
         w_px, h_px = img.size
-        width = float(st.get('width', 100.0))
+        width = 100.0
         try:                                   # Bild mit Aufloesung (z. B. Scan 300 dpi): echte Groesse
             if dpi and float(dpi[0]) > 1.0:
                 width = w_px / float(dpi[0]) * 25.4
@@ -112,7 +111,7 @@ class OptionsDialog:
         self.h_lab.pack(anchor='w', **pad)
         self.width_var.trace_add('write', lambda *a: self._show_height())
         tk.Label(win, text=api.tr('Ausrichtung'), bg=c['panel'], fg=c['fg'], font=c['font_b']).pack(anchor='w', pady=(10, 0), **pad)
-        self.orient_var = tk.StringVar(value=st.get('orient', 'top'))
+        self.orient_var = tk.StringVar(value='top')
         self.radios = {}
         for key, lab in ORIENTS:
             rb = tk.Radiobutton(win, text=lab, value=key, variable=self.orient_var, bg=c['panel'], fg=c['fg'],
@@ -123,7 +122,7 @@ class OptionsDialog:
         self.op_scale = tk.Scale(win, from_=10, to=100, orient='horizontal', length=c['px'](260), resolution=5,
                                  width=c['px'](15), sliderlength=c['px'](30), bg=c['panel'], fg=c['fg'],
                                  highlightthickness=0, troughcolor=c['panel2'])
-        self.op_scale.set(int(st.get('opacity', 100)))
+        self.op_scale.set(100)
         self.op_scale.pack(anchor='w', **pad)
         bot = tk.Frame(win, bg=c['panel'])
         bot.pack(fill='x', pady=(12, 12), **pad)
@@ -160,9 +159,6 @@ class OptionsDialog:
         opacity = float(self.op_scale.get()) / 100.0
         name = os.path.splitext(os.path.basename(self.path))[0]
         o = api.add_image_plane(self.img, w, orient, opacity, name=name)
-        st = api.settings                    # naechstes Mal dieselben Werte
-        st['width'], st['orient'], st['opacity'] = w, orient, int(round(opacity * 100))
-        api.save_settings()
         api.message(api.tr('Bild importiert: %s (%s × %s mm) - eine Vorlage, sie wird nicht exportiert') % (
             name, _num(api, o.size[0], 1), _num(api, o.size[1], 1)))
         self.close()

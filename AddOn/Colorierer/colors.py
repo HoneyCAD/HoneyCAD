@@ -69,7 +69,7 @@ def mixer_state(api):
 
 
 class Printer:
-    """Druckfarben aus den fuenf Rollen des CYMK Mischers (dessen gemerkte Rollen und Werte aus "mischen (Modell)")"""
+    """Druckfarben aus den fuenf Rollen des CYMK Mischers (mit den eigenen Filamenten aus "mischen (Modell)", sonst seine Vorgaben)"""
 
     def __init__(self, api):
         import importlib
@@ -78,7 +78,7 @@ class Printer:
         self.mm = importlib.import_module(mod.__name__ + '.modelmix')
         mx, mm = self.mx, self.mm
         st = dict(nozzle=0.4, lh=0.20, set='bambu_palette', order=mm.ORDER, K=16, share=15, edits={}, brands={}, picks={})
-        st.update({k: v for k, v in (api.app.settings.get('addon_settings', {}).get(ADDON, {}).get('model') or {}).items() if k in st})
+        st.update({k: v for k, v in (api.app.settings.get('addon_settings', {}).get(ADDON, {}).get('model') or {}).items() if k in ('set', 'brands', 'picks', 'edits')})
         s, b, p = mx.migrate(st['set'], st['brands'], st['picks'])
         self.fils = mx.filaments(s, 'W', st['order'], st['edits'], b, p, True)
         self.lh, self.share, self.K = float(st['lh']), int(st['share']), int(st['K'])

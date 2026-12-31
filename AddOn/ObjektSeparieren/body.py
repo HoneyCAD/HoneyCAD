@@ -15,7 +15,9 @@ from scipy.sparse import csgraph as cg
 from scipy.sparse import linalg as sla
 from scipy.spatial import cKDTree
 
-from . import base, cut, inlay, review, seams, sheet, voxel
+from hc import bigmesh
+
+from . import base, cavity, cut, inlay, near, review, seams, sheet, voxel
 
 COLORS = [(0.90, 0.27, 0.25), (0.20, 0.58, 0.95), (0.27, 0.75, 0.36), (0.98, 0.68, 0.13), (0.64, 0.37, 0.86), (0.10, 0.74, 0.75),
           (0.95, 0.46, 0.70), (0.62, 0.82, 0.24), (0.58, 0.44, 0.28), (0.36, 0.38, 0.84), (0.96, 0.52, 0.30), (0.42, 0.80, 0.64),
@@ -25,6 +27,9 @@ APART = 3.5                   # so viel Abstand (mm) halten zwei Naehte, wenn so
 LUMP = 0.03                     # Note je mm³ Stoff, der aus der Figur heraussteht (Lappen), weil die Trennflaeche in einer Kehle draussen laeuft
 PEG = 0.12                    # kleinere Nebenstellen (Anteil an der groessten Schnittflaeche) bekommen keinen eigenen Verbinder
 STEPS = 60                    # so viele Schritte lassen sich zuruecknehmen
+FACE = 0.6                    # zeigt so viel eines Details in eine Richtung, ist es keine gewoelbte Schale
+SPOT = 2.0                    # mm2: so grosse Stellen einer Markierung bleiben immer erhalten
+LEFT = 0.35, 0.995              # so viel der Markierung muss uebrig bleiben, wenn Verdecktes wegfaellt; ist fast nichts verdeckt, hilft es nicht
 TINY = 0.3                    # mm: so duenn (2 x Rauminhalt / Oberflaeche) wird ein Detail mit einer 0.4er Duese unsicher
 KINDS = ('part', 'body', 'pin', 'fil', 'none')                    # Zapfen am Teil / am Koerper / loser Stift / Filamentstift / ohne
 SHAPES = ('square', 'round', 'hex')
@@ -45,18 +50,18 @@ def weld(T, tol=1e-6, rows=False):
     h = max(float(np.ptp(P, axis=0).max()) * tol, 1e-7)
     q = np.minimum(np.rint((P - lo) / h), 2 ** 21 - 1).astype(np.int64)
     k = (q[:, 0] << 42) | (q[:, 1] << 21) | q[:, 2]
-    _u, first, inv = np.unique(k, return_index=True, return_inverse=True)
+    _u, first, inv = bigmesh.uniq(k)
     F = inv.reshape(-1, 3)
     ok = (F[:, 0] != F[:, 1]) & (F[:, 1] != F[:, 2]) & (F[:, 2] != F[:, 0])
     return (P[first], F[ok], np.flatnonzero(ok)) if rows else (P[first], F[ok])
 
 
 def shells(V, F):
-    n, lb = cg.connected_components(sp.coo_matrix((np.ones(2 * len(F), np.int8), (np.r_[F[:, 0], F[:, 1]], np.r_[F[:, 1], F[:, 2]])),
-                                                  shape=(len(V), len(V))), directed=False)
+    n, lb = bigmesh.tri_comps(F, len(V))
     fl = lb[F[:, 0]]
-    u, fl = np.unique(fl, return_inverse=True)
-    return len(u), fl
+    on = np.zeros(n, bool)                                        # einzelne Punkte ohne Dreieck zaehlen nicht
+    on[fl] = True
+    return int(on.sum()), (np.cumsum(on) - 1)[fl]
 
 
 def _wedges(V, F, he, lo, hi):
@@ -88,7 +93,7 @@ def _many(V, F):
     a, b = F.ravel(), np.roll(F, -1, 1).ravel()
     lo, hi = np.minimum(a, b), np.maximum(a, b)
     k = lo.astype(np.int64) * len(V) + hi
-    o = np.argsort(k, kind='stable')
+    o = bigmesh.argsort(k)
     k = k[o]
     st = np.flatnonzero(np.r_[True, k[1:] != k[:-1]])
     return o, st, np.diff(np.r_[st, len(k)]), lo[o[st]], hi[o[st]]
@@ -111,7 +116,7 @@ def clean(V, F, rows=None):
         nx = lambda h: h - h % 3 + (h + 1) % 3                    # noqa: E731 - naechste Ecke im selben Dreieck
         same = F.ravel()[x] == F.ravel()[y]                       # Ecken am selben Punkt ueber eine saubere Kante verbunden
         u, v = np.r_[x, nx(x)], np.r_[np.where(same, y, nx(y)), np.where(same, nx(y), y)]
-        m, lb = cg.connected_components(sp.coo_matrix((np.ones(len(u), np.int8), (u, v)), shape=(3 * nf, 3 * nf)), directed=False)
+        m, lb = bigmesh.comps(3 * nf, u, v)
         if m == nv:
             break
         P, old = np.empty((m, 3)), np.empty(m, np.int64)
@@ -174,11 +179,12 @@ def _apart(V, F, dup, eps):
 class Joint:
     """Verbindung zweier Teile an einer Nahtschleife. a = Glied (positiv), b = Koerper"""
     __slots__ = ('id', 'group', 'loop', 'a', 'b', 'opt', 'plug', 'caps', 'main', 'note', 'flat', 'inner', 'way', 'lean', 'sides', 'keep', 'peg', 'push', 'deep',
-                 'rings', 'move', 'detail', 'want')
+                 'rings', 'move', 'detail', 'want', 'pull', 'left')
 
     def __init__(self):
         self.deep = self.rings = self.move = self.want = None     # nur bei Details: Tiefe des Fusses, Laenge je Schleife in loop, verschobener Rand, gewuenschte Tiefe
         self.detail = False
+        self.pull, self.left = None, 1.0                          # Details, die stellenweise hinter anderem haengen: feste Steckrichtung, uebriger Anteil
 
     def lines(self):
         """Schnittlinien als einzelne Schleifen (Nummern in V)"""
@@ -192,9 +198,10 @@ class Joint:
 
 
 class Piece:
-    __slots__ = ('id', 'name', 'color', 'off', 'cells', 'mesh', 'stand')
+    __slots__ = ('id', 'name', 'color', 'off', 'cells', 'mesh', 'stand', 'hollow', 'cave')
 
     def __init__(self):
+        self.hollow = self.cave = None                            # innen hohl: Wandstaerke in mm; der fertige Hohlraum (siehe _cave)
         self.stand = False                                        # Sockel mit Beinen: liegt immer auf seiner eigenen Flaeche
 
     def copy(self):
@@ -217,14 +224,16 @@ class Body:
         """V, F = geschlossenes, verschweisstes Netz in mm (eine Huelle), rgb = Farbe je Dreieck (0 bis 1) als Hilfe oder None"""
         tick = progress or (lambda f: None)
         self.V, self.F = V, F
-        self.skin = seams.Skin(V, F, stop, rgb)
-        tick(0.35)
-        self.grid = voxel.Grid(V, F)
-        tick(0.75)
-        self.tips = voxel.tips(self.grid)
-        self.skin.prepare(self.grid)
-        g = self.grid                                             # Tiefe unter der Oberflaeche, aussen negativ
-        self.phi = (np.where(g.G, g.E - 0.5 * g.h, 0.5 * g.h - ndi.distance_transform_edt(~g.G) * g.h).astype(np.float32), g.o, g.h)
+        with ThreadPoolExecutor(2) as pool:               # Haut und Gitter haben nichts miteinander zu tun
+            grid = pool.submit(voxel.Grid, V, F)
+            deep = pool.submit(lambda: self._depth(grid.result()))
+            self.skin = seams.Skin(V, F, stop, rgb)
+            tick(0.4)
+            self.grid = grid.result()
+            self.tips = voxel.tips(self.grid)
+            tick(0.7)
+            self.skin.prepare(self.grid)
+            self.phi = deep.result()
         tick(1.0)
         self.H = self.skin.H.astype(float)
         self.src = np.arange(len(F))                              # Dreieck -> Dreieck des Originals
@@ -238,8 +247,15 @@ class Body:
         self.undo, self.redo = [], []
         self.fine = {}                                            # Nummer des Vorschlags -> feine Naht am unzerlegten Modell
         self.splits = []                                          # je Schnitt (a, b, t): neue Punkte auf Kanten
+        self.tell = None                                          # Fortschritt melden: tell(wievielte Stelle, von wie vielen)
+        self.missed = []                                          # Stellen, die beim letzten Heraustrennen nicht herausgingen (Punkte je Stelle)
         self.data0 = self.light_data()
         self.scale = 1.0                                          # Vergroesserung der ganzen Figur; Netz und Gitter bleiben, wie sie sind
+
+    @staticmethod
+    def _depth(g):
+        """Tiefe unter der Oberflaeche je Wuerfel des Gitters g, aussen negativ: (Feld, Ecke, Wuerfelgroesse)"""
+        return np.where(g.G, g.E - 0.5 * g.h, 0.5 * g.h - ndi.distance_transform_edt(~g.G) * g.h).astype(np.float32), g.o, g.h
 
     LIGHT = ('V', 'F', 'H', 'lb')
 
@@ -292,7 +308,7 @@ class Body:
         def find(skin, tips):
             if farm is not None and farm.procs:
                 try:
-                    f = farm.share(coarse=skin.state())
+                    f = farm.hand(skin)
                     return seams.find(skin, tips, progress, stop, lambda job, items, tk: farm.map(f, job, items, tk, stop))
                 except OSError:
                     pass
@@ -362,13 +378,12 @@ class Body:
         cut_e = np.zeros(len(E), bool)
         ke = E[:, 0].astype(np.int64) * len(self.V) + E[:, 1]
         cut_e = np.isin(ke, np.unique(k[use[ll[t]]]))
-        A = self.V[F]
-        w = np.bincount(F.ravel(), weights=np.repeat(np.linalg.norm(np.cross(A[:, 1] - A[:, 0], A[:, 2] - A[:, 0]), axis=1), 3), minlength=len(self.V))
+        w = bigmesh.tri_sum(F, self._areas()[f], len(self.V))
         rep = np.arange(len(self.V))
         for lp in self._loops_of(pid):
             rep[lp] = lp[0]
         u, v = np.r_[E[~cut_e, 0], rep], np.r_[E[~cut_e, 1], np.arange(len(self.V))]
-        _n, cc = cg.connected_components(sp.coo_matrix((np.ones(len(u), np.int8), (u, v)), shape=(len(self.V),) * 2), directed=False)
+        _n, cc = bigmesh.comps(len(self.V), u, v)
         x = np.zeros(len(self.V), bool)
         ue = E[cut_e]
         side = np.where(d[ue[:, 0]] > 0, ue[:, 0], ue[:, 1]), np.where(d[ue[:, 0]] > 0, ue[:, 1], ue[:, 0])
@@ -381,48 +396,50 @@ class Body:
 
     def _graph(self, f):
         """Kanten der Dreiecke f: (E, Dreieck a, Dreieck b oder -1)"""
-        F, nv = self.F[f], len(self.V)
-        e = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
-        e.sort(axis=1)
-        k = e[:, 0].astype(np.int64) * nv + e[:, 1]
-        o = np.argsort(k, kind='stable')
-        k = k[o]
-        i = np.flatnonzero(k[1:] == k[:-1])
-        return e[o[i]], o[i] % len(F), o[i + 1] % len(F)
+        return bigmesh.edge_pairs(self.F[f], len(self.V))[:3]
+
+    def _part(self, pid):
+        """Dreiecke des Teils pid: (ihre Nummern, ihre Ecken, die Punkte aufsteigend); gemerkt fuer die zuletzt benutzten Teile"""
+        L = self.__dict__.setdefault('_parts', [])
+        for k in list(L):
+            if k[0] == pid and k[1] is self.F and k[2] is self.lab:
+                return k[3:]
+        f = np.flatnonzero(self.lab == pid)
+        F = self.F if len(f) == len(self.F) else self.F[f]
+        k = pid, self.F, self.lab, f, F, bigmesh.compact(F, len(self.V))[0]
+        L[:] = [k] + [k for k in L if k[1] is self.F and k[2] is self.lab][:1]
+        return k[3:]
 
     def _loops_of(self, pid):
         return [j.loop for j in self.joints if pid in (j.a, j.b)]
 
     def region(self, m, pid):
         """Gewuenschter Bereich (bool je grobem Knoten) im Teil pid -> bool je Punkt, ein Stueck, vorhandene Verbindungen ganz auf einer Seite"""
-        f = np.flatnonzero(self.lab == pid)
-        x = np.zeros(len(self.V), bool)
-        x[:] = m[self.lb]
-        return self.tidy(x, f, pid)
+        return self.tidy(np.asarray(m, bool)[self.lb], self._part(pid)[0], pid)
 
     def tidy(self, x, f, pid):
-        F = self.F[f]
+        pf, F, used = self._part(pid)
+        if f is not pf and len(f) != len(pf):
+            F = self.F[f]
+            used = bigmesh.compact(F, len(self.V))[0]
         nv = len(self.V)
         x = x.copy()
-        rep = np.arange(nv)
-        for lp in self._loops_of(pid):
-            rep[lp] = lp[0]
-            x[lp] = x[lp].mean() > 0.5
-        u, v = np.r_[F[:, 0], F[:, 1]], np.r_[F[:, 1], F[:, 2]]
-        k = x[u] == x[v]
-        q = np.flatnonzero(rep != np.arange(nv))
-        u, v = np.r_[rep[u[k]], q].astype(np.int32), np.r_[rep[v[k]], rep[q]].astype(np.int32)
-        _n, cc = cg.connected_components(sp.coo_matrix((np.ones(len(u), np.int8), (u, v)), shape=(nv, nv)), directed=False)
-        on = np.zeros(nv, bool)
-        on[F] = True
-        if all(len(np.unique(cc[on & (x == side)])) == 1 for side in (True, False)):
+        a = b = None                                              # jede vorhandene Naht zaehlt als ein einziger Punkt
+        L = self._loops_of(pid)
+        if L:
+            a, b = np.concatenate(L), np.concatenate([np.full(len(lp), lp[0]) for lp in L])
+            for lp in L:
+                x[lp] = x[lp].mean() > 0.5
+        n, cc = bigmesh.tri_comps(F, nv, x, a, b)
+        side = np.zeros((2, n), bool)
+        y, c = x[used], cc[used]
+        side[0, c[y]] = side[1, c[~y]] = True
+        if (side.sum(1) == 1).all():
             return x                                              # beide Seiten sind schon je ein Stueck
-        w = np.bincount(F.ravel(), weights=np.repeat(self._areas()[f], 3), minlength=nv)
+        w = bigmesh.tri_sum(F, self._areas()[f], nv)
         for side in (True, False):
-            u, v = np.r_[F[:, 0], F[:, 1]], np.r_[F[:, 1], F[:, 2]]
-            k = (x[u] == side) & (x[v] == side)
-            u, v = np.r_[rep[u[k]], np.arange(nv)], np.r_[rep[v[k]], rep]
-            _n, cc = cg.connected_components(sp.coo_matrix((np.ones(len(u), np.int8), (u, v)), shape=(nv, nv)), directed=False)
+            if not side:
+                _n, cc = bigmesh.tri_comps(F, nv, x, a, b)
             on = (x == side) & (w > 0)
             if not on.any():
                 return x
@@ -432,9 +449,8 @@ class Body:
 
     def trace(self, x, pid, width=2.6, snap=True, shun=None, even=False, bar=None):
         """Naht auf dem vollen Netz genau in die Falte legen. x = bool je Punkt -> psi je Punkt (> 0: Teil). bar: grobe Knoten, die nie zum Teil kommen"""
-        fi = np.flatnonzero(self.lab == pid)
-        F = self.F[fi]
-        s = x[F].sum(1)
+        fi, F, used = self._part(pid)
+        s = bigmesh.tri_count(F, x)
         mix = (s > 0) & (s < 3)
         if not mix.any():
             raise SepError('Die Auswahl umfasst das ganze Teil.')
@@ -442,23 +458,23 @@ class Body:
         h = max(np.sqrt(self.skin.tot / self.skin.nn), self.skin.el)      # Groesse eines groben Knotens
         R = max(width * h, (6.0 if even else APART + 2.0) / self.scale) if even or shun is not None else width * h
         for turn in ((True, False) if snap else (False,)):        # erst der kleinste Schnitt, dann glaetten
-            s = x[F].sum(1)
+            s = bigmesh.tri_count(F, x)
             rim = self.V[F[(s > 0) & (s < 3)]].mean(1)
             r = R if turn else max(1.3 * h, 4 * self.skin.el)
-            used = np.unique(F)
             tree = cKDTree(rim)
+            q = self._around(used, rim, r / 0.45)
+            d = tree.query(self.V[q], distance_upper_bound=r / 0.45, workers=-1)[0]
             if not turn:                                          # kleiner Fleck: nur schmal glaetten, sonst schrumpft er
-                deep = float(tree.query(self.V[used[x[used]]], workers=4)[0].max(initial=0.0))
+                deep = float(d[x[q]].max(initial=0.0)) if len(q) == len(used) or x[q].sum() == x[used].sum() else np.inf
                 r = min(r, max(0.45 * deep, 1.5 * self.skin.el))
-            d, _i = tree.query(self.V[used], distance_upper_bound=r, workers=4)
             near = np.zeros(len(self.V), bool)
-            near[used[np.isfinite(d)]] = True
-            f = fi[near[F].any(1)]
+            near[q[d < r]] = True
+            f = fi[bigmesh.tri_count(F, near) > 0]
             E, fa, fb = self._graph(f)
             T = self.V[self.F[f]]
             C = T.mean(1)
             dl = np.linalg.norm(C[fa] - C[fb], axis=1)
-            nod = np.unique(self.F[f])
+            nod = bigmesh.compact(self.F[f], len(self.V))[0]
             ix = np.full(len(self.V), -1, np.int64)
             ix[nod] = np.arange(len(nod))
             for lp in self._loops_of(pid):                        # vorhandene Naht = ein einziger Knoten
@@ -480,11 +496,10 @@ class Body:
                 q = lp[ix[lp] >= 0]
                 if len(q) and (not turn or len(q) < len(lp) or not band[ix[q]].all()):
                     band[ix[q[0]]] = False
-            g = sp.csr_matrix((np.ones(2 * len(a), np.int8), (np.r_[a, b], np.r_[b, a])), shape=(len(nod), len(nod)))
             rm = np.unique(np.r_[a[m[a] != m[b]], b[m[a] != m[b]]])
             if not len(rm):
                 raise SepError('Diese Naht lässt sich hier nicht schneiden.')
-            _n, cc = cg.connected_components(g, directed=False)   # nur was mit der Naht zusammenhaengt (nicht die Rueckseite duennen Stoffs)
+            _n, cc = bigmesh.comps(len(nod), a, b)                # nur was mit der Naht zusammenhaengt (nicht die Rueckseite duennen Stoffs)
             band &= np.isin(cc, np.unique(cc[rm]))
             if turn:
                 y = seams.Skin._mincut(m, band, a, b, w)
@@ -508,6 +523,14 @@ class Body:
             psi = np.where(x, 1.0, -1.0)
             psi[nod] = val[ix[nod]]
         return psi
+
+    def _around(self, used, P, r):
+        """Welche Punkte used liegen im Kasten um P, der rundum r groesser ist?"""
+        X, lo, hi = self.V, P.min(0) - r, P.max(0) + r
+        for k in range(3):
+            c = X[used, k]
+            used = used[(c >= lo[k]) & (c <= hi[k])]
+        return used
 
     # ------------------------------------------------------------------ Schneiden
     def cut(self, psi, pid, opt=None, name=None, flat=False, keep=(), legs=None):
@@ -568,25 +591,42 @@ class Body:
             self.fit(j)
         return new
 
-    def cut_detail(self, psi, pid, opt=None, name=None, deep=inlay.DEEP, tol=inlay.TOL):
+    def cut_detail(self, psi, pid, opt=None, name=None, deep=inlay.DEEP, tol=inlay.TOL, way=None, clean=False):
         """Kleines Detail (Auge, Emblem, Schnalle) entlang psi = 0 herausloesen, ohne Verbinder: Es reicht deep mm in die Figur hinein und steckt in einer
-        passenden Tasche. -> Nummer des neuen Teils. Vorher mark() aufrufen."""
+        passenden Tasche. way = feste Steckrichtung (sonst wird sie gesucht); clean: psi hat keine Kruemel. -> Nummer des neuen Teils. Vorher mark() aufrufen."""
         fi = np.flatnonzero(self.lab == pid)
-        s = (psi > 0)[self.F[fi]].sum(1)
+        T = self.F[fi]
+        s = bigmesh.tri_count(T, psi > 0)
         if not ((s > 0) & (s < 3)).any():
             raise SepError('Der Schnitt trifft das Teil nicht.')
-        V2, F2, src, (a, b, t), loops, up = self._halves(self._whole_psi(psi, fi), fi)
+        if not clean:
+            psi = self._whole_psi(psi, fi, SPOT)
+        if way is None:
+            c = bigmesh.tri_comps(T, len(self.V), psi > 0)[1]
+            T = T[bigmesh.tri_count(T, psi > 0) == 3]
+            n = np.bincount(c[T[:, 0]], minlength=int(c.max()) + 1) if len(T) else np.zeros(1, int)
+            if (n > 0).sum() > 1:
+                return self._detail_many(psi, c, np.argsort(-n)[:(n > 0).sum()], pid, opt, name, deep, tol)
+            r = self._clear(psi, fi, deep)
+            if r is not None and r[2] < 0.9:                      # ein gutes Stueck haengt hinter anderem fest: gleich gerade und ohne das Verdeckte
+                back = self._state()
+                try:
+                    return self._detail_clear(r, pid, opt, name, deep, tol)
+                except SepError:
+                    self._restore(back)
+        V2, F2, src, (a, b, t), loops, up = self._halves(psi, fi)
         z = self.scale
         new, j = self.count, Joint()
         j.id, j.group, j.a, j.b = self.jcount + 1, self.gcount + 1, new, pid
         j.opt, j.detail = dict(OPT, **(opt or {}), kind='none', tol=float(tol)), True
         j.loop, j.rings, j.deep, j.want = np.concatenate(loops), [len(q) for q in loops], float(deep), float(deep)
         j.plug, j.caps, j.main, j.note, j.flat, j.inner, j.way, j.lean, j.keep, j.push, j.sides, j.peg = None, None, True, '', False, None, None, None, (), None, (), False
+        j.pull = way
         back = self._state()
         try:
             self._inlay(j, V2 * z, F2, up)
         except NoFoot:
-            return self._detail_shell(psi, pid, fi, opt, name, back, deep, tol)
+            return self._detail_other(psi, pid, fi, opt, name, back, deep, tol, way)
         old = [(k, 'part' if k.a == pid else 'body') for k in self.joints if pid in (k.a, k.b)]
         S = up[self._first_face(F2, len(V2), [k.loop for k, _s in old])] if old else []
         cells = self.pieces[pid].cells
@@ -614,14 +654,133 @@ class Body:
         self.joints.append(j)
         if not self.loose(new, pid):
             self._restore(back)
-            return self._detail_shell(psi, pid, fi, opt, name, back, deep, tol)
+            return self._detail_other(psi, pid, fi, opt, name, back, deep, tol, way)
+        if way is None and (j.plug.depth > 2.0 * deep + 1.0 or self.clash[2] > 0.03):      # nur stark gekippt (das wird ein Klotz) oder weiter vorn
+            now = self._state()                                   # ist etwas im Weg: lieber gerade und ohne das Verdeckte
+            self._restore(back)
+            try:
+                if r is None:
+                    raise NoFoot('')
+                return self._detail_clear(r, pid, opt, name, deep, tol)
+            except SepError:
+                self._restore(now)
         self._detail_note(new)
         return new
+
+    def _detail_many(self, psi, c, order, pid, opt, name, deep, tol):
+        """Mehrere getrennte Stellen (Nummer je Punkt in c) als EIN Teil: Jede bekommt ihren eigenen Fuss und geht in ihrer eigenen Richtung heraus. Was sich
+        nicht herausnehmen laesst, bleibt an der Figur (missed = seine Punkte)"""
+        new, at, miss = None, len(self.splits), []
+        n0 = len(psi)
+        tell, self.tell = self.tell, None                         # die Stuecke einer einzelnen Stelle zaehlen nicht mit
+        for nr, k in enumerate(order):
+            if tell is not None:
+                tell(nr + 1, len(order))
+            x = np.where(c == k, psi, np.minimum(psi, -1e-3))
+            for p, q, t in self.splits[at:]:                      # Punkte, die durch die vorigen Schnitte dazukamen
+                x = np.concatenate([x, x[p] + (x[q] - x[p]) * t])
+            x[n0:] = np.minimum(x[n0:], -1e-3)
+            try:
+                i = self.cut_detail(x, pid, opt, name, deep, tol, clean=True)
+            except SepError as ex:
+                miss.append((np.flatnonzero((c == k) & (psi > 0)), ex))
+                continue
+            if new is None:
+                new = i
+                continue
+            self.lab = np.where(self.lab == i, new, self.lab).astype(np.int32)
+            for j in self.joints:
+                j.a, j.b = (new if j.a == i else j.a), (new if j.b == i else j.b)
+                j.main = j.main and not (j.detail and j.a == new and j is not next(q for q in self.joints if q.a == new and q.detail))
+            p, q = self.pieces[new], self.pieces.pop(i)
+            p.cells, p.mesh = p.cells | q.cells, None
+        if new is None:
+            raise miss[0][1]
+        self.missed = [q for q, _ex in miss]
+        self._detail_note(new)
+        return new
+
+    def _own(self, j):
+        """Dreiecke des Details, die zur Verbindung j gehoeren (bei getrennten Stuecken nur seines)"""
+        m = self.lab == j.a
+        J = [k for k in self.joints if k.a == j.a and k.detail]
+        if len(J) > 1 or len(J) == 1 and J[0] is not j:
+            c = bigmesh.tri_comps(self.F[m], len(self.V), np.ones(len(self.V), bool))[1]
+            m[m] = c[self.F[m][:, 0]] == c[j.loop[0]]
+        return m
+
+    def isles(self, a):
+        """Getrennte Stuecke eines Details -> [(seine Verbindungen, V, F geschlossen)]; bei den meisten eines"""
+        J = [j for j in self.joints if j.a == a and j.detail]
+        if len(J) < 2:
+            return [(J,) + tuple(self.mesh(a))]
+        f = self.lab == a
+        c = bigmesh.tri_comps(self.F[f], len(self.V), np.ones(len(self.V), bool))[1]
+        L = {}
+        for j in J:
+            L.setdefault(int(c[j.loop[0]]), []).append(j)
+        if len(L) < 2:
+            return [(J,) + tuple(self.mesh(a))]
+        V, F, out = self.V, self.F[f], []
+        for j in J:
+            if j.move is not None:
+                V = V.copy() if V is self.V else V
+                V[j.move[0]] = j.move[1]
+        for k, Q in L.items():
+            old = [(j, 'part') for j in Q] + [(j, 'body') for j in self.joints if j.b == a and int(c[j.loop[0]]) == k]
+            out.append((Q,) + self._close(V, F[c[F[:, 0]] == k], [], old))
+        return out
+
+    def _detail_clear(self, r, pid, opt, name, deep, tol):
+        """Detail ohne das, was verdeckt ist (r von _clear), gerade heraus"""
+        F = self.F[self.lab == pid]
+        c, t = bigmesh.tri_comps(F, len(self.V), r[0] > 0)[1], bigmesh.tri_count(F, r[0] > 0) == 3
+        n = np.bincount(c[F[t][:, 0]], minlength=int(c.max()) + 1) if t.any() else np.zeros(1, int)
+        if (n > 0).sum() > 1:                                     # etwas davor teilt das Fenster in mehrere sichtbare Stuecke
+            new = self._detail_many(r[0], c, np.argsort(-n)[:(n > 0).sum()], pid, opt, name, deep, tol)
+        else:
+            new = self.cut_detail(r[0], pid, opt, name, deep, tol, r[1])
+        for j in self.joints:
+            if j.a == new and j.b == pid:
+                j.left = r[2]
+        self._detail_note(new)
+        return new
+
+    def _detail_other(self, psi, pid, fi, opt, name, back, deep, tol, way):
+        """Der gerade Einsatz ging nicht. Haengt die Stelle nur hinter anderen Teilen der Figur fest (Fensterscheibe hinter Masswerk), bleibt das
+        Verdeckte an der Figur und der Rest wird ein Einsatz; sonst eine Schale"""
+        if way is not None:
+            raise NoFoot('Das Detail reicht zu weit um die Figur herum und ließe sich nicht herausnehmen. Bitte in kleineren Stücken markieren.')
+        r = self._clear(psi, fi, deep, 0.05)
+        first = r is not None and (r[2] > LEFT[0] or r[3] > FACE)
+        for shell in (not first, first):                          # zeigt fast alles nach vorn, ist es keine Schale, sondern steckt hinter etwas
+            try:
+                if shell:
+                    return self._detail_shell(psi, pid, fi, opt, name, back, deep, tol)
+                if r is not None:
+                    return self._detail_clear(r, pid, opt, name, deep, tol)
+            except SepError as ex:
+                self._restore(back)
+                bad = ex
+        raise bad
+
+    def _clear(self, psi, fi, deep, least=LEFT[0]):
+        """Haengt die Markierung stellenweise hinter anderen Teilen der Figur fest? -> (beschnittene Markierung, Steckrichtung, uebriger Anteil,
+        Anteil der Flaeche, die in diese Richtung zeigt) oder None"""
+        F, V = self.F[fi], self.V * self.scale
+        up = bigmesh.tri_count(F, psi > 0) >= 2
+        if not up.any():
+            return None
+        n, ar, _c = bigmesh.tri_shape(V, F[up])
+        n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-30)
+        d = near.way(n, ar)
+        r = near.clear(V, F, up, psi, d, deep + 3.2)              # so weit prueft auch session.check
+        return None if r is None or not least < r[1] < LEFT[1] else (r[0], d, r[1], float(ar[n @ d > 0.3].sum() / ar.sum()))
 
     def _detail_shell(self, psi, pid, fi, opt, name, back, deep, tol):
         """Stark gewoelbtes Detail oder mehrere Stellen: gleichmaessig dicke Schale, notfalls nur glatt aufliegend. Es muss frei sitzen und herausgehen"""
         try:
-            new = self.cut(self._whole_psi(psi, fi), pid, dict(opt or {}, kind='none', tol=float(tol)), name, flat=True)
+            new = self.cut(self._whole_psi(psi, fi, SPOT), pid, dict(opt or {}, kind='none', tol=float(tol)), name, flat=True)
         except SepError:
             new = None
         for j in self.joints if new is not None else ():
@@ -634,17 +793,23 @@ class Body:
 
     def fit_detail(self, a):
         """Fuss des Details a neu bauen (want = gewuenschte Tiefe, opt = Spiel): so tief, wie es frei sitzt und sich herausziehen laesst -> ging es?"""
-        J = [j for j in self.joints if j.a == a and j.detail]
-        for f in (1.0, 0.6, 0.35) + ((0.0,) if J[0].flat else ()):
-            for j in J:
-                j.deep, j.move = (j.want * f, None) if f else (None, None)
-                self.fit(j)
-            if self.loose(a, J[0].b):
-                self._detail_note(a)
-                return True
-        for j in J:
-            j.note = 'stuck'
-        return False
+        good = True
+        for J in [q[0] for q in self.isles(a)]:                   # jedes getrennte Stueck fuer sich
+            for f in (1.0, 0.6, 0.35) + ((0.0,) if J[0].flat else ()):
+                for j in J:
+                    j.deep, j.move = (j.want * f, None) if f else (None, None)
+                    self.fit(j)
+                if self.loose(a, J[0].b, J[0]):
+                    break
+            else:
+                good = False
+        if good:
+            self._detail_note(a)
+        else:
+            for j in self.joints:
+                if j.a == a and j.detail:
+                    j.note = 'stuck'
+        return good
 
     def _detail_note(self, a):
         """Hinweis zum Detail a: zu fein zum Drucken, liegt nur glatt auf, nur flach eingelassen"""
@@ -654,13 +819,13 @@ class Body:
         n = np.cross(A[:, 1] - A[:, 0], A[:, 2] - A[:, 0])
         thin = 2.0 * abs(float(np.einsum('ij,ij->i', A[:, 0], n).sum()) / 6.0) / max(0.5 * float(np.linalg.norm(n, axis=1).sum()), 1e-9)
         for j in J:
-            j.note = 'tiny' if thin < TINY else 'flat' if j.move is None else 'shallow' if j.plug.depth < min(1.0, 0.7 * j.want) else ''
+            j.note = 'tiny' if thin < TINY else 'flat' if j.move is None else 'shallow' if j.plug.depth < min(1.0, 0.7 * j.want) else 'behind' if j.left < 0.9 else ''
 
     def _shell(self, j):
         """Schale des stark gewoelbten Details j: die glatte Schnittflaeche wird um seine Tiefe in die Figur versetzt"""
         z, g = self.scale, self.grid
         Y, T = j.caps['body']
-        r = inlay.shell(self.V * z, np.unique(self.F[self.lab == j.a]), j.loop, Y * z, T, self._phi(), (self.pieces[j.b].cells | self.pieces[j.a].cells, g.o * z, g.h * z), j.deep, j.opt['tol'])
+        r = inlay.shell(self.V * z, np.unique(self.F[self._own(j)]), j.loop, Y * z, T, self._room(j, self.V * z), (self.pieces[j.b].cells | self.pieces[j.a].cells, g.o * z, g.h * z), j.deep, j.opt['tol'])
         j.move = None
         if r.deep < 0.35 or r.rough > 0.08:                       # keine saubere Schale moeglich: diese Stelle liegt nur glatt auf
             return
@@ -668,19 +833,31 @@ class Body:
         j.move = r.move[0], r.move[1] / z
         j.plug.depth, j.plug.tol = r.deep, r.tol
 
-    def loose(self, a, b):
-        """Sitzt Teil a frei in Teil b und laesst es sich in Steckrichtung herausziehen? (Volumenrechnung)"""
+    def loose(self, a, b, only=None):
+        """Sitzt Teil a frei in Teil b und laesst es sich in Steckrichtung herausziehen? (Volumenrechnung) only: nur das Stueck mit dieser Verbindung"""
         import manifold3d as mf
-        A, B = (mf.Manifold(mf.Mesh64(np.asarray(V, float) * self.scale, np.asarray(F, np.uint64))) for V, F in (self.mesh(a), self.mesh(b)))
-        if A.status() != mf.Error.NoError or B.status() != mf.Error.NoError:
+        J, V, F = next(q for q in self.isles(a) if only is None or only in q[0])
+        A = near.solid(np.asarray(V, float) * self.scale, F)
+        if A is None:
             return False
-        J = [j for j in self.joints if j.a == a and j.b == b and j.plug is not None]
+        J = [j for j in J or self.joints if j.a == a and j.b == b and j.plug is not None]
+        pad = max(4.0, J[0].plug.depth + 4.0)
         lo, hi = np.split(np.array(A.bounding_box()), 2)          # nur die Umgebung des Teils rechnen
-        B = B ^ mf.Manifold.cube(tuple(hi - lo + 8.0)).translate(tuple(lo - 4.0))
+        B, _none = near.around(*self.mesh(b), lo - pad, hi + pad, self.scale)
+        if B is None:
+            return False
+        B = B ^ mf.Manifold.cube(tuple(hi - lo + 2 * pad)).translate(tuple(lo - pad))
         v = max(A.volume(), 1e-9)
 
-        def pull(d):
-            return max(abs((A.translate(tuple(d * s)) ^ B).volume()) / v for s in (0.7, 2.0))
+        for k in {k.a for k in self.joints if k.detail and k.b == b and k.a != a and k.a in self.pieces}:      # die Fuesse zweier Nachbarn stossen nicht aneinander
+            f = self.F[self.lab == k]
+            P = np.concatenate([self.V[f].reshape(-1, 3)] + [j.caps['part'][0] for j in self.joints if j.a == k and j.caps is not None]) * self.scale
+            if (P.min(0) < hi).all() and (P.max(0) > lo).all() and (A ^ near.solid(self.mesh(k)[0] * self.scale, self.mesh(k)[1])).volume() > 0.002 * v:
+                self.clash = 1.0, 1.0, 1.0
+                return False
+
+        def pull(d, way=(0.7, 2.0)):
+            return max(abs((A.translate(tuple(d * s)) ^ B).volume()) / v for s in way)
         sit = abs((A ^ B).volume()) / v
         d = J[0].plug.d
         best = pull(d), d
@@ -693,40 +870,66 @@ class Body:
                     break
             for j in J:
                 j.plug.d, j.plug.u = best[1], cut.frame(best[1])[0]
-        self.clash = sit, best[0]
+        self.clash = sit, best[0], pull(best[1], (J[0].plug.depth + 3.0,))      # das letzte: weiter vorn ist etwas im Weg
         return sit < 0.01 and best[0] < 0.03
 
-    def _whole_psi(self, psi, fi):
-        """Kruemel und Nadelloecher aus der Auswahl nehmen: Jede Seite besteht nur aus Stuecken nennenswerter Groesse"""
+    def _whole_psi(self, psi, fi, most=np.inf):
+        """Kruemel und Nadelloecher aus der Auswahl nehmen: Jede Seite besteht nur aus Stuecken nennenswerter Groesse. Ab most mm2 bleibt jedes Stueck (bei
+        Details ist auch das kleine Kleeblatt neben dem grossen Fenster gewollt)"""
         F, n = self.F[fi], len(self.V)
         psi = psi.copy()
-        ar = np.bincount(F.ravel(), weights=np.repeat(self._areas()[fi] / 3, 3), minlength=n)
-        E = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
+        ar = bigmesh.tri_sum(F, self._areas()[fi] / 3, n)
         all_ = float(ar[psi > 0].sum())
-        least = max(0.02 * all_, min(0.6 / self.scale ** 2, 0.15 * all_))      # unter 0.6 mm2 ist kein eigener Rand
+        least = min(max(0.02 * all_, min(0.6 / self.scale ** 2, 0.15 * all_)), most / self.scale ** 2)      # unter 0.6 mm2 ist kein eigener Rand
         for sign in (1, -1):
             on = psi > 0 if sign > 0 else psi <= 0
-            k = on[E[:, 0]] & on[E[:, 1]]
-            cc = cg.connected_components(sp.coo_matrix((np.ones(int(k.sum()), np.int8), (E[k, 0], E[k, 1])), shape=(n, n)), directed=False)[1]
+            cc = bigmesh.tri_comps(F, n, on)[1]
             a = np.bincount(cc, weights=ar * on)
-            x = on[E[:, 0]] != on[E[:, 1]]                        # nur Stuecke, die an die andere Seite grenzen
-            edge = np.zeros(len(a), bool)
-            for q in (0, 1):
-                e = E[x, q]
-                edge[cc[e[on[e]]]] = True
-            bad = on & edge[cc] & (a[cc] < least)
-            psi[bad] = -sign * np.maximum(np.abs(psi[bad]), 1e-3)
+            c = bigmesh.tri_count(F, on)                          # nur Stuecke, die an die andere Seite grenzen
+            e = F[(c > 0) & (c < 3)].ravel()
+            drop = np.zeros(len(a), bool)
+            k = cc[e[on[e]]]
+            drop[k[a[k] < least]] = True
+            if drop.any():
+                bad = on & drop[cc]
+                psi[bad] = -sign * np.maximum(np.abs(psi[bad]), 1e-3)
         return psi
+
+    def _room(self, j, V):
+        """Wie _phi, dazu die Taschen der anderen Details: Zwischen den Fuessen zweier Nachbarn bleibt Wand stehen. V in mm"""
+        A, o, h = self._phi()
+        g, z = self.grid, self.scale
+        lo, hi = V[j.loop].min(0), V[j.loop].max(0)
+        reach, new = 2 * j.deep + 3.0, None
+        for k in self.joints:
+            if k is j or not k.detail or k.flat or k.caps is None or k.caps['body'] is None or not {j.a, j.b} & {k.a, k.b}:
+                continue
+            P, T = k.caps['body']
+            P = np.concatenate([self.V[k.loop], P]) * z
+            a, b = np.maximum(P.min(0) - 2.0, lo - reach), np.minimum(P.max(0) + 2.0, hi + reach)
+            a, b = np.maximum(np.ceil((a - o) / h), 0).astype(int), np.minimum(np.floor((b - o) / h) + 1, A.shape).astype(int)
+            if (a >= b).any():
+                continue
+            new = A.copy() if new is None else new
+            box = tuple(slice(p, q) for p, q in zip(a, b))
+            X = np.stack(np.meshgrid(*(np.arange(p, q) for p, q in zip(a, b)), indexing='ij'), 3) * h + o
+            dist = cKDTree(cavity.dense(P, T, 0.5 * h)).query(X, workers=-1)[0]
+            i = np.rint((X - g.o * z) / (g.h * z)).astype(int)
+            on = ((i >= 0) & (i < np.array(g.G.shape))).all(3)
+            on[on] = self.pieces[k.a].cells[tuple(i[on].T)]
+            new[box] = np.minimum(new[box], np.where(on, -dist, dist))
+        return (A if new is None else new), o, h
 
     def _inlay(self, j, V=None, F=None, up=None):
         """Fuss und Tasche des Details j bauen (alles in echten mm)"""
         z = self.scale
         if V is None:
-            k = (self.lab == j.a) | (self.lab == j.b)
-            V, F, up = self.V * z, self.F[k], self.lab[k] == j.a
+            own = self._own(j)
+            k = own | (self.lab == j.b)
+            V, F, up = self.V * z, self.F[k], own[k]
         g = self.grid
         try:
-            r = inlay.make(V, F, up, j.lines(), self._phi(), (self.pieces[j.b].cells | (self.pieces[j.a].cells if j.a in self.pieces else False), g.o * z, g.h * z), j.deep, j.opt['tol'], force=j.id <= self.jcount)
+            r = inlay.make(V, F, up, j.lines(), self._room(j, V), (self.pieces[j.b].cells | (self.pieces[j.a].cells if j.a in self.pieces else False), g.o * z, g.h * z), j.deep, j.opt['tol'], force=j.id <= self.jcount, way=j.pull)
         except inlay.InlayError as e:
             raise NoFoot('Das Detail reicht zu weit um die Figur herum und ließe sich nicht herausnehmen. Bitte in kleineren Stücken markieren.') from e
         j.caps = dict(part=(r.part[0] / z, r.part[1]), body=(r.body[0] / z, r.body[1]), pin=None)
@@ -740,8 +943,8 @@ class Body:
     def _halves(self, psi, fi):
         """Dreiecke fi entlang psi = 0 teilen -> (V, F, Herkunft, neue Ecken, Schleifen, Dreieck gehoert zum neuen Teil?)"""
         V, F, p, src, new, loops = cut.split(self.V, self.F[fi], psi)
-        up = np.where(p[F] == 0, 0, np.sign(p[F])).sum(1) > 0
-        up |= (psi[self.F[fi][src]].min(1) > 0)
+        up = bigmesh.tri_count(F, p > 0) > bigmesh.tri_count(F, p < 0)
+        up |= (bigmesh.tri_count(self.F[fi], psi > 0) == 3)[src]
         return V, F, src, new, loops, up
 
     def _cells(self, pid, V, F, up, loops, X):
@@ -890,11 +1093,9 @@ class Body:
 
     def _outside(self, fi):
         """Aussenhaut der Dreiecke fi in echter Groesse -> (Suchbaum, Punkte, Normalen)"""
-        F = self.F[fi]
-        u, ix = np.unique(F, return_inverse=True)
-        P, ix = self.V[u] * self.scale, ix.reshape(-1, 3)
-        n = np.cross(P[ix[:, 1]] - P[ix[:, 0]], P[ix[:, 2]] - P[ix[:, 0]])
-        N = np.stack([np.bincount(ix.ravel(), weights=np.repeat(n[:, k], 3), minlength=len(u)) for k in range(3)], 1)
+        u, ix = bigmesh.compact(self.F[fi], len(self.V))
+        P = self.V[u] * self.scale
+        N = bigmesh.tri_sum(ix, bigmesh.tri_shape(P, ix)[0], len(u))
         return cKDTree(P), P, N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-30)
 
     def _rate(self, V, F, up, loops, way, solid, g, skin):
@@ -1029,17 +1230,8 @@ class Body:
         k = (p != q) & (np.maximum(p, q) > 1)
         u = area[nod] * np.abs(s[nod])
         p, q, w = p[k], q[k], w[k]
-        I = np.r_[p, q, np.where(up[nod], 0, ix[nod]), np.where(up[nod], ix[nod], 0)]
-        J = np.r_[q, p, np.where(up[nod], ix[nod], 1), np.where(up[nod], 0, 1)]
-        cap = np.r_[w, w, u, np.zeros(len(nod))]
-        g = sp.coo_matrix((np.minimum(np.rint(cap / max(float(w.mean()), 1e-12) * 1000.0), 2 ** 28), (I, J)), shape=(len(nod) + 2,) * 2).tocsr()
-        g.data = np.minimum(g.data, 2 ** 30).astype(np.int32)
-        g.eliminate_zeros()
-        res = g - cg.maximum_flow(g, 0, 1, method='dinic').flow
-        res.data[res.data <= 0] = 0
-        res.eliminate_zeros()
-        on = np.zeros(len(nod) + 2, bool)
-        on[cg.breadth_first_order(res, 0, directed=True, return_predecessors=False)] = True
+        cap = np.minimum(np.rint(np.r_[w, u] / max(float(w.mean()), 1e-12) * 1000.0), 2 ** 28)
+        on = bigmesh.mincut(len(nod) + 2, np.r_[p, np.where(up[nod], 0, 1)], np.r_[q, ix[nod]], cap)
         bad = np.zeros(len(self.V), bool)
         bad[nod] = on[2:] != up[nod]
         if not bad.any():
@@ -1150,20 +1342,54 @@ class Body:
             Fs.append(ix[T])
             n += len(P)
         V, F = np.concatenate(Vs), np.concatenate(Fs)
-        u, inv = np.unique(F, return_inverse=True)
-        return V[u], inv.reshape(-1, 3)
+        u, F = bigmesh.compact(F, len(V))
+        return V[u], F
+
+    def _cave_key(self, pid):
+        return [self.pieces[pid].hollow, self.scale] + [x for j in self.joints if pid in (j.a, j.b) for x in (j.loop, j.caps, j.plug)]
+
+    def stale(self):
+        """Hohle Teile, deren Hohlraum neu gerechnet werden muss (seine Verbindungen, die Wand oder die Groesse sind anders)"""
+        out = []
+        for i, p in self.pieces.items():
+            if p.hollow is not None:
+                k = self._cave_key(i)
+                if p.cave is None or len(p.cave[0]) != len(k) or any(a is not b and not (isinstance(a, float) and a == b) for a, b in zip(p.cave[0], k)):
+                    out.append(i)
+        return out
+
+    def cave(self, pid):
+        """Hohlraum des Teils (cavity.make), nur gerechnet, wenn sich etwas geaendert hat -> Ergebnis, Text (warum es nicht geht) oder None (nicht hohl)"""
+        p = self.pieces[pid]
+        if p.hollow is None:
+            return None
+        if pid in self.stale():
+            try:
+                r = cavity.make(self, pid, p.hollow)
+                old, ids = [(j, 'part' if j.a == pid else 'body') for j in self.joints if pid in (j.a, j.b)], {j.id for j in r[0]}
+                M = self._close(self._moved(pid), self.F[self.lab == pid], [(r[1], (r[2], r[3]), False)], [(j, s) for j, s in old if j.id not in ids or s != 'body'])
+                if not bigmesh.closed(M[1]):
+                    r = 'Der Hohlraum ließ sich hier nicht sauber anschließen. Eine etwas andere Wandstärke hilft.'
+            except cavity.CavityError as ex:
+                r = str(ex)
+            p.cave = self._cave_key(pid), r
+        return p.cave[1]
+
+    def _moved(self, pid):
+        """Punkte, der Rand von Details um das Spiel zurueckgenommen"""
+        V = self.V
+        for j in self.joints:
+            if j.a == pid and j.move is not None:
+                V = V.copy() if V is self.V else V
+                V[j.move[0]] = j.move[1]
+        return V
 
     def mesh(self, pid):
-        """Fertiges, geschlossenes Netz eines Teils mit Zapfen und Loechern"""
+        """Geschlossenes Netz eines Teils mit Zapfen und Loechern, ohne Hohlraum (der liegt ganz innen und aendert an den Verbindungen nichts)"""
         p = self.pieces[pid]
         if p.mesh is None:
             old = [(j, 'part' if j.a == pid else 'body') for j in self.joints if pid in (j.a, j.b)]
-            V = self.V
-            for j, side in old:                                   # Details: Rand um das Spiel zurueckgenommen
-                if j.move is not None and side == 'part':
-                    V = V.copy() if V is self.V else V
-                    V[j.move[0]] = j.move[1]
-            p.mesh = self._close(V, self.F[self.lab == pid], [], old)
+            p.mesh = self._close(self._moved(pid), self.F[self.lab == pid], [], old)
         return p.mesh
 
     def pins(self):
@@ -1185,10 +1411,15 @@ class Body:
         return b
 
     def tris(self, pid):
-        """Fuer die Anzeige: (Dreiecke der Aussenhaut als Nummern, Schnittflaechen und Verbinder als Ecken (n, 3, 3))"""
-        out = []
+        """Fuer Anzeige und Uebernehmen: (Dreiecke der Aussenhaut als Nummern, Schnittflaechen, Verbinder und Hohlraum als Ecken (n, 3, 3)). Der Hohlraum
+        ist dabei, sobald er gerechnet ist (siehe cave)"""
+        cave = self.pieces[pid].cave[1] if self.pieces[pid].hollow is not None and pid not in self.stale() else None
+        out, done = [], set()
+        if cave is not None and not isinstance(cave, str):        # ersetzt die Taschen, durch die man in den Hohlraum sieht
+            done = {j.id for j in cave[0]}
+            out.append(np.concatenate([self.V[cave[1]], cave[2]])[cave[3]])
         for j in self.joints:
-            if pid in (j.a, j.b):
+            if pid in (j.a, j.b) and not (j.id in done and j.b == pid):
                 P, T = j.caps['part' if j.a == pid else 'body']
                 out.append(np.concatenate([self.V[j.loop], P])[T])
         return np.flatnonzero(self.lab == pid), np.concatenate(out) if out else np.zeros((0, 3, 3))
@@ -1226,7 +1457,6 @@ class Body:
         """Flaeche je Dreieck; gemerkt, solange das Netz dasselbe ist (Punkte und Dreiecke werden nie an Ort und Stelle geaendert)"""
         k = getattr(self, '_ar', None)
         if k is None or k[0] is not self.V or k[1] is not self.F:
-            A = self.V[self.F]
-            k = self._ar = self.V, self.F, np.linalg.norm(np.cross(A[:, 1] - A[:, 0], A[:, 2] - A[:, 0]), axis=1) * 0.5
+            k = self._ar = self.V, self.F, bigmesh.tri_shape(self.V, self.F)[1]
             k[2].flags.writeable = False
         return k[2]

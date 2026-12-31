@@ -635,6 +635,7 @@ class ProjectMixin:
         self._auto_job = None
         self._auto_last = 0.0                    # Dauer des letzten Speicherns
         self._auto_next = 0.0
+        self._auto_bg = None                    # laeuft gerade ein Speichern nebenher?
         self._thumb_time = 0.0
         self._thumb_dirty = False
         self._sm = None
@@ -788,24 +789,91 @@ class ProjectMixin:
 
     def _write(self, p):
         """Szene sicher schreiben: erst in eine Nachbardatei, dann ersetzen (bei Stromausfall bleibt die alte Datei ganz)."""
+        self._auto_wait()
+        ex = self._write_file(p, self.objs, self.plane)
+        if ex:
+            self.hint('Speichern ging nicht: %s' % ex)
+        return not ex
+
+    @staticmethod
+    def _write_file(p, objs, plane):
+        """-> None oder was schiefging (jeder Faden)"""
         from . import scene as sc
         tmp = p + '.tmp'
         try:
             os.makedirs(os.path.dirname(p), exist_ok=True)
-            sc.save_scene(tmp, self.objs, self.plane)
+            sc.save_scene(tmp, objs, plane)
             os.replace(tmp, p)
-            return True
         except Exception as ex:   # noqa
             try:
                 if os.path.isfile(tmp):
                     os.remove(tmp)
             except OSError:
                 pass
-            self.hint('Speichern ging nicht: %s' % ex)
-            return False
+            return str(ex) or repr(ex)
+
+    # Grosse Entwuerfe werden nebenher gesichert (0.190.0): Bis 0.189.1 stand das Programm nach jeder Aenderung an einem Netz mit
+    # 2.5 Millionen Dreiecken 2.8 s still. Der Stand wird als Kopie festgehalten (die Netze selbst werden nie veraendert, nur ersetzt).
+    def _auto_big(self):
+        """Dauert das Speichern so lange, dass man es merkt?"""
+        n, todo = 0, list(self.objs)
+        while todo:
+            o = todo.pop()
+            n += len(o.base) if o.base else 0
+            todo += o.children or ()
+        return n > 50000 or self._auto_last > 0.1
+
+    def _auto_start(self):
+        import sys
+        import threading
+        plan = None if self._live_open() else self._hist_plan()  # offenes Generator-Fenster: siehe _auto_flush
+        job = dict(p=self.path, objs=[o.clone() for o in self.objs], plane=self.plane, sig=self._state_sig(), n=self._dirty_n, t=time.perf_counter(),
+                   plan=plan if isinstance(plan, dict) else None, why='abgebrochen', hist=False)
+
+        def run():
+            try:
+                job['why'] = self._write_file(job['p'], job['objs'], job['plane'])
+                if not job['why'] and job['plan'] is not None:
+                    job['hist'] = self._hist_write(job['plan'])
+            except Exception as ex:   # noqa - der Verlauf wird beim naechsten Mal nachgeholt
+                print('Verlauf:', repr(ex), file=sys.stderr)
+            job['t'] = time.perf_counter() - job['t']
+        job['thread'] = threading.Thread(target=run, name='speichern')
+        self._auto_bg = job
+        job['thread'].start()
+        self.after(40, self._auto_poll)
+
+    def _auto_poll(self):
+        job = self._auto_bg
+        if job is not None:
+            if job['thread'].is_alive():
+                self.after(40, self._auto_poll)
+            else:
+                self._auto_wait()
+
+    def _auto_wait(self):
+        """Laeuft ein Speichern nebenher: zu Ende bringen (vor allem, was dieselben Dateien anfasst)"""
+        job, self._auto_bg = getattr(self, '_auto_bg', None), None
+        if job is None:
+            return
+        job['thread'].join()
+        self._auto_last = job['t']
+        # niemand wartet darauf: nur bei grossen Dateien eine Pause, damit nicht dauernd geschrieben wird
+        self._auto_next = time.perf_counter() + (min(60.0, 10.0 * job['t']) if job['t'] > 0.5 or job['why'] else 0.0)
+        if job['why']:
+            self.hint('Speichern ging nicht: %s' % job['why'])
+            return
+        if job['plan'] is not None:
+            self._hist_done(job['plan'], job['hist'])
+        self._thumb_dirty = True
+        if self._dirty_n == job['n'] and self._state_sig() == job['sig']:
+            self._set_dirty(False)
+        else:
+            self._saved_sig = job['sig']                         # inzwischen weitergearbeitet: bleibt offen
 
     def _auto_flush(self):
         """Jetzt speichern, falls etwas offen ist (vor Wechsel des Projekts, vor dem Beenden). -> True, wenn nichts mehr offen ist"""
+        self._auto_wait()
         if not self.dirty and self._projects and self.path and getattr(self, '_hist_win', None) is None \
                 and getattr(self, '_saved_sig', None) not in (None, self._state_sig()):
             self._set_dirty(True)                                # Netz (0.184.3): geaendert, ohne dass es jemand gemeldet hat
@@ -865,16 +933,21 @@ class ProjectMixin:
                 return
         except Exception:   # noqa
             return
+        from . import tkdel
+        tkdel.clear()
         try:
             now = time.perf_counter()
             from . import busy                                   # nicht mitten im Ziehen, Platzieren oder Rechnen: danach ist es noch offen
             if self._projects and self.autosave_on() and self.path and not getattr(self, 'drag', None) and now >= self._auto_next \
                     and not getattr(self, 'place', None) and not busy.active() \
-                    and getattr(self, '_hist_win', None) is None:    # nicht waehrend des Verlauf-Rueckblicks (seit 0.139.1)
+                    and getattr(self, '_hist_win', None) is None and self._auto_bg is None:    # nicht waehrend des Verlauf-Rueckblicks (seit 0.139.1)
                 if self.dirty:
-                    self._auto_flush()
-                    # grosse Szenen: nicht oefter speichern, als es das Arbeiten vertraegt (Pause = 10 x Dauer des Speicherns)
-                    self._auto_next = time.perf_counter() + min(60.0, 10.0 * self._auto_last)
+                    if self._auto_big():
+                        self._auto_start()
+                    else:
+                        self._auto_flush()
+                        # nicht oefter speichern, als es das Arbeiten vertraegt (Pause = 10 x Dauer des Speicherns)
+                        self._auto_next = time.perf_counter() + min(60.0, 10.0 * self._auto_last)
                 elif self._thumb_dirty and now - self._thumb_time > THUMB_EVERY_S:
                     self.thumb_update()
         except Exception:   # noqa

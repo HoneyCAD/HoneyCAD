@@ -4,7 +4,7 @@
 
 schema_version = 1
 name = "Colorierer"
-version = "0.1.4"
+version = "0.1.5"
 author = "HoneyCAD"
 honeycad_min = "0.152.0"
 mcp = "paint_start, paint_view, paint, paint_finish …"

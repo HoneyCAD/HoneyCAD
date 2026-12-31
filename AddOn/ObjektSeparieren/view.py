@@ -8,7 +8,7 @@ import tkinter as tk
 
 import numpy as np
 
-from hc import present, render, smoothcam, viewcube
+from hc import direct, render, smoothcam, viewcube
 from hc import ui as U
 
 
@@ -154,15 +154,19 @@ class View3D(viewcube.ViewCubeMixin, smoothcam.SmoothCamMixin):
         if self.before is not None:
             self.before()
         if self._pres is None and self._pres_ok:
-            self._pres = present.Presenter(c)
-        img = self.pgl.render(self.cam, self.plane, self.grid_step(), grid=self.grid, raw=self._pres is not None, others=self.others)
+            self._pres = direct.make(c)
+        img = self.pgl.render(self.cam, self.plane, self.grid_step(), grid=self.grid, raw=self._pres or False, others=self.others)
         self.frames += 1
         c.delete('all')
         if isinstance(img, tuple):
             try:
                 self._pres.show(img[3], img[1], img[2])
-            except Exception:   # noqa
-                self._pres, self._pres_ok = None, False
+            except Exception as ex:   # noqa
+                if getattr(self._pres, 'bgra', False):
+                    direct.off(ex)
+                else:
+                    self._pres_ok = False
+                self._pres = None
                 self.request_redraw()
                 return
         else:
@@ -176,6 +180,8 @@ class View3D(viewcube.ViewCubeMixin, smoothcam.SmoothCamMixin):
         self.closed = True
         self._sc_stop()
         self._vc_stop()
+        if getattr(self._pres, 'bgra', False):
+            self._pres.close()
         if self._redraw_job is not None:
             try:
                 self.canvas.after_cancel(self._redraw_job)

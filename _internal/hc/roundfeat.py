@@ -22,17 +22,15 @@ import math
 
 import numpy as np
 
-from . import csg
+from . import csg, npmesh
 
 SMOOTH_SIDES = 16          # ab so vielen Seiten gilt ein Zylinder/Kegel als rund (Rotationskoerper)
 REV_KINDS = ('cylinder', 'cone', 'tube', 'dome')
 CVX_KINDS = ('box', 'pyramid', 'wedge', 'roof', 'icosa', 'cylinder', 'cone')
 LAST = {'missing': 0, 'info': '', 'eff': {}}
 SKIP_LOOSE = False         # True: lose Splitterteile nach der Rundung NICHT entfernen (nur zur Fehlersuche)
-_CACHE = {}
-_EFF = {}                  # wie _CACHE: {Kennung: verwendeter Radius}, wo er kleiner ist als gewuenscht
-_NETZ = {}                 # wie _CACHE: {Kennung: fillet.LAST['netz']} - wie gut das Runden ueber das Netz ging (seit 0.185.1)
-_PREV = {}                 # (kind, params) -> letztes Ergebnis (Einheitskoordinaten) fuer die Vorschau beim Ziehen
+_CACHE = npmesh.Vorrat(2000000, schwach=True)    # Kennung -> (Netz, verwendeter Radius, wo er kleiner ist als gewuenscht, fillet.LAST['netz']: wie gut das Runden ueber das Netz ging)
+_PREV = npmesh.Vorrat(schwach=True)              # (kind, params) -> letztes Ergebnis (Einheitskoordinaten) fuer die Vorschau beim Ziehen
 PREVIEW = False            # True waehrend Ziehen an Griffen: nur das letzte Ergebnis skalieren (schnell), Ui rechnet beim Loslassen
 PREVIEW_SHARP = False      # dazu (Verlauf-Regler, 0.112.5): gibt es noch kein Ergebnis zum Skalieren, die Form ungerundet zeigen
 
@@ -1026,11 +1024,11 @@ def auf_mass(o, r):
     alt = _kennung(o, 'msh')
     o.params['rnda'] = (float(r), int(o.params['rnda'][1]))
     neu = _kennung(o, 'msh')
-    for d, i in ((_CACHE, 1), (_EFF, 1), (_NETZ, 1), (_PREV, 0)):
-        if alt[i] in d:
-            d[neu[i]] = d[alt[i]]
-    if neu[1] in _NETZ:
-        _NETZ[neu[1]] = None                                # (dieses Mass ist jetzt das gewuenschte)
+    c, v = _CACHE.get(alt[1]), _PREV.get(alt[0])
+    if c is not None:
+        _CACHE.merken(neu[1], (c[0], c[1], None), c[0])     # (dieses Mass ist jetzt das gewuenschte)
+    if v is not None:
+        _PREV.merken(neu[0], v, v)
     o.touch()
 
 
@@ -1053,13 +1051,15 @@ def base_polys(o):
         return None
     pkey, key = _kennung(o, mt)
     c = _CACHE.get(key)
-    LAST['eff'] = _EFF.get(key, {}) if c is not None else {}
+    LAST['eff'] = {} if c is None else c[1]
     if c is not None:
-        LAST['netz'] = _NETZ.get(key)
-        return c
-    if PREVIEW and pkey in _PREV:
-        o._cache['rf_prev'] = True
-        return _PREV[pkey]
+        LAST['netz'] = c[2]
+        return c[0]
+    if PREVIEW:
+        v = _PREV.get(pkey)
+        if v is not None:
+            o._cache['rf_prev'] = True
+            return v
     if PREVIEW and PREVIEW_SHARP:                            # nichts zum Skalieren da: vorerst scharf (genau beim Loslassen)
         o._cache['rf_prev'] = True
         return None
@@ -1080,16 +1080,9 @@ def base_polys(o):
     except Exception as ex:  # noqa - Merkmal nicht berechenbar: scharfe Form zeigen statt abzustuerzen
         LAST['info'] = 'Rundung fehlgeschlagen: %s' % ex
         return None
-    m = [(q, None) for q in polys]
-    if len(_CACHE) > 64:
-        _CACHE.clear()
-        _EFF.clear()
-        _NETZ.clear()
-    _CACHE[key], _EFF[key], _NETZ[key] = m, LAST['eff'], LAST.get('netz')
-    if len(_PREV) > 64:
-        _PREV.clear()
-    _PREV[pkey] = m
-    return m
+    m = npmesh.Netz((q, None) for q in polys)
+    _CACHE.merken(key, (m, LAST['eff'], LAST.get('netz')), m)
+    return _PREV.merken(pkey, m, m)
 
 
 def _local(o, p):

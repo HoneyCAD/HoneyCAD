@@ -14,6 +14,7 @@ Toleranz = Luft zwischen den Teilen, wie in gearcalc / beltcalc / threadcalc bes
 import json
 import math
 import os
+import time
 
 import manifold3d as mf
 import numpy as np
@@ -39,6 +40,7 @@ from . import valvecalc as vcap
 from . import vasecalc as vc
 from . import threadcalc as tc
 from .gearcalc import MechError      # noqa: F401  (fuer Aufrufer)
+from . import i18n
 from .i18n import T
 
 STYLES = [('planet', 'Planetengetriebe'), ('worm', 'Schnecke mit Schneckenrad'), ('hypoid', 'Kegelräder (Hypoid)'),
@@ -1274,7 +1276,9 @@ DEF['relief'] = dict(kind='pos', img='', img_name='', width=100.0, look='form', 
                      wall=5.0, floor=2.0, wall_n=3.0, sil_wall=8.0, sil_floor=8.0, mark=2.0, fill_text=True, density=1.1, draft=5.0, color='#f2b632', fine=2,
                      im_rot=0, im_flip=False, im_crop_l=0.0, im_crop_r=0.0, im_crop_t=0.0, im_crop_b=0.0, im_auto=True, im_bright=0.0, im_contrast=0.0,
                      im_gamma=1.0, im_invert=False, im_levels=0, im_blur=0.0)
-SLOW = {'relief'}                               # rechnet laenger: Vorschau im Hintergrund, das Teil danach aus demselben Ergebnis (hc.mechmode)
+SLOW = {'relief'}                               # rechnet laenger: beim Einfuegen kommt erst ein grobes Teil (quick_obj)
+# bei manchen Einstellungen 0.1 - 4.5 s: rechnet im Fenster von Anfang an der Hilfsprozess, die uebrigen erst, wenn es sich lohnt (hc.mechmode)
+SCHWER = SLOW | {'worm', 'hypoid', 'bigletter', 'screw', 'nut', 'planet', 'screwgear', 'rack', 'belt', 'pulley', 'dice', 'vase', 'stir'}
 HELP['relief'] = ('Aus einem Bild wird ein Relief zum Gießen. Die Figur steht räumlich heraus, alles dahinter bleibt flach. „Positive Form“ gießt du direkt mit Gips aus, mit der '
                   '„Negativen Form“ machst du dir zuerst eine biegsame Form aus Silikon.')
 PRINT['relief'] = ('Liegend drucken, ohne Stützen, mit 0.08 bis 0.12 mm Schichthöhe: So werden die Stufen im Relief fein. Zum Gießen auf „Info“ '
@@ -1546,8 +1550,8 @@ def on_change(d, key, value):
             again = True
         return norm(d), again
     if st == 'bigletter':
-        raw = (_LAST.get('res') or {}).get('raw') or {}          # was der letzte Aufbau dieses Teils von selbst gefunden hat
-        same = _LAST.get('key') == json.dumps(norm(old), sort_keys=True)
+        same = ergebnis(old, False)                              # was der letzte Aufbau dieses Teils von selbst gefunden hat
+        raw = same['raw'] if same else {}
         if key == 'pos' and value == 'free' and old.get('pos') == 'best':
             d['dx'], d['dy'] = raw['shift'] if same else bgl.found_shift(norm(old))
             again = True
@@ -1629,15 +1633,19 @@ def _arrange(parts, layout):
     return [(m.translate((sx, sy, 0.0)), c, n) for m, c, n in out], (hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])
 
 
-_LAST = {}
+_LAST = {}                                                       # das letzte Ergebnis 'hier' (build) und 'neben' (uebernimm): (Schluessel, Ergebnis)
+DAUER = {}                                                       # Generator -> so lange (s) brauchte sein letzter Aufbau hier
+KANTEN = 20000                                                   # bis zu so vielen Dreiecken zeigt die Vorschau Kanten
 
 
 def build(defn=None):
-    """-> dict(mesh, parts [(Manifold, Farbe, Name)], size, notes, facts, defn, fine_used)"""
+    """-> dict(mesh, n (Dreiecke), parts [(Manifold, Farbe, Name)], size, notes, facts, defn, fine_used, raw)"""
     d = norm(defn)
     key = json.dumps(d, sort_keys=True)
-    if _LAST.get('key') == key:                                  # Vorschau und Entwurf fragen dasselbe nacheinander ab
-        return _LAST['res']
+    alt = _LAST.get('hier')
+    if alt is not None and alt[0] == key:                        # Vorschau und Entwurf fragen dasselbe nacheinander ab
+        return alt[1]
+    t0 = time.perf_counter()
     res = None
     for fine in range(d['fine'], -1, -1):
         r = _calc(dict(d, fine=fine))
@@ -1654,23 +1662,75 @@ def build(defn=None):
     notes = list(res.get('notes') or [])
     if res['fine_used'] < d['fine']:
         notes.append(T('Feinheit auf „%s“ gesenkt (sonst über %d Dreiecke).') % (T(dict(FINES)[res['fine_used']]), MAX_TRIS))
-    out = dict(mesh=mf.Manifold.compose([m for m, _c, _n in parts]), parts=parts, size=size, notes=notes, facts=res.get('facts') or [],
+    mesh = mf.Manifold.compose([m for m, _c, _n in parts])
+    out = dict(mesh=mesh, n=mesh.num_tri(), parts=parts, size=size, notes=notes, facts=res.get('facts') or [],
                defn=d, fine_used=res['fine_used'], raw=res)
-    _LAST.clear()
-    _LAST.update(key=key, res=out)
+    _LAST['hier'] = key, out
+    DAUER[d['style']] = time.perf_counter() - t0
     return out
+
+
+# ---------------------------------------------------------------- im Hilfsprozess rechnen (hc.rechner, seit 0.191.0)
+class Leicht(tuple):
+    """Ein Teil aus dem Hilfsprozess: (Ecken, Dreiecke), E = seine Kanten fuer die Vorschau. Einen Manifold daraus zu machen kostete im
+    Fenster 25 ms je 100 000 Dreiecke, und dort braucht ihn niemand."""
+    E = None
+
+    def bounding_box(self):
+        return tuple(self[0].min(0).tolist() + self[0].max(0).tolist())
+
+
+def _leicht(x, kanten):
+    from . import preview3d as p3
+    if isinstance(x, mf.Manifold):
+        r = Leicht(p3.mesh_of(x))
+        r.E = p3.feature_edges(*r) if kanten else None
+        return r
+    if isinstance(x, dict):
+        return {k: _leicht(v, kanten) for k, v in x.items()}
+    return type(x)(_leicht(v, kanten) for v in x) if isinstance(x, (list, tuple)) else x
+
+
+def auftrag(d, sprache):
+    """Im Hilfsprozess: wie build, Koerper als Leicht, dazu das Netz fuer den Entwurf (netze). Geht es nicht: die Meldung (Text)"""
+    if i18n.LANG != sprache:
+        i18n.setze(sprache)
+    try:
+        res = build(d)
+    except MechError as ex:
+        return str(ex)
+    netze(res)
+    return _leicht(dict(res, mesh=None, raw={k: res['raw'][k] for k in ('asm', 'grip3d', 'shift', 'pin_size') if k in res['raw']}), res['n'] < KANTEN)
+
+
+def uebernimm(res):
+    """Ergebnis des Hilfsprozesses: make_obj nimmt es, statt noch einmal zu rechnen. None: vergessen"""
+    if res is None:
+        _LAST.pop('neben', None)
+    else:
+        _LAST['neben'] = json.dumps(res['defn'], sort_keys=True), res
+
+
+def ergebnis(defn=None, rechnen=True):
+    """Wie build, auch aus dem Hilfsprozess. rechnen=False: nur, was schon da ist, sonst None"""
+    key = json.dumps(norm(defn), sort_keys=True)
+    for k, res in list(_LAST.values()):
+        if k == key:
+            return res
+    return build(defn) if rechnen else None
 
 
 def tri_array(M):
     """Dreiecksfeld (n, 3, 3) des Netzes fuer die Ablage. Wo sich facettierte Flaechen schneiden (Fase am Sechskant, Gewindeende),
     bleiben vereinzelt Dreiecke, deren Ecken in einfacher Genauigkeit - so schreibt eine STL - zusammenfallen. Die Ecken werden
     deshalb auf einfache Genauigkeit gebracht und verschweisst; Dreiecke ohne Flaeche fallen weg. Das Netz bleibt geschlossen."""
-    from . import hollow as hw
-    A = hw.arrays_of(M).astype(np.float32)
-    U, inv = np.unique(A.reshape(-1, 3), axis=0, return_inverse=True)
-    F = inv.reshape(-1, 3)
+    from .bigmesh import uniq_f32
+    m = M.to_mesh()
+    V, F = np.asarray(m.vert_properties, dtype=np.float32)[:, :3], np.asarray(m.tri_verts, dtype=np.int64)
+    first, inv = uniq_f32(V)
+    F = inv[F]
     F = F[(F[:, 0] != F[:, 1]) & (F[:, 1] != F[:, 2]) & (F[:, 0] != F[:, 2])]
-    U = U.astype(np.float64)
+    U = V[first].astype(np.float64)
     return U[_no_flat(U, F)]
 
 
@@ -1681,13 +1741,15 @@ def _no_flat(U, F, eps=2e-7, rounds=8):
     Sonderfaelle: liegt d auf b, fallen beide weg (Ruecken an Ruecken); haengt a oder c nur an drei Dreiecken, faellt diese Ecke
     weg. Das Netz bleibt geschlossen, die Form unveraendert."""
     n = len(U)
+    neu = np.arange(len(F))                                      # noch zu pruefen: erst alle, dann nur, was sich geaendert hat
     for _ in range(rounds):
-        Pt = U[F]
-        bad = np.nonzero(np.linalg.norm(np.cross(Pt[:, 1] - Pt[:, 0], Pt[:, 2] - Pt[:, 0]), axis=1) < eps)[0]
-        if not len(bad):
+        Pt = U[F[neu]]
+        flat = np.linalg.norm(np.cross(Pt[:, 1] - Pt[:, 0], Pt[:, 2] - Pt[:, 0]), axis=1) < eps
+        if not flat.any():
             break
+        bad, Pt = neu[flat], Pt[flat]
         # Nadeln: zwei Ecken liegen (fast) aufeinander, die dritte weit weg -> die kurze Kante zusammenziehen
-        E3 = np.linalg.norm(Pt[bad][:, [1, 2, 0]] - Pt[bad], axis=2)      # Kantenlaengen 0-1, 1-2, 2-0
+        E3 = np.linalg.norm(Pt[:, [1, 2, 0]] - Pt, axis=2)       # Kantenlaengen 0-1, 1-2, 2-0
         kmin = np.argmin(E3, axis=1)
         needle = E3[np.arange(len(bad)), kmin] < 1e-5
         if needle.any():
@@ -1701,10 +1763,17 @@ def _no_flat(U, F, eps=2e-7, rounds=8):
                 remap[max(u, v)] = min(u, v)
             for _i in range(8):
                 remap = remap[remap]
-            F = remap[F]
-            F = F[(F[:, 0] != F[:, 1]) & (F[:, 1] != F[:, 2]) & (F[:, 0] != F[:, 2])]
+            G = remap[F]
+            da = (G[:, 0] != G[:, 1]) & (G[:, 1] != G[:, 2]) & (G[:, 0] != G[:, 2])
+            anders = (G != F).any(1)
+            anders[bad] = True
+            F, neu = G[da], np.nonzero(anders[da])[0]
             continue
-        keys = (F.astype(np.int64) * n + F[:, [1, 2, 0]]).ravel()         # gerichtete Kante von Ecke k nach k + 1
+        ecke = np.zeros(n, bool)
+        ecke[F[bad]] = True
+        rings = np.nonzero(ecke[F].any(1))[0]                    # nur diese koennen an einer Kante der flachen liegen
+        Fr = F[rings]
+        keys = (Fr.astype(np.int64) * n + Fr[:, [1, 2, 0]]).ravel()       # gerichtete Kante von Ecke k nach k + 1
         order = np.argsort(keys, kind='stable')
         ks = keys[order]
         dead = np.zeros(len(F), bool)
@@ -1715,7 +1784,7 @@ def _no_flat(U, F, eps=2e-7, rounds=8):
             key = u * n + v
             q = int(np.searchsorted(ks, key))
             while q < len(ks) and ks[q] == key:
-                t2 = int(order[q]) // 3
+                t2 = int(rings[int(order[q]) // 3])
                 if not dead[t2]:
                     return t2, int(F[t2][(int(order[q]) % 3 + 2) % 3])
                 q += 1
@@ -1757,6 +1826,9 @@ def _no_flat(U, F, eps=2e-7, rounds=8):
                 add((a, b, d), (b, c, d))
         if not dead.any():
             break
+        anders = np.zeros(len(F), bool)
+        anders[bad] = True
+        neu = np.concatenate([np.nonzero(anders[~dead])[0], int((~dead).sum()) + np.arange(len(new))])
         F = np.vstack([F[~dead], np.asarray(new, dtype=F.dtype).reshape(-1, 3)])
     return F
 
@@ -1785,11 +1857,26 @@ def grouped(d):
     return d['style'] in GROUPED or (d['style'] == 'dice' and d['ink'] == 'fill')
 
 
+def netze(res):
+    """Dreiecke fuer den Entwurf (n, 3, 3), einmal je Ergebnis gerechnet. Liste je Teil, wenn die Teile eigene Objekte werden (grouped) oder
+    ihre Farben behalten"""
+    if 'tris' not in res:
+        d, parts, raw = res['defn'], res['parts'], res['raw']['parts']
+        if len(raw) == 1 and raw[0].get('tris') is not None:     # Netz direkt aus einem Raster (Vase): ohne Umweg ueber das Verschweissen
+            b0, b1 = raw[0]['mesh'].bounding_box(), parts[0][0].bounding_box()
+            res['tris'] = raw[0]['tris'] + np.array([b1[0] - b0[0], b1[1] - b0[1], b1[2] - b0[2]])
+        elif len(parts) > 1 and (d['style'] in MULTICOLOR or grouped(d)):
+            res['tris'] = [tri_array(m) for m, _c, _n in parts]
+        else:
+            res['tris'] = tri_array(res['mesh'])
+    return res['tris']
+
+
 def _make_group(res, name):
     """Jedes Teil als eigenes, benanntes Netz in seiner Farbe, zusammen eine Gruppe (params['mech'] wie bei den anderen Generatoren).
     params['mech_c'] = Mitte des ersten Teils von der Gruppenmitte aus: es bleibt beim Bearbeiten an seiner Stelle."""
     from . import scene as sc
-    kids = [sc.mesh_from_array(tri_array(m), c, n) for m, c, n in res['parts']]
+    kids = [sc.mesh_from_array(A, c, n) for A, (_m, c, n) in zip(netze(res), res['parts'])]
     g = sc.make_group(kids)
     if g is None:
         raise MechError(T('Das Teil ließ sich nicht aufbauen.'))
@@ -1830,29 +1917,17 @@ def place_like(g, o):
 
 
 def make_obj(defn=None, name=None):
-    """Als EIN Netz-Objekt (alle Teile lose darin), Unterseite auf z = 0, Mitte bei x = y = 0. -> (Objekt, Ergebnis von build)"""
-    from . import hollow as hw
+    """Als EIN Netz-Objekt (alle Teile lose darin), Unterseite auf z = 0, Mitte bei x = y = 0. -> (Objekt, ergebnis)"""
     from . import scene as sc
-    res = build(defn)
+    res = ergebnis(defn)
     d = res['defn']
     if grouped(d) and len(res['parts']) > 1:
         return _make_group(res, name), res
-    raw = res['raw']['parts']
-    if len(raw) == 1 and raw[0].get('tris') is not None:         # Netz direkt aus einem Raster (Vase): ohne Umweg ueber das Verschweissen
-        b0, b1 = raw[0]['mesh'].bounding_box(), res['parts'][0][0].bounding_box()
-        arr = raw[0]['tris'] + np.array([b1[0] - b0[0], b1[1] - b0[1], b1[2] - b0[2]])
-    elif d['style'] in MULTICOLOR and len(res['parts']) > 1:      # jedes Teil in seiner Farbe (QR: Platte hell, Code dunkel)
-        arrs = [tri_array(m) for m, _c, _n in res['parts']]
-        o = sc.mesh_from_array(np.concatenate(arrs), d['color'], name or label(d['style']),
-                               [c for a, (_m, c, _n) in zip(arrs, res['parts']) for _i in range(len(a))])
-        o.params = dict(o.params or {}, mech=json.dumps(d))
-        o.hole = is_hole(d)
-        o.pos = [0.0, 0.0, o.size[2] / 2.0]
-        o.touch()
-        return o, res
-    else:
-        arr = res.get('tris') if res.get('tris') is not None else tri_array(res['mesh'])
-    o = sc.mesh_from_array(arr, d['color'], name or label(d['style']))
+    A, farben = netze(res), None
+    if isinstance(A, list):                                      # jedes Teil in seiner Farbe (QR: Platte hell, Code dunkel)
+        farben = [c for a, (_m, c, _n) in zip(A, res['parts']) for _i in range(len(a))]
+        A = np.concatenate(A)
+    o = sc.mesh_from_array(A, d['color'], name or label(d['style']), farben)
     o.params = dict(o.params or {}, mech=json.dumps(d))
     o.hole = is_hole(d)                                          # Loch-Schraube, Aussparung eines Steckverbinders: Ausschnitt-Werkzeug
     o.pos = [0.0, 0.0, o.size[2] / 2.0]

@@ -2,6 +2,41 @@ HoneyCAD - Changes
 ==================
 (Latest version first. Only new features and important changes, each described briefly. German version: ChangeLog_DE.txt)
 
+0.191.0 - 2026-12-31
+- HoneyCAD runs much faster and needs far less memory, especially with large models and on older computers. A figure with 2.5 million
+  triangles now needs little more than 1 GB instead of 7 GB.
+- Saving large models: STL is done instantly (it took up to 9 seconds before), OBJ and 3MF are many times faster. The same goes for large
+  colour pictures made of many parts.
+- Holes in large models: only the spot that changes is computed. Colour borders next to the hole stay exactly where they were.
+- Opening large projects for the first time, building or rounding large groups, inserting SVG: the window no longer freezes, you see a
+  progress bar and can cancel. Large groups are computed once more after an update.
+- Importing large files: reading and “Reduce mesh” are many times faster, “Import with texture” about twice as fast. Here, too, you see a
+  progress bar and can cancel.
+- The program starts faster, even the very first time, and its folder is about 130 MB smaller.
+- Some of the calculations over millions of triangles are now done by our own small computing language “Biti-Bee”.
+- Rounding edges and tolerance are faster; the first rounding after the start takes little more than one second instead of eleven.
+- Sliders follow smoothly even with large figures: chainmail fabric, the mold windows, lid and hollow, as well as taper, twist, lean, slope
+  and narrowing.
+- Generators: the preview follows the slider while you drag, and the window stays responsive. Worm gears are built almost three times as fast.
+- Buttons and check boxes in the tool windows respond instantly.
+- Fixed: a number field you only click on no longer changes the exact value.
+- Projects with a very large number of parts run smoothly, even if the parts are rounded or deformed differently or overlap each other. Moving,
+  recolouring, rotating or duplicating all of them at once is many times faster.
+- Tool windows release their memory when you close them.
+- “Separate objects” keeps the colours of multi-coloured parts.
+- Technical drawing: for figures, generator parts and imports it is ready much faster and draws rounded shapes without extra lines. Holes in
+  fine meshes are now shown in section too. It is created in the background, with a progress bar and “Cancel”.
+- Saving is safer: if the disk is full or the computer switches off while saving, the existing project file stays intact.
+- Fixed: when you open another project, HoneyCAD now asks if changes have not been saved yet (autosave switched off or failed).
+- Fixed: if you save while the history shows an older state, the current state is now always written to the file.
+- Fixed: the technical drawing of very large figures (from about 300,000 triangles) closed the whole program.
+- Fixed: the window froze with very large models (from about 20 m).
+- Fixed: after opening another project, the mold windows sometimes worked with the figure of the previous project. An open window of the
+  “Wall holes” add-on could even change a part there.
+- Fixed: a number you change in a generator window right before grouping now ends up in the group.
+- Fixed: an STL file with invalid numbers blocked the view after import. Such triangles are now left out.
+- Fixed: in rare cases HoneyCAD crashed when closing.
+
 0.190.1 - 2026-12-31
 - Split object: “Hollow figure” now also works for figures with many different windows. Just mark the windows and tick the box, they are cut
   out in the same step.

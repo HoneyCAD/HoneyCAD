@@ -39,7 +39,7 @@ def to_project(api, s, printer=None):
     """Session -> Objekt im Projekt. printer (colors.Printer): Mischtabelle fuer fuenf Rollen mitgeben"""
     from hc import scene as sc
     app = api.app
-    o = find(app, s.o.id)
+    o = find(app, s.o.id) if s.project in (None, api.project) else None      # (anderes Projekt offen: dort kann ein fremdes Teil dieselbe Nummer haben)
     s.drop_dust()
     U, cols = s.arrays()
     use = [(c or s.base_color, a) for c, a in s.usage()]
@@ -54,7 +54,7 @@ def to_project(api, s, printer=None):
     if o is not None and _same_form(s, o):
         api.set_mesh(o, U, colors=cols, params=par)
         return o
-    # inzwischen geloescht oder umgeformt: das Gemalte geht nicht verloren, es kommt als neues Objekt an die alte Stelle
+    # inzwischen geloescht, umgeformt oder anderes Projekt: das Gemalte geht nicht verloren, es kommt als neues Objekt an die alte Stelle
     n = sc.mesh_from_array(s.mesh.tris(), s.base_color, (s.name or T('Objekt')) + ' ' + T('bemalt'), cols)
     for k, v in par.items():
         if v is not None and k != ss.KEY_SRC:

@@ -22,7 +22,7 @@ import time
 
 import numpy as np
 
-from . import csg, scene as sc
+from . import bigmesh, csg, scene as sc
 
 SNAP_PX = 18.0           # Magnet: so nah (Bildpunkte am Bildschirm) muss eine Linie der Flaeche kommen, damit sie einrastet
 COPLANAR_DEG = 0.6       # Dreiecke, deren Normalen weniger als so viel voneinander abweichen, gehoeren zur selben ebenen Flaeche
@@ -72,6 +72,12 @@ def _entry(o):
         _CACHE.clear()
     _CACHE[id(o)] = (key, ent)
     return ent
+
+
+def vergessen():
+    """Dreiecke und Koerper der Zielobjekte freigeben (160 Byte je Dreieck; sie hielten auch geloeschte Objekte fest)"""
+    _CACHE.clear()
+    _SOLID.clear()
 
 
 def _part1by2(x):
@@ -185,8 +191,8 @@ def face(o, k):
     sub = A[sel]
     q = max(1e-6, 2e-6 * span)
     keys = np.round(sub.reshape(-1, 3) / q).astype(np.int64)
-    _u, first, inv = np.unique(keys, axis=0, return_index=True, return_inverse=True)
-    F = np.asarray(inv).reshape(-1, 3)
+    first, inv = bigmesh.uniq3(keys)
+    F = inv.reshape(-1, 3)
     V = sub.reshape(-1, 3)[first]
     m = len(F)
     if m > 1:

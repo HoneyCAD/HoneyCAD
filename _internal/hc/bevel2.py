@@ -20,6 +20,7 @@ Das Netz wird nicht mit Schneidkoerpern bearbeitet, sondern direkt umgebaut:
   6. Pruefung: geschlossen (manifold3d), keine umgeklappten Flaechen; sonst Radius verkleinern (wie Blenders "Clamp Overlap").
 """
 import math, os
+from itertools import chain
 
 import numpy as np
 
@@ -254,6 +255,41 @@ class Mesh:
         return None
 
 
+def _sliver_look(V, faces, lim):
+    """Alle Flaechen auf einmal vorsortieren -> (Nummern, die zu einer Linie zusammengefallen sein koennten, Halbkanten gegenueber ihren Kanten
+    {(a, b): [Flaechen]}). Meist sind es keine oder eine Handvoll unter Hunderttausenden; genau geprueft werden nur sie."""
+    n = np.fromiter(map(len, faces), np.int64, len(faces))
+    flat = np.fromiter(chain.from_iterable(faces), np.int64, int(n.sum()))
+    start = np.cumsum(n) - n
+    maybe = []
+    for k in np.unique(n[n >= 3]).tolist():
+        fi = np.nonzero(n == k)[0]
+        P = V[flat[start[fi][:, None] + np.arange(k)]]
+        L = np.linalg.norm(np.roll(P, -1, axis=1) - P, axis=2)
+        row, j = np.arange(len(fi)), L.argmax(axis=1)
+        ln = L[row, j]
+        a, d = P[row, j], P[row, (j + 1) % k] - P[row, j]
+        q = P[row[:, None], (j[:, None] + 2 + np.arange(k - 2)) % k] - a[:, None]
+        t = np.einsum('mij,mj->mi', q, d) / np.maximum(ln * ln, 1e-300)[:, None]
+        h = np.linalg.norm(q - t[..., None] * d[:, None], axis=2)
+        hit = ((h <= lim * (1 + 1e-9) + 1e-15) & (t > -1e-9) & (t < 1 + 1e-9)).all(axis=1)
+        hit |= (L >= (ln * (1 - 1e-9))[:, None]).sum(axis=1) > 1                     # zwei gleich lange Kanten: genau pruefen, welche gilt
+        maybe.append(fi[hit])
+    maybe = np.sort(np.concatenate(maybe)) if maybe else np.zeros(0, np.int64)
+    he = {}
+    if len(maybe):
+        nxt = np.arange(len(flat)) + 1
+        nxt[start[n > 0] + n[n > 0] - 1] = start[n > 0]
+        face = np.repeat(np.arange(len(n)), n)
+        big = len(V)
+        own = np.zeros(len(n), bool)
+        own[maybe] = True
+        own = own[face]
+        for i in np.nonzero(np.isin(flat * big + flat[nxt], flat[nxt][own] * big + flat[own]))[0].tolist():
+            he.setdefault((int(flat[i]), int(flat[nxt[i]])), []).append(int(face[i]))
+    return maybe.tolist(), he
+
+
 def _fix_slivers(V, faces, cols, fn, tol, lim=None):
     """Nach dem Zusammenlegen zu einer Linie zusammengefallene Dreiecke (dritter Punkt liegt auf der langen Kante) entfernen und
     ihren mittleren Punkt in die Nachbarflaeche jenseits der langen Kante einfuegen - wie Blenders "Merge by Distance"; das Netz
@@ -261,14 +297,12 @@ def _fix_slivers(V, faces, cols, fn, tol, lim=None):
     if lim is None:
         lim = max(tol, 0.06)              # Mikro-Streifen (z. B. 0,04 mm hohe Fase entlang einer Kante) ebenfalls aufloesen
     for _round in range(40):
-        he = {}
-        for fi, f in enumerate(faces):
-            for i in range(len(f)):
-                he.setdefault((f[i], f[(i + 1) % len(f)]), []).append(fi)
-        drop, ins, locked = set(), {}, set()
-        for fi, f in enumerate(faces):
-            if len(f) < 3 or fi in drop or fi in locked:
+        maybe, he = _sliver_look(V, faces, lim)
+        drop, ins, locked, taken = set(), {}, set(), set()
+        for fi in maybe:
+            if fi in drop or fi in locked:
                 continue
+            f = faces[fi]
             # auch Vielecke: ein zu einer Linie zusammengefallener Streifen kann durch eine vorige Runde schon mehr Ecken haben
             nf = len(f)
             P = V[f]
@@ -293,11 +327,12 @@ def _fix_slivers(V, faces, cols, fn, tol, lim=None):
                 continue
             g = he.get((b, a), [])
             g = [x for x in g if x != fi and x not in drop]
-            if len(g) != 1 or g[0] in locked or any(k[0] == g[0] for k in ins):
+            if len(g) != 1 or g[0] in locked or g[0] in taken:
                 continue
             # Nachbarflaechen an den anderen Kanten duerfen in dieser Runde nicht selbst wegfallen
             drop.add(fi)
             ins[(g[0], b, a)] = cs
+            taken.add(g[0])
             locked.add(g[0])
             path = [b] + cs + [a]
             for j in range(len(path) - 1):

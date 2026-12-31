@@ -29,6 +29,7 @@ import math
 
 import numpy as np
 
+from . import busy
 from . import drawing as dw
 from . import i18n, version
 
@@ -700,21 +701,31 @@ def visible_in(m, sec):
 
 
 # ---------------------------------------------------------------- Linien (exakt)
-def view_lines(objs, keys=('front', 'top', 'left', 'iso'), sections=None):
+def schritt(frac):
+    """Fortschritt melden; hat der Nutzer abgebrochen, endet die Zeichnung hier"""
+    if busy.tick(frac):
+        raise busy.Cancelled()
+
+
+def view_lines(objs, keys=('front', 'top', 'left', 'iso'), sections=None, echte=None):
     """Linien der Ansichten: exakt ueber OpenCascade (Hilfsprozess); sonst None. sections = {Ansicht: dict(ax, coord, sign)}:
     diese Ansichten als Schnitt (Klasse 'cut' = Raender der Schnittflaechen, keine verdeckten Kanten).
-    Geht das nicht (sehr feines Netz, Zeitueberschreitung ...): Linien aus dem Netz mit Tiefenbild (mesh_view_lines, info['mesh'],
-    ohne Schnitte) - frueher fiel dann die ganze Zeichnung auf die alte Uebersicht zurueck."""
+    Geht das nicht (feines Netz, Zeitueberschreitung ...): Linien aus dem Netz mit Tiefenbild (mesh_view_lines, info['mesh'],
+    info['cuts'] = Ansichten, die als Schnitt gelangen) - frueher fiel dann die ganze Zeichnung auf die alte Uebersicht zurueck.
+    echte = die Teile vor proxy() (mit Toleranz werden sie dort zu Netzen, ihre runden Loecher sind dann nicht mehr zu erkennen)"""
     from . import brep
     cuts = {keys.index(v): (sec['ax'], sec['coord'], sec['sign']) for v, sec in (sections or {}).items() if v in keys}
-    if _mesh_tris(objs) > POLY_HLR_MAX:                 # Vielflaechner so fein, dass OpenCascade ueber eine halbe Minute braucht
+    n, knick = _mesh_tris(objs), MESH_EDGE_DEG
+    if n > (FORM_HLR_MAX if _grundform(objs) else POLY_HLR_MAX):     # Vielflaechner so fein, dass OpenCascade viele Sekunden braucht
         res, info = None, dict(why=T('sehr feines Netz'))
+        if n <= FORM_HLR_MAX:
+            knick = EXACT_EDGE_DEG
     else:
         res, info = brep.hlr_job(objs, [VIEWS[k] for k in keys], cuts=cuts)
     if res is None:
         why = info.get('why', '')
         try:
-            res2, info2 = mesh_view_lines(objs, keys)
+            res2, info2 = mesh_view_lines(objs, keys, sections, knick, echte)
         except Exception:  # noqa
             res2 = None
         if res2 is None:
@@ -724,7 +735,15 @@ def view_lines(objs, keys=('front', 'top', 'left', 'iso'), sections=None):
     return dict(zip(keys, res)), info
 
 
-POLY_HLR_MAX = 15000       # mehr Netz-Dreiecke: Linien gleich aus dem Tiefenbild (OpenCascade braucht dafuer 30 s und mehr)
+POLY_HLR_MAX = 2000        # Zeichnung nur aus Netzen, mehr Dreiecke: Linien gleich aus dem Tiefenbild. OpenCascade: 9000 Dreiecke 6 s (Schrift in
+#                            einer verzerrten Gruppe 39 s), Tiefenbild 0.1-0.3 s. Bis 0.190.1 lag die Grenze immer bei FORM_HLR_MAX
+FORM_HLR_MAX = 15000       # Grundformen dabei: erst ab so vielen Netz-Dreiecken. Nur OpenCascade kennt ihre runden Flaechen und genauen Masse
+
+
+def _grundform(objs):
+    """Ist ein Koerper dabei, der kein Netz ist (Kugel, Zylinder, Quader ...)?"""
+    return any(_grundform(o.children) if o.kind == 'group' and o.children else o.kind not in ('mesh', 'text', 'image')
+               for o in objs if not o.hidden and not o.hole)
 
 
 def _mesh_tris(objs):
@@ -745,40 +764,151 @@ def _mesh_tris(objs):
 
 
 MESH_EDGE_DEG = 30.0       # Linien aus dem Netz: Knick, ab dem eine Netzkante als Koerperkante gezeichnet wird
+EXACT_EDGE_DEG = 12.0      # bis FORM_HLR_MAX Dreiecke: ab hier zeichnet auch OpenCascade eine Kante (brep.py), sonst fehlten flache Schraegen
 
 
-def mesh_view_lines(objs, keys=('front', 'top', 'left', 'iso')):
-    """Linien aus dem vereinigten Netz aller Teile (Loecher abgezogen) mit Tiefenbild je Ansicht (drawing.project, numpy) -
-    schnell auch fuer Hunderttausende Dreiecke. -> (je Ansicht dict(Klasse -> Linienzuege), info) oder (None, info)."""
-    from . import scene as sc
-    r = sc.evaluate_arrays(objs)
-    if r is None or not len(r[0]):
-        return None, dict(why=T('keine exakte Form'))
-    A = np.asarray(r[0], dtype=np.float64).reshape(-1, 3, 3)
-    V, Tr = dw.weld(A)
-    if not len(Tr):
-        return None, dict(why=T('Ansicht leer'))
+RUNDE_FORMEN = ('sphere', 'dome', 'torus', 'paraboloid', 'roundroof', 'rbox', 'heart', 'text')      # ihre gewoelbten Flaechen bestehen aus Facetten
+OHNE_KNICK = ('sphere', 'dome', 'torus', 'paraboloid')                                              # ... und haben selbst nirgends eine Kante
+
+
+def _runde_loecher(objs):
+    """Runde Loecher aus Grundformen (Kugel, Ring, Bohrung ...) in Weltlage, Streckung und Toleranz ihrer Gruppen eingerechnet -> je Loch
+    (kleinste Ecke, groesste Ecke, Mitte, KD-Baum ueber Normale und Abstand zur Mitte seiner Facetten, ganz ohne Knick?). Ebene Deckflaechen
+    sind nicht dabei: ihr Rand ist eine echte Kante, auch wenn er flach ist (Senkung 40/20, 3 tief: 17 Grad)"""
+    from scipy.spatial import cKDTree
+    from . import offset, scene as sc
+    out = []
+
+    def geh(o, M, t, loch, tol):
+        if o.hidden:
+            return
+        loch, par = loch or o.hole, o.params or {}
+        if o.kind == 'group' and o.children:
+            G = np.asarray(o.rot_mat(), dtype=np.float64) @ np.diag([o.flip[i] * o.size[i] / o.s0[i] for i in range(3)])
+            u = M @ (np.asarray(o.pos, dtype=np.float64) - G @ np.asarray(o.c0, dtype=np.float64)) + t
+            v = offset.clean(par.get('offs'))
+            for c in o.children:
+                geh(c, M @ G, u, loch, tol + (abs(v) if isinstance(v, float) else 0.0))
+        elif loch and (o.kind in RUNDE_FORMEN or o.kind in ROUND_KINDS and int(par.get('sides', 32) or 32) >= SMOOTH_SIDES):
+            v = offset.clean(par.get('offs'))
+            if isinstance(v, float) and o.kind not in OHNE_KNICK:      # die Toleranz rundet den Rand der Deckflaeche: Nennform, um v versetzt
+                o, tol = o.clone(), tol + abs(v)
+                o.params = {k: w for k, w in par.items() if k != 'offs'}
+                o.touch()
+            P = (np.asarray(sc.world_tri_array(o)[0], dtype=np.float64).reshape(-1, 3) @ M.T + t).reshape(-1, 3, 3)
+            lo, hi = P.min((0, 1)), P.max((0, 1))
+            n = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
+            ln = np.linalg.norm(n, axis=1)
+            ok, mitte = ln > 1e-9, (lo + hi) / 2.0
+            n = n[ok] / ln[ok, None]
+            d = np.einsum('ij,ij->i', n, P[ok, 0] - mitte)
+            if o.kind not in ('sphere', 'torus', 'rbox'):
+                q = np.linalg.inv(M @ np.asarray(o.rot_mat(), dtype=np.float64))[2]        # Richtung der Deckflaechen (Ebene z des Teils)
+                w = np.abs(n @ (q / np.linalg.norm(q))) < 1 - 1e-9
+                n, d = n[w], d[w]
+            e = np.concatenate([np.c_[n, d + s] for s in ((0.0, tol, -tol) if tol else (0.0,))])
+            if len(e):
+                out.append((lo - tol - TOL, hi + tol + TOL, mitte, cKDTree(np.r_[e, -e]), o.kind in OHNE_KNICK))
+    for o in objs:
+        geh(o, np.eye(3), np.zeros(3), False, 0.0)
+    return out
+
+
+def _mesh_topo(V, Tr, knick=MESH_EDGE_DEG, loecher=()):
+    """Kanten eines Netzes; Knicke unter knick Grad gelten als glatt (Rauschen, Facetten). Auf den runden loecher(n) (_runde_loecher) zaehlt ein
+    Knick immer erst ab MESH_EDGE_DEG (Kugel, Ring ...: gar nicht): die Facetten einer Kugelmulde stehen 18 bis 26 Grad zueinander, am Rand
+    einer flachen noch steiler, und sind keine Kanten"""
     E, t1, t2, _fixed, Nf = dw.topology(V, Tr)
     two = t2 >= 0
     dot = np.ones(len(E))
     dot[two] = np.einsum('ij,ij->i', Nf[t1[two]], Nf[t2[two]])
-    topo = (E, t1, t2, (~two) | (dot < math.cos(math.radians(MESH_EDGE_DEG))), Nf)   # Rauschen (Deformer) nicht als Kante
+    fest = (~two) | (dot < math.cos(math.radians(knick)))
+    k = np.flatnonzero(two & fest) if len(loecher) else ()
+    if len(k):
+        P = V[Tr[np.c_[t1[k], t2[k]]]].reshape(len(k), 6, 3)
+        lo, hi = P.min(1), P.max(1)                             # Huelle beider Nachbardreiecke, nach x sortiert: je Loch nur sein Abschnitt
+        x = np.argsort(lo[:, 0], kind='stable')
+        k, lo, hi = k[x], lo[x], hi[x]
+        sanft = dot[k] > math.cos(math.radians(MESH_EDGE_DEG))
+        for a, b, mitte, baum, rund in loecher:
+            u, v = np.searchsorted(lo[:, 0], (a[0], b[0]))
+            i = u + np.flatnonzero((lo[u:v] >= a).all(1) & (hi[u:v] <= b).all(1) & (rund | sanft[u:v]))
+            for t in (t1, t2):                                  # beide Nachbardreiecke muessen in Facetten dieses Lochs liegen
+                if len(i):
+                    n = Nf[t[k[i]]]
+                    d = baum.query(np.c_[n, np.einsum('ij,ij->i', n, V[Tr[t[k[i]], 0]] - mitte)], distance_upper_bound=TOL)[0]
+                    i = i[np.isfinite(d)]
+            fest[k[i]] = False
+    return E, t1, t2, fest, Nf
+
+
+def _mesh_cut(M, sec, knick=MESH_EDGE_DEG, loecher=()):
+    """Manifold M eben schneiden, das Material vor der Ebene faellt weg (sec = dict(ax, coord, sign) wie brep._section)
+    -> (V, T, Kanten, Rand (r, 2) der Schnittflaechen) oder None"""
+    ax, c, sg = int(sec['ax']), float(sec['coord']), int(sec['sign'])
+    n = [0.0, 0.0, 0.0]
+    n[ax] = -float(sg)
+    R = M.trim_by_plane(tuple(n), -sg * c)
+    if R.is_empty():
+        return None
+    me = R.to_mesh64()
+    V, Tr = dw.weld(np.asarray(me.vert_properties, dtype=np.float64)[:, :3][np.asarray(me.tri_verts, dtype=np.int64)])
+    if not len(Tr):
+        return None
+    eps = 2e-6 * max(1.0, float(np.abs(V).max()))
+    plan = (np.abs(V[:, ax] - c) < eps)[Tr].all(1)             # Dreiecke der Schnittflaeche
+    if not plan.any():
+        return None
+    E, t1, t2, fest, Nf = _mesh_topo(V, Tr, knick, loecher)
+    rand = (t2 >= 0) & (plan[t1] != plan[np.maximum(t2, 0)])
+    return V, Tr, (E, t1, t2, fest | rand, Nf), E[rand]
+
+
+def mesh_view_lines(objs, keys=('front', 'top', 'left', 'iso'), sections=None, knick=MESH_EDGE_DEG, echte=None):
+    """Linien aus dem vereinigten Netz aller Teile (Loecher abgezogen) mit Tiefenbild je Ansicht (drawing.project) - schnell auch
+    fuer Hunderttausende Dreiecke. sections wie view_lines. -> (je Ansicht dict(Klasse -> Linienzuege), info) oder (None, info)."""
+    from . import scene as sc
+    r = sc.evaluate_arrays(objs)
+    if r is None or not len(r[0]):
+        return None, dict(why=T('keine exakte Form'))
+    schritt(0.08)
+    A = np.asarray(r[0], dtype=np.float64).reshape(-1, 3, 3)
+    V, Tr = dw.weld(A)
+    if not len(Tr):
+        return None, dict(why=T('Ansicht leer'))
+    schritt(0.13)
+    loecher = _runde_loecher(echte or objs) if knick < MESH_EDGE_DEG else ()
+    topo = _mesh_topo(V, Tr, knick, loecher)
     res = 2400 if len(Tr) < 150000 else 1600
+    schritt(0.2)
+    cuts = {}
+    if sections:                                                # Schnitte: das geschlossene Netz eben schneiden
+        from . import csg
+        M = csg.manifold_from_arrays(A, np.zeros(len(A), dtype=np.int64), repair=True) if csg.HAVE_MANIFOLD else None
+        for k in keys:
+            q = _mesh_cut(M, sections[k], knick, loecher) if M is not None and k in sections else None
+            if q is not None:
+                cuts[k] = q
+        schritt(0.3)
 
     def one(k):
         x, y = _axes(k)
         R = np.asarray([x, y, VIEWS[k][0]], dtype=np.float64)
-        pr = dw.project(V, Tr, topo, R, hidden=(k != 'iso'), res=res)
+        V_, Tr_, topo_, rand = cuts.get(k) or (V, Tr, topo, None)
+        pr = dw.project(V_, Tr_, topo_, R, hidden=(k != 'iso' and rand is None), res=res)
         lo = np.asarray(pr['lo'], dtype=np.float64)
         d = dict((c, []) for c in ('vis', 'hid', 'smooth', 'smooth_hid', 'cut'))
         for c in ('vis', 'hid'):
             d[c] = [[(float(p[0] + lo[0]), float(p[1] + lo[1])) for p in pl] for pl in pr[c]]
+        if rand is not None:
+            d['cut'] = np.stack([V_[rand] @ x, V_[rand] @ y], axis=-1).tolist()
         return d
     # 0.143.0: die Ansichten gleichzeitig (numpy gibt die Sperre frei; jede Ansicht rechnet wie vorher, Linien gleich)
     from . import kerne
     out = dict(zip(keys, kerne.map_ordered(one, keys)))
+    schritt(0.65)
     mn, mx = V.min(0), V.max(0)
-    return out, dict(box=[float(v) for v in (mn[0], mn[1], mn[2], mx[0], mx[1], mx[2])], sharp=False, poly=True, mesh=True)
+    return out, dict(box=[float(v) for v in (mn[0], mn[1], mn[2], mx[0], mx[1], mx[2])], sharp=False, poly=True, mesh=True, cuts=tuple(cuts))
 
 
 def bounds_of(lines, classes=('vis', 'hid')):
@@ -2107,6 +2237,26 @@ class Paper:
         g = self.gc if soft else (self.gt if text else self.gl)
         g[self._idx(self._pts(pts))] = True
 
+    def mark_viele(self, zuege, soft=False):
+        """Wie mark fuer jeden Linienzug, aber alle auf einmal (0.191.0: die Ansicht einer Figur hat 200 000 davon)"""
+        zuege = [z for z in zuege if len(z)]
+        if not zuege:
+            return
+        g = self.gc if soft else self.gl
+        P = np.asarray([p for z in zuege for p in z], dtype=np.float64).reshape(-1, 2)
+        ende = np.cumsum([len(z) for z in zuege])
+        g[self._idx(P[np.r_[0, ende[:-1]]])] = True
+        a = np.ones(len(P), bool)
+        a[ende - 1] = False                                         # am letzten Punkt eines Zugs beginnt keine Strecke
+        a = np.flatnonzero(a)
+        D = P[a + 1] - P[a]
+        n = np.maximum(1, (np.hypot(D[:, 0], D[:, 1]) / (GRID * 0.5)).astype(np.int64))
+        i = np.repeat(np.arange(len(a)), n)
+        j = np.arange(len(i)) - np.repeat(np.cumsum(n) - n, n) + 1
+        t = j * (1.0 / n)[i]
+        t[j == n[i]] = 1.0
+        g[self._idx(P[a][i] + t[:, None] * D[i])] = True
+
     def fill(self, r, text=True):
         g = self.gt if text else self.gl
         x0, y0, x1, y1 = r
@@ -2251,8 +2401,10 @@ def scale_text(s):
 def _draw_lines(P, lines, org, s, classes):
     ox, oy = org
     for cls, width, dash in classes:
-        for pl in lines.get(cls, ()):
-            P.line([(ox + h * s, oy + v * s) for h, v in pl], width, dash)
+        zuege = [[(ox + h * s, oy + v * s) for h, v in pl] for pl in lines.get(cls, ())]
+        for pts in zuege:
+            P.line(pts, width, dash, mark=False)
+        P.mark_viele(zuege, soft=(dash is CENTER))
 
 
 def _draw_chain(P, ch, org, s, b):
@@ -2832,17 +2984,19 @@ def prepare(objs, section=True, brief_rot=False):
     objs = [o for o in objs if not o.hidden and not o.hole]
     if not objs:
         return None, None, dict(why=T('Nichts zu zeichnen'))
-    objs = [q for q in (proxy(o) for o in objs) if q is not None]
+    echte, objs = objs, [q for q in (proxy(o) for o in objs) if q is not None]
     mems, roots, notes, grounds, selrs = members(objs)
     if not mems:
         return None, None, dict(why=T('Keine Grundformen'))
     secs = plan_sections(mems, roots) if section else {}
-    lines, linfo = view_lines(objs, sections=secs)
+    lines, linfo = view_lines(objs, sections=secs, echte=echte)
     if lines is not None and linfo.get('poly') and 'iso' in lines:
         lines['iso']['smooth'] = []                        # Vielflaechner: Facettenkanten sind keine Tangentenkanten
     if lines is not None and linfo.get('mesh'):
-        secs = {}                                          # Linien aus dem Netz: ohne Schnitte
-        dz_note = T('Ansichten aus dem Netz gezeichnet (sehr feine Form) - ohne Schnitte')
+        da = {v: s for v, s in secs.items() if v in linfo.get('cuts', ())}     # Netz nicht geschlossen: diese Ansicht ungeschnitten
+        dz_note = T('Ansichten aus dem Netz gezeichnet (feine Form)') if len(da) == len(secs) else \
+            T('Ansichten aus dem Netz gezeichnet (sehr feine Form) - ohne Schnitte')
+        secs = da
     else:
         dz_note = None
     if lines is not None:
@@ -2887,11 +3041,13 @@ def build(objs, title=None, number=None, sheet='auto', scale=None, hidden=True, 
         plans = plans[:MAX_PAGES - 1]
         if brief:
             dz.notes.append(T('Lage der Merkmale gedrehter Teile: siehe Zusatzblatt (Teil ungedreht)'))
+        schritt(0.8)
         sh, info = _build_page((dz, lines, linfo), title, number, sheet, scale, hidden, material, iso)
         if sh is None:
             return None, info
         extra = []
         for objs2, sub, kind_ in plans:
+            schritt(0.85)
             try:
                 prep2 = prepare(objs2, section)
             except Exception:  # noqa
@@ -3075,6 +3231,7 @@ def export(path, objs, **kw):
     sh, info = build(objs, **kw)
     if sh is None:
         return None, info
+    schritt(0.88)
     info['bytes'] = dw.save_pdf(path, [sh] + list(getattr(sh, 'extra', []) or []))
     info['file'] = path
     return sh, info

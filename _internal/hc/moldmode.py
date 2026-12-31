@@ -59,6 +59,7 @@ SILICONE_INFO = (
      'Platin-Silikon an ihnen klebrig. Bei neuem Material erst eine kleine Probe gießen.'),
 )
 SILICONE_NOTE = 'Nach Herstellerangaben (Smooth-On, Dow) und Werkstatt-Versuchen.'
+VIER = {'1a': '%s Gussform 1a', '1b': '%s Gussform 1b', '2a': '%s Gussform 2a', '2b': '%s Gussform 2b'}      # Namen bei 4 Teilen
 
 
 class MoldMixin:
@@ -123,6 +124,7 @@ class MoldMixin:
         self._mold_state = mg.norm(st)
         t = self._mold_win = _ToolWin(self, 'Gussform', 'Geteilter Block um das Objekt - mit Rand, Steckern und Gießlöchern',
                                       'Gussform machen', self._mold_apply, self._mold_close, size=dict(hf=0.90, max_wh=1.40))
+        t.merker(_mold_mc=None, _mold_last=None)
         t.info_button(SILICONE_TITLE, SILICONE_INFO, SILICONE_NOTE)
         t.profile_setup('Gussform_positiv', 'Gussform (positiv)', lambda: dict(self._mold_state), self._mold_profile_apply,
                         lambda: mg.norm({}), pr.MOLD_KEEP)       # Profile (seit 0.133.0); Schnitte und Gießlöcher bleiben
@@ -452,9 +454,9 @@ class MoldMixin:
             if part == 'wall':
                 nm_ = '%s Gussform Außenwand' % o.name
             elif str(part).startswith('dowel'):
-                nm_ = '%s Gussform Passstift %s' % (o.name, str(part)[5:])
+                nm_ = '%s Gussform Passstift %d' % (o.name, int(str(part)[5:]))
             else:
-                nm_ = '%s Gussform %s' % (o.name, part)
+                nm_ = VIER[part] % o.name if part in VIER else '%s Gussform %d' % (o.name, int(part))
             x = sc.mesh_from_array(A, col, nm_)
             x.params = dict(getattr(x, 'params', None) or {})
             x.params['mold'] = json.dumps(dict(defn=defn, part=part, pair=pair, **sc.source_ref(o)), sort_keys=True)

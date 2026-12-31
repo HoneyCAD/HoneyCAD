@@ -1,9 +1,9 @@
 {
-  "app": "0.190.1",
+  "app": "0.191.0",
   "format": "HoneyCAD-Profil",
   "generator": "Rastscharnier",
   "name": "Standard",
-  "saved": "2026-12-31 01:23:15",
+  "saved": "2026-12-31 23:33:58",
   "settings": {
     "angle": 180.0,
     "bump": 0.7,

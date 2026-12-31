@@ -62,8 +62,8 @@ def put(api, s, new):
     """Fertige Objekte new anstelle der Figur ins Projekt setzen"""
     app = api.app
     app.push_undo()
-    i = next((k for k, q in enumerate(app.objs) if q.id == s.obj.id), None)
-    if i is None:                                                 # inzwischen geloescht: die Teile gehen nicht verloren
+    i = next((k for k, q in enumerate(app.objs) if q.id == s.obj.id and s.project in (None, api.project)), None)
+    if i is None:                                                 # inzwischen geloescht oder anderes Projekt: die Teile gehen nicht verloren
         app.objs.extend(new)
     else:
         app.objs[i:i + 1] = new

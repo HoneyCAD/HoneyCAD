@@ -130,6 +130,7 @@ class StampMixin:
         t = self._st_win = _ToolWin(self, 'Stempel', 'Stempel aus Schrift, Logo oder SVG - zum Gießen in Silikon oder ganz gedruckt',
                                     'Stempel machen',
                                     self._stamp_apply, self._stamp_close, size=dict(hf=0.90, max_wh=1.40))
+        t.merker(_st_mc=dict, _st_last=None)
         t.info_button(SILICONE_TITLE, SILICONE_INFO, SILICONE_NOTE)     # wie bei den Gussformen (seit 0.130.4, Nutzer: "Ja, einbauen")
         t.profile_setup('Stempel', 'Stempel', lambda: dict(self._st_state), self._stamp_profile_apply,
                         lambda: sp.norm({}))                     # Profile (seit 0.133.0)

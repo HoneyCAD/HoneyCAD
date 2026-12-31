@@ -7,7 +7,8 @@ Zapfen und Loch wieder zusammenstecken lassen. Von Hand im grossen Fenster, auto
 Aufbau: voxel.py (Wuerfelgitter, Spitzen), seams.py (Uebergaenge finden), body.py (Koerper, feine Naht, Trennen), cut.py (Schnittflaeche,
 Zapfen, Loch), near.py (oertlicher Ausschnitt), magic.py + marks.py + inlay.py (Magischer Pinsel), cavity.py (Hohlraum hinter Fenstern),
 farm.py (Rechenfaeden), session.py (eine Sitzung), gl.py + view.py (Grafik), window.py + tools.py + magictool.py (Fenster), commit.py
-(Uebernehmen), mcp.py (KI-Werkzeuge), texts.py (Englisch). Verfahren und Recherche: Claude-Context/WISSEN/Objekt_separieren.md."""
+(Uebernehmen), mcplist.py + mcp.py (KI-Werkzeuge), texts.py (Englisch). Verfahren und Recherche: Claude-Context/WISSEN/Objekt_separieren.md."""
+import sys
 
 _api = None
 _win = None              # offenes Fenster
@@ -15,25 +16,31 @@ _win = None              # offenes Fenster
 
 def register(api):
     global _api
-    from . import mcp
+    from . import mcplist
     from .texts import TEXTS
     _api = api
     api.add_translations(TEXTS)
     api.add_bar_button('Objekt separieren', open_selected,
                        hint='Objekt separieren (Add-on): die ausgewählte Figur in Körperteile zerlegen, die sich wieder zusammenstecken lassen')
-    mcp.register(api)
+    mcplist.register(api)
     api.on_quit(lambda: _leave(True))
+
+
+def _mcp_stop():
+    """Laufende Sitzung einer KI beenden (nur wenn mcp.py ueberhaupt schon geladen ist)"""
+    m = sys.modules.get(__name__ + '.mcp')
+    if m is not None:
+        m.stop()
 
 
 def _leave(may_stay):
     """Fenster verlassen, weil HoneyCAD beendet oder das Add-on ausgeschaltet wird: Getrenntes geht nie ungefragt verloren.
     may_stay: "Abbrechen" ist moeglich. -> False = der Nutzer will bleiben"""
     from tkinter import messagebox
-    from . import mcp
     T = _api.tr
     w = current_window()
     if w is None:
-        mcp.stop()
+        _mcp_stop()
         return True
     if w._work is not None and may_stay:                          # es wird gerade gerechnet
         w.say('Bitte noch einen Moment, es wird gerade gerechnet.')
@@ -53,12 +60,11 @@ def _leave(may_stay):
 
 def unregister(_a):
     global _win
-    from . import mcp
     _leave(False)
     if _win is not None:
         w, _win = _win, None
         w.close()
-    mcp.stop()
+    _mcp_stop()
 
 
 def current_window():

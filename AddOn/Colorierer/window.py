@@ -57,7 +57,7 @@ class PaintWin(PaintTools):
     def __init__(self, api, obj):
         from hc import ui as U
         self.api, self.app, self.U = api, api.app, U
-        self.obj, self.oid = obj, obj.id
+        self.obj, self.oid, self.project = obj, obj.id, api.project
         st = dict(DEFAULTS)
         st.update({k: v for k, v in (api.settings.get('paint') or {}).items() if k in KEPT})
         if (obj.params or {}).get('painted'):                     # schon bemalt: seine Druckart zeigen, nicht die zuletzt benutzte

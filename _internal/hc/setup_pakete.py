@@ -24,7 +24,6 @@ PAKETE = [
     ('PIL', 'pillow', 'Bilder und Text (Anzeige, Symbole, Textobjekte).', True),
     ('scipy', 'scipy', 'Mathe-Werkzeuge für Geometrie und Rundungen.', True),
     ('skimage', 'scikit-image', 'Erzeugt die glatten Oberflächen bei der Kantenabrundung.', True),
-    ('numba', 'numba', 'Beschleunigt die Rundung um ein Vielfaches (sonst Minuten statt Sekunden).', True),
     ('manifold3d', 'manifold3d', 'Schnelle, saubere Boolesche Operationen (Gruppieren, Löcher, '
                                  'Zusammenfügen) - auch bei 50+ Objekten.', False),
     ('moderngl', 'moderngl', 'Grafikkarten-Anzeige (GPU): flüssiges Arbeiten mit sehr vielen Objekten.', False),

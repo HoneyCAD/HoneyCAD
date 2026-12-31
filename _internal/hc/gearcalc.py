@@ -44,8 +44,12 @@ def _num(v, nd=2):
 
 # ---------------------------------------------------------------- Hilfen
 def union2(polys):
-    """Vereinigung vieler (auch ueberlappender) Umrisse -> CrossSection"""
-    return mf.CrossSection([np.asarray(p, dtype=np.float64).tolist() for p in polys], mf.FillRule.Positive)
+    """Vereinigung vieler (auch ueberlappender) Umrisse -> CrossSection. Erst je acht Nachbarn, dann deren Ergebnisse: Aufeinander folgende
+    Stellungen eines Werkzeugs decken sich fast ganz, alle zugleich haetten ein Vielfaches an Schnittpunkten (Schneckenrad 370 -> 90 ms)"""
+    P = [[np.asarray(p, dtype=np.float64).tolist()] for p in polys]
+    while len(P) > 8:
+        P = [[q.tolist() for q in mf.CrossSection([q for x in P[i:i + 8] for q in x], mf.FillRule.Positive).to_polygons()] for i in range(0, len(P), 8)]
+    return mf.CrossSection([q for x in P for q in x], mf.FillRule.Positive)
 
 
 def union3(parts):
@@ -381,6 +385,17 @@ def radial(cs, th):
         return abs(float(np.dot(p[:, 0], np.roll(p[:, 1], -1)) - np.dot(p[:, 1], np.roll(p[:, 0], -1))))
     A = np.asarray(max(polys, key=area), dtype=np.float64)
     E = np.roll(A, -1, axis=0) - A
+    h = (th[-1] - th[0]) / 2.0 + 1e-6
+    if h < 3.0:                                                  # nur die Kanten, die in diesem Winkel liegen
+        w = np.arctan2(A[:, 1], A[:, 0]) - (th[0] + th[-1]) / 2.0
+        w -= 2.0 * PI * np.round(w / (2.0 * PI))
+        dw = np.roll(w, -1) - w
+        dw -= 2.0 * PI * np.round(dw / (2.0 * PI))
+        lo, hi = w + np.minimum(dw, 0.0), w + np.maximum(dw, 0.0)
+        near = ((lo <= h) & (hi >= -h)) | (lo + 2.0 * PI <= h) | (hi - 2.0 * PI >= -h)
+        A, E = A[near], E[near]
+        if not len(A):
+            return out
     cae = A[:, 0] * E[:, 1] - A[:, 1] * E[:, 0]
     U = np.stack([np.cos(th), np.sin(th)], axis=1)
     for i0 in range(0, len(th), 512):
@@ -716,7 +731,8 @@ def hypoid(d):
     body = d.get('body', 3.0)
     z_bot = (-Ao * cg - hf_g * sg) - body
 
-    def make_gear(ha, hf, w0, e_in, e_out, bore_d):
+    def make_gear(ha, hf, w0, e_in, e_out, bore_d, reach=PI):
+        """reach: nur die Luecken schneiden, die in diesem Winkel um die x-Achse liegen, auch noch um eine Teilung weitergedreht"""
         def pt(A, h):
             return (A * sg + h * cg, -A * cg + h * sg)
         A1, A2 = Ai - e_in, Ao + e_out
@@ -732,7 +748,10 @@ def hypoid(d):
         lc = min(dg * math.tan(psi) * 1.4 + 3.0 * w0 + 2.0, 0.9 * rc * math.cos(psi))
         box = mf.Manifold.cube((2.0 * dg, 2.0 * lc, hf + top + 2.0), True).translate((0.0, 0.0, (top - hf) / 2.0)).transform(frame(g0, c0, n0, M0))
         slot = ringc ^ box
-        return blank - union3([slot.rotate((0.0, 0.0, 360.0 * j / zg)) for j in range(zg)])
+        V = np.asarray(slot.to_mesh64().vert_properties)
+        w = np.arctan2(V[:, 1], V[:, 0]) * zg / (2.0 * PI)       # Luecke 0 von - bis, in Teilungen
+        j0, j1 = math.ceil(-reach * zg / (2.0 * PI) - w.max() - 1.0), math.floor(reach * zg / (2.0 * PI) - w.min())
+        return blank - union3([slot.rotate((0.0, 0.0, 360.0 * j / zg)) for j in (range(zg) if j1 - j0 >= zg else range(j0, j1 + 1))])
 
     w0 = PI * mmn / 2.0
     which = d.get('parts', 'both')
@@ -754,20 +773,18 @@ def hypoid(d):
         rmax = max(rb_at(x_i), rb_at(x_o))
         e_in = min(Ai * (1.0 - math.cos(th)) + 2.5 * mmn + 0.5, Ai - 1.0)
         e_out = (math.hypot(x_o, abs(E) + rmax) - Ao * sg) / sg + 2.0 * mmn
-        Gc = make_gear(ha_g + cl, hf_c, w0 - dw, e_in, e_out, 0.0)
-        dbg = Gc.translate((0.0, 0.0, lift))
-        boxw = mf.Manifold.cube((x_o - x_i + 2.0, 2.0 * rmax + 2.0, 2.0 * rmax + 2.0), True).translate(((x_o + x_i) / 2.0, E, z0))
+        Gc = make_gear(ha_g + cl, hf_c, w0 - dw, e_in, e_out, 0.0, math.atan2(rmax + 1.0 + abs(E), x_i))
+        near = mf.CrossSection.square((2.0 * rmax + 2.0, 2.0 * rmax + 2.0), True)
         W2L = [[0.0, 1.0, 0.0, -E], [0.0, 0.0, 1.0, -z0], [1.0, 0.0, 0.0, 0.0]]
         K = q['hob']
         tools = []
         for k in range(K):                                       # das Tellerrad in K Stellungen ueber eine Zahnteilung des Ritzels
             php = 2.0 * PI / zp * k / K
-            c_ = Gc.rotate((0.0, 0.0, math.degrees(php / u))) ^ boxw
-            tools.append(c_.transform(W2L).rotate((0.0, 0.0, -math.degrees(php))))
+            tools.append((Gc.rotate((0.0, 0.0, math.degrees(php / u))).transform(W2L), -math.degrees(php)))
         disc = mf.CrossSection.circle(rmax, 16 * zp)
         secs = []
         for h in _levels(x_i, x_o, {0: 1.4, 1: 1.0, 2: 0.7, 3: 0.45}[fine] * max(1.0, mmn / 1.5)):
-            cut = [t_.slice(float(h)) for t_ in tools]
+            cut = [(t_.slice(float(h)) ^ near).rotate(a_) for t_, a_ in tools]      # (erst im Schnitt begrenzt: im Raum kostete das 200 ms)
             cut = [c_ for c_ in cut if not c_.is_empty()]
             if not cut:
                 raise MechError(T('Das Ritzel ließ sich nicht aufbauen (das Tellerrad erreicht es nicht).'))
@@ -792,5 +809,4 @@ def hypoid(d):
              (T('Wälzradius des Ritzels in Zahnmitte'), _num(rp) + ' mm')]
     if Eabs < 1e-6:
         notes.append(T('Achsversatz 0: das ist ein Spiralkegelrad-Paar (die Achsen schneiden sich).'))
-    return dict(parts=parts, notes=notes, facts=facts, E=E, z0=z0 + lift, theta=math.degrees(th), rp=rp, u=u,
-                dbg=locals().get('dbg'))
+    return dict(parts=parts, notes=notes, facts=facts, E=E, z0=z0 + lift, theta=math.degrees(th), rp=rp, u=u)

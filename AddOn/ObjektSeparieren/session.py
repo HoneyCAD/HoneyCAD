@@ -163,6 +163,8 @@ def ease(body, M, scale=1.0, step=0.4, most=12.0, look=None):
 
 
 class Session(Marks):
+    project = None                                                 # Nummer des Projekts, zu dem obj gehoert (api.project)
+
     def __init__(self, obj, options=None, later=False):
         """later: das Modell erst in start() lesen (Fenster: bis loaded gibt es noch keine Figuren)"""
         self.obj, self.name = obj, obj.name or ''

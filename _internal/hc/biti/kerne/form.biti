@@ -1,0 +1,146 @@
+# HoneyCAD - Copyright (C) 2026 The HoneyCAD Authors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Licensed under the GNU GPL v3 or later with the HoneyCAD add-on exception (see LICENSE and ADDON-EXCEPTION.md).
+# Kerne zum Verformen fertiger Netze, Punkt fuer Punkt. Dieselbe Rechnung wie hc/formdeform.py (deform_mm) und hc/alongdeform.py.
+
+formel linie(strecke, lang, voll, ende, ks, kh)            # quadratische Bezier-Linie von (0, voll) nach (lang, ende), Kontrollpunkt (ks, kh)
+    s  = kleiner(groesser(strecke, 0), lang)
+    a  = lang - 2 * ks
+    b  = 2 * ks
+    w  = wurzel(groesser(b * b + 4 * a * s, 0))
+    t1 = (w - b) / (2 * a)
+    tk = wenn t1 >= -1e-9 und t1 <= 1.000000001 dann t1 sonst (-b - w) / (2 * a)
+    tg = wenn b > 1e-12 mm dann s / b sonst s / lang         # Kontrollpunkt genau in der Mitte: die Strecke ist der Kurvenwert
+    t  = kleiner(groesser(wenn betrag(a) < 1e-9 * lang dann tg sonst tk, 0), 1)
+    u  = 1 - t
+    gib u * u * voll + 2 * u * t * kh + t * t * ende
+
+kartusche verformen
+    titel  Verjuengen, Verdrehen und Neigen nach der Hoehe; Ergebnis in Anteilen der Masse
+gegeben
+    ecken  : ort f32 oder f64 [punkte]
+    lage   : abbildung                                       # bringt die Punkte in mm, Mitte im Ursprung
+    masse  : weg                                             # Laenge, Breite, Hoehe
+    oben   : richtung                                        # Faktoren fuer Laenge und Breite oben (dritte Zahl: unbenutzt)
+    unten  : richtung                                        # ... und unten
+    winkel : zahl                                            # Verdrehung der Oberseite, Bogenmass
+    schub  : weg                                             # Versatz der Oberseite
+rechne in f64, je i aus punkte
+    p = lage(ecken[i])
+    t = kleiner(groesser((p.z + masse.z / 2) / masse.z, 0), 1)
+    x = p.x * (unten.x + (oben.x - unten.x) * t)
+    y = p.y * (unten.y + (oben.y - unten.y) * t)
+    k = kreis(winkel * t)
+    u = x * k.x - y * k.y + schub.x * t
+    v = x * k.y + y * k.x + schub.y * t
+liefert
+    form[i] : f32 = weg(u / masse.x + 0, v / masse.y + 0, p.z / masse.z + 0)
+probe                                                        # oben halb so lang, eine Vierteldrehung, 1 mm nach rechts
+    ecken  = [[0.5, 0.5, -0.5], [0.5, 0.5, 0.5], [0.5, 0, 0]]
+    lage   = [4, 0, 0, 0, 0, 2, 0, 0, 0, 0, 10, 0]
+    masse  = [4, 2, 10]
+    oben   = [0.5, 1, 1]
+    unten  = [1, 1, 1]
+    winkel = 1.5707963267948966
+    schub  = [1, 0, 0]
+    form ist [[0.5, 0.5, -0.5], [0, 0.5, 0.5], [0.3901650429, 0.5303300859, 0]]
+
+kartusche laengs
+    titel  Gefaelle in der Laenge, abgesenkte Seiten und Zulaufen; Strecken zaehlen ab "ab" in Richtung "zu"
+gegeben
+    ecken     : ort f32 oder f64 [punkte]
+    lage      : abbildung
+    boden     : mm                                           # Hoehe der Unterseite
+    hoch      : mm                                           # volle Hoehe
+    mindest   : mm                                           # so viel Hoehe bleibt
+    gefaelle  : wahr
+    mitte_zu  : wahr                                         # das Gefaelle laeuft von der Mitte nach beiden Seiten
+    g_ab      : ort
+    g_zu      : richtung
+    g_lang    : mm
+    g_ende    : mm
+    g_ks      : mm
+    g_kh      : mm
+    seiten    : wahr
+    s_ab      : ort
+    s_zu      : richtung
+    s_lang    : mm
+    s_ende    : mm
+    s_ks      : mm
+    s_kh      : mm
+    zulauf    : wahr
+    laengs_x  : wahr                                         # laeuft entlang X zu, schmaler wird Y
+    z_ab      : ort
+    z_zu      : richtung
+    z_beginn  : mm
+    z_mitte   : ort
+    z_lang    : mm
+    z_voll    : mm
+    z_ende    : mm
+    z_ks      : mm
+    z_kh      : mm
+rechne in f64, je i aus punkte
+    p  = lage(ecken[i])
+    g0 = punkt(p - g_ab, g_zu)
+    g  = linie(wenn mitte_zu dann betrag(g0) sonst g0, g_lang, hoch, g_ende, g_ks, g_kh)
+    s  = linie(betrag(punkt(p - s_ab, s_zu)), s_lang, hoch, s_ende, s_ks, s_kh)
+    h  = groesser(wenn gefaelle und seiten dann g + s - hoch sonst wenn gefaelle dann g sonst s, mindest)
+    z  = wenn gefaelle oder seiten dann boden + (p.z - boden) * (h / hoch) sonst p.z
+    w  = punkt(p - z_ab, z_zu)
+    b  = wenn w <= z_beginn dann z_voll sonst linie(w - z_beginn, z_lang, z_voll, z_ende, z_ks, z_kh)
+    f  = b / z_voll
+    x  = wenn zulauf und nicht laengs_x dann z_mitte.x + (p.x - z_mitte.x) * f sonst p.x
+    y  = wenn zulauf und laengs_x dann z_mitte.y + (p.y - z_mitte.y) * f sonst p.y
+liefert
+    form[i] : f64 = ort(x, y, z)
+probe                                                        # Quader 2 x 10 x 4: hinten halb so hoch, laeuft auf 1 mm zu
+    ecken     = [[1, -5, 4], [1, 5, 4], [1, 0, 4], [-1, 5, 0]]
+    lage      = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]
+    boden     = 0
+    hoch      = 4
+    mindest   = 0.2
+    gefaelle  = 1
+    mitte_zu  = 0
+    g_ab      = [-1, -5, 0]
+    g_zu      = [0, 1, 0]
+    g_lang    = 10
+    g_ende    = 2
+    g_ks      = 5
+    g_kh      = 3
+    seiten    = 0
+    s_ab      = [0, 0, 0]
+    s_zu      = [1, 0, 0]
+    s_lang    = 1
+    s_ende    = 4
+    s_ks      = 0.5
+    s_kh      = 4
+    zulauf    = 1
+    laengs_x  = 0
+    z_ab      = [-1, -5, 0]
+    z_zu      = [0, 1, 0]
+    z_beginn  = 0
+    z_mitte   = [0, 0, 2]
+    z_lang    = 10
+    z_voll    = 1
+    z_ende    = 0.5
+    z_ks      = 5
+    z_kh      = 0.75
+    form ist [[1, -5, 4], [0.5, 5, 2], [0.75, 0, 3], [-0.5, 5, 0]]
+
+kartusche zusammengefallen
+    titel  Dreiecke, bei denen zwei Ecken derselbe Punkt sind
+gegeben
+    ecken : ort f32 oder f64 [dreiecke, 3]
+rechne in f64, je d aus dreiecke
+    a = ecken[d, 0]
+    b = ecken[d, 1]
+    c = ecken[d, 2]
+    ab = a.x == b.x und a.y == b.y und a.z == b.z
+    bc = b.x == c.x und b.y == c.y und b.z == c.z
+    ca = c.x == a.x und c.y == a.y und c.z == a.z
+    gilt ab oder bc oder ca
+liefert
+    zahl = anzahl
+probe
+    ecken = [[[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[1, 2, 3], [4, 5, 6], [1, 2, 3]], [[0, 0, 0], [1, 1, 1], [2, 2, 2]]]
+    zahl ist 1

@@ -13,6 +13,13 @@ import tkinter
 import tkinter.font
 
 LATER = collections.deque()
+FENSTER = []
+
+
+def halten(app):
+    """Den Tcl-Interpreter eines Hauptfensters nie freigeben: faende die Speicherbereinigung ihn nach dem Schliessen in einem Rechenfaden,
+    bricht Tcl das ganze Programm ab ("Tcl_AsyncDelete: async handler deleted by the wrong thread", 0.191.0)"""
+    FENSTER.append(app.tk)
 
 
 def _guard(cls):
@@ -21,7 +28,11 @@ def _guard(cls):
         return
 
     def __del__(self):
-        if threading.current_thread() is threading.main_thread():
+        try:
+            haupt = threading.current_thread() is threading.main_thread()
+        except AttributeError:                       # Programmende: Python hat seine Module schon geleert, Tk ist weg
+            return
+        if haupt:
             old(self)
         else:
             LATER.append((old, self))

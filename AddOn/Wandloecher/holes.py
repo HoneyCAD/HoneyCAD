@@ -779,9 +779,8 @@ def _key(fp, size, s):
 
 def _put(key, val):
     _CACHE[key] = val
-    if len(_CACHE) > 12:
-        for k in list(_CACHE)[:4]:
-            _CACHE.pop(k, None)
+    while len(_CACHE) > 12 and sum(0 if v[0] is None else len(v[0]) for v in _CACHE.values()) > 600000:      # viele kleine duerfen bleiben (0.191.0)
+        _CACHE.pop(next(iter(_CACHE)), None)
 
 
 def apply(o, base):

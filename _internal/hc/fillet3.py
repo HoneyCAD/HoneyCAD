@@ -6,24 +6,24 @@ alles, was die Kugel nicht erreicht, wird entfernt. Es wird nichts hinzugefuegt 
 verschwinden von selbst, uebrig bleibt eine saubere Rundung.
 
 Umsetzung ueber ein Abstandsfeld nur im Bereich um die scharfen Kanten:
-  1. exakte Tiefe delta(x) (innen positiv) auf einem feinen Gitter (numba, Dreiecksabstand),
+  1. exakte Tiefe delta(x) (innen positiv) auf einem feinen Gitter (Dreiecksabstand),
   2. M(x) = max delta ueber die Kugel um x (Stichproben + exakte Gradientenrichtung, trilinear interpoliert),
   3. Opening O = {M >= r}; Feld psi = r - M, flache Flaechen bleiben exakt (psi = -delta),
   4. Marching Cubes -> Ersatzkoerper fuer den Kantenbereich, der mit dem Original verrechnet wird.
+Die Massenrechnungen (1, 2 und das Schieben auf die exakte Rundung) macht rust/hc_rust/src/knete.rs.
 Liefert None, wenn etwas nicht klappt (dann rechnet der Aufrufer mit dem alten Verfahren)."""
 import math
 import os
 
 import numpy as np
 
-from . import csg
+from . import csg, rustcore
 from . import fillet as F
 
 try:
-    from numba import njit, prange
     from scipy import ndimage
     from skimage import measure
-    HAVE = csg.HAVE_MANIFOLD
+    HAVE = csg.HAVE_MANIFOLD and hasattr(rustcore.R, 'Knete')
 except Exception:      # pragma: no cover
     HAVE = False
 
@@ -36,625 +36,6 @@ MAX_TRIS_TOTAL = int(os.environ.get('HC_MAXTRISTOT', '200000'))
 MAX_TRIS = int(os.environ.get('HC_MAXTRIS', '220000'))
 MAX_VOX = float(os.environ.get('HC_MAXVOX', '8e6'))  # max. Voxel je Bereich
 N_DIR = int(os.environ.get('HC_NDIR', '256'))
-
-
-if HAVE:
-    @njit(cache=True, fastmath=True)
-    def _closest(px, py, pz, t, i):
-        ax, ay, az = t[i, 0, 0], t[i, 0, 1], t[i, 0, 2]
-        bx, by, bz = t[i, 1, 0], t[i, 1, 1], t[i, 1, 2]
-        cx, cy, cz = t[i, 2, 0], t[i, 2, 1], t[i, 2, 2]
-        abx, aby, abz = bx - ax, by - ay, bz - az
-        acx, acy, acz = cx - ax, cy - ay, cz - az
-        apx, apy, apz = px - ax, py - ay, pz - az
-        d1 = abx * apx + aby * apy + abz * apz
-        d2 = acx * apx + acy * apy + acz * apz
-        if d1 <= 0.0 and d2 <= 0.0:
-            return ax, ay, az
-        bpx, bpy, bpz = px - bx, py - by, pz - bz
-        d3 = abx * bpx + aby * bpy + abz * bpz
-        d4 = acx * bpx + acy * bpy + acz * bpz
-        if d3 >= 0.0 and d4 <= d3:
-            return bx, by, bz
-        vc = d1 * d4 - d3 * d2
-        if vc <= 0.0 and d1 >= 0.0 and d3 <= 0.0:
-            v = d1 / (d1 - d3)
-            return ax + v * abx, ay + v * aby, az + v * abz
-        cpx, cpy, cpz = px - cx, py - cy, pz - cz
-        d5 = abx * cpx + aby * cpy + abz * cpz
-        d6 = acx * cpx + acy * cpy + acz * cpz
-        if d6 >= 0.0 and d5 <= d6:
-            return cx, cy, cz
-        vb = d5 * d2 - d1 * d6
-        if vb <= 0.0 and d2 >= 0.0 and d6 <= 0.0:
-            w = d2 / (d2 - d6)
-            return ax + w * acx, ay + w * acy, az + w * acz
-        va = d3 * d6 - d5 * d4
-        if va <= 0.0 and (d4 - d3) >= 0.0 and (d5 - d6) >= 0.0:
-            w = (d4 - d3) / ((d4 - d3) + (d5 - d6))
-            return bx + w * (cx - bx), by + w * (cy - by), bz + w * (cz - bz)
-        den = 1.0 / (va + vb + vc)
-        v = vb * den
-        w = vc * den
-        return ax + abx * v + acx * w, ay + aby * v + acy * w, az + abz * v + acz * w
-
-    @njit(cache=True)
-    def _build_cells(tris, ox, oy, oz, cs, cx, cy, cz, maxd):
-        T = tris.shape[0]
-        ncell = cx * cy * cz
-        counts = np.zeros(ncell + 1, dtype=np.int64)
-        for pass_ in range(2):
-            if pass_ == 1:
-                start = np.zeros(ncell + 1, dtype=np.int64)
-                for c in range(ncell):
-                    start[c + 1] = start[c] + counts[c]
-                items = np.empty(start[ncell], dtype=np.int32)
-                fill = np.zeros(ncell, dtype=np.int64)
-            for i in range(T):
-                x0 = min(tris[i, 0, 0], min(tris[i, 1, 0], tris[i, 2, 0])) - maxd
-                x1 = max(tris[i, 0, 0], max(tris[i, 1, 0], tris[i, 2, 0])) + maxd
-                y0 = min(tris[i, 0, 1], min(tris[i, 1, 1], tris[i, 2, 1])) - maxd
-                y1 = max(tris[i, 0, 1], max(tris[i, 1, 1], tris[i, 2, 1])) + maxd
-                z0 = min(tris[i, 0, 2], min(tris[i, 1, 2], tris[i, 2, 2])) - maxd
-                z1 = max(tris[i, 0, 2], max(tris[i, 1, 2], tris[i, 2, 2])) + maxd
-                ix0 = max(0, int(math.floor((x0 - ox) / cs)))
-                ix1 = min(cx - 1, int(math.floor((x1 - ox) / cs)))
-                iy0 = max(0, int(math.floor((y0 - oy) / cs)))
-                iy1 = min(cy - 1, int(math.floor((y1 - oy) / cs)))
-                iz0 = max(0, int(math.floor((z0 - oz) / cs)))
-                iz1 = min(cz - 1, int(math.floor((z1 - oz) / cs)))
-                for ix in range(ix0, ix1 + 1):
-                    for iy in range(iy0, iy1 + 1):
-                        for iz in range(iz0, iz1 + 1):
-                            c = (ix * cy + iy) * cz + iz
-                            if pass_ == 0:
-                                counts[c] += 1
-                            else:
-                                items[start[c] + fill[c]] = i
-                                fill[c] += 1
-        for c in range(ncell):
-            a0 = start[c]
-            a1 = start[c + 1]
-            if a1 - a0 > 1:
-                iz_ = c % cz
-                iy_ = (c // cz) % cy
-                ix_ = c // (cz * cy)
-                mx = ox + (ix_ + 0.5) * cs
-                my = oy + (iy_ + 0.5) * cs
-                mz = oz + (iz_ + 0.5) * cs
-                keys = np.empty(a1 - a0)
-                for k in range(a0, a1):
-                    i = items[k]
-                    ccx = (tris[i, 0, 0] + tris[i, 1, 0] + tris[i, 2, 0]) / 3.0
-                    ccy = (tris[i, 0, 1] + tris[i, 1, 1] + tris[i, 2, 1]) / 3.0
-                    ccz = (tris[i, 0, 2] + tris[i, 1, 2] + tris[i, 2, 2]) / 3.0
-                    keys[k - a0] = (ccx - mx) ** 2 + (ccy - my) ** 2 + (ccz - mz) ** 2
-                order = np.argsort(keys)
-                tmp = items[a0:a1].copy()
-                for k in range(a1 - a0):
-                    items[a0 + k] = tmp[order[k]]
-        return start, items
-
-    @njit(cache=True, parallel=True, fastmath=True)
-    def _delta_kernel(ox, oy, oz, h, nx, ny, nz, cs, cx, cy, cz, start, items, tris, nrm, cen, rad, maxd):
-        out = np.full((nx, ny, nz), np.nan, dtype=np.float32)
-        for ix in prange(nx):
-            for iy in range(ny):
-                last = -1
-                for iz in range(nz):
-                    px = ox + ix * h
-                    py = oy + iy * h
-                    pz = oz + iz * h
-                    cxi = min(cx - 1, max(0, int((px - ox) / cs)))
-                    cyi = min(cy - 1, max(0, int((py - oy) / cs)))
-                    czi = min(cz - 1, max(0, int((pz - oz) / cs)))
-                    c = (cxi * cy + cyi) * cz + czi
-                    s0 = start[c]
-                    s1 = start[c + 1]
-                    if s1 == s0:
-                        continue
-                    best = 1e30
-                    if last >= 0:
-                        qx, qy, qz = _closest(px, py, pz, tris, last)
-                        best = (px - qx) ** 2 + (py - qy) ** 2 + (pz - qz) ** 2
-                    bi = last
-                    for k in range(s0, s1):
-                        i = items[k]
-                        dx = px - cen[i, 0]
-                        dy = py - cen[i, 1]
-                        dz = pz - cen[i, 2]
-                        dcn = math.sqrt(dx * dx + dy * dy + dz * dz) - rad[i]
-                        if dcn > 0.0 and dcn * dcn >= best:
-                            continue
-                        qx, qy, qz = _closest(px, py, pz, tris, i)
-                        d2 = (px - qx) ** 2 + (py - qy) ** 2 + (pz - qz) ** 2
-                        if d2 < best:
-                            best = d2
-                            bi = i
-                    last = bi
-                    if best > maxd * maxd:
-                        continue
-                    inside = True
-                    lim = best * (1.0 + 1e-7) + 1e-14
-                    limd = math.sqrt(lim)
-                    for k in range(s0, s1):
-                        i = items[k]
-                        dx = px - cen[i, 0]
-                        dy = py - cen[i, 1]
-                        dz = pz - cen[i, 2]
-                        dcn = math.sqrt(dx * dx + dy * dy + dz * dz) - rad[i]
-                        if dcn > limd:
-                            continue
-                        qx, qy, qz = _closest(px, py, pz, tris, i)
-                        d2 = (px - qx) ** 2 + (py - qy) ** 2 + (pz - qz) ** 2
-                        if d2 <= lim:
-                            dt = (px - qx) * nrm[i, 0] + (py - qy) * nrm[i, 1] + (pz - qz) * nrm[i, 2]
-                            if dt > 1e-9 * (1.0 + math.sqrt(best)):
-                                inside = False
-                    d = math.sqrt(best)
-                    out[ix, iy, iz] = d if inside else -d
-        return out
-
-    @njit(cache=True, fastmath=True)
-    def _tri_interp(f, ox, oy, oz, h, x, y, z):
-        nx, ny, nz = f.shape
-        gx = (x - ox) / h
-        gy = (y - oy) / h
-        gz = (z - oz) / h
-        if gx < 0.0:
-            gx = 0.0
-        if gy < 0.0:
-            gy = 0.0
-        if gz < 0.0:
-            gz = 0.0
-        if gx > nx - 1.001:
-            gx = nx - 1.001
-        if gy > ny - 1.001:
-            gy = ny - 1.001
-        if gz > nz - 1.001:
-            gz = nz - 1.001
-        i = int(gx)
-        j = int(gy)
-        k = int(gz)
-        fx = gx - i
-        fy = gy - j
-        fz = gz - k
-        c00 = f[i, j, k] * (1 - fx) + f[i + 1, j, k] * fx
-        c10 = f[i, j + 1, k] * (1 - fx) + f[i + 1, j + 1, k] * fx
-        c01 = f[i, j, k + 1] * (1 - fx) + f[i + 1, j, k + 1] * fx
-        c11 = f[i, j + 1, k + 1] * (1 - fx) + f[i + 1, j + 1, k + 1] * fx
-        c0 = c00 * (1 - fy) + c10 * fy
-        c1 = c01 * (1 - fy) + c11 * fy
-        return c0 * (1 - fz) + c1 * fz
-
-
-    @njit(cache=True, fastmath=True)
-    def _exact_delta(px, py, pz, ox, oy, oz, cs, cx, cy, cz, start, items, tris, nrm, cen, rad, maxd, fallback):
-        cxi = min(cx - 1, max(0, int((px - ox) / cs)))
-        cyi = min(cy - 1, max(0, int((py - oy) / cs)))
-        czi = min(cz - 1, max(0, int((pz - oz) / cs)))
-        c = (cxi * cy + cyi) * cz + czi
-        s0 = start[c]
-        s1 = start[c + 1]
-        if s1 == s0:
-            return fallback
-        best = 1e30
-        for k in range(s0, s1):
-            i = items[k]
-            dx = px - cen[i, 0]
-            dy = py - cen[i, 1]
-            dz = pz - cen[i, 2]
-            dcn = math.sqrt(dx * dx + dy * dy + dz * dz) - rad[i]
-            if dcn > 0.0 and dcn * dcn >= best:
-                continue
-            qx, qy, qz = _closest(px, py, pz, tris, i)
-            d2 = (px - qx) ** 2 + (py - qy) ** 2 + (pz - qz) ** 2
-            if d2 < best:
-                best = d2
-        if best > maxd * maxd:
-            return fallback
-        inside = True
-        lim = best * (1.0 + 1e-7) + 1e-14
-        limd = math.sqrt(lim)
-        for k in range(s0, s1):
-            i = items[k]
-            dx = px - cen[i, 0]
-            dy = py - cen[i, 1]
-            dz = pz - cen[i, 2]
-            dcn = math.sqrt(dx * dx + dy * dy + dz * dz) - rad[i]
-            if dcn > limd:
-                continue
-            qx, qy, qz = _closest(px, py, pz, tris, i)
-            d2 = (px - qx) ** 2 + (py - qy) ** 2 + (pz - qz) ** 2
-            if d2 <= lim:
-                dt = (px - qx) * nrm[i, 0] + (py - qy) * nrm[i, 1] + (pz - qz) * nrm[i, 2]
-                if dt > 1e-9 * (1.0 + math.sqrt(best)):
-                    inside = False
-        d = math.sqrt(best)
-        return d if inside else -d
-
-
-    @njit(cache=True, fastmath=True)
-    def _exact_delta_grad(px, py, pz, ox, oy, oz, cs, cx, cy, cz, start, items, tris, nrm, cen, rad, maxd):
-        """Exakte Tiefe + Gradient (zeigt nach innen). Rueckgabe (d, gx, gy, gz, ok)."""
-        cxi = min(cx - 1, max(0, int((px - ox) / cs)))
-        cyi = min(cy - 1, max(0, int((py - oy) / cs)))
-        czi = min(cz - 1, max(0, int((pz - oz) / cs)))
-        c = (cxi * cy + cyi) * cz + czi
-        s0 = start[c]
-        s1 = start[c + 1]
-        if s1 == s0:
-            return 0.0, 0.0, 0.0, 1.0, False
-        best = 1e30
-        bqx = 0.0
-        bqy = 0.0
-        bqz = 0.0
-        for k in range(s0, s1):
-            i = items[k]
-            dx = px - cen[i, 0]
-            dy = py - cen[i, 1]
-            dz = pz - cen[i, 2]
-            dcn = math.sqrt(dx * dx + dy * dy + dz * dz) - rad[i]
-            if dcn > 0.0 and dcn * dcn >= best:
-                continue
-            qx, qy, qz = _closest(px, py, pz, tris, i)
-            d2 = (px - qx) ** 2 + (py - qy) ** 2 + (pz - qz) ** 2
-            if d2 < best:
-                best = d2
-                bqx = qx
-                bqy = qy
-                bqz = qz
-        if best > maxd * maxd or best < 1e-18:
-            return 0.0, 0.0, 0.0, 1.0, False
-        inside = True
-        lim = best * (1.0 + 1e-7) + 1e-14
-        limd = math.sqrt(lim)
-        for k in range(s0, s1):
-            i = items[k]
-            dx = px - cen[i, 0]
-            dy = py - cen[i, 1]
-            dz = pz - cen[i, 2]
-            dcn = math.sqrt(dx * dx + dy * dy + dz * dz) - rad[i]
-            if dcn > limd:
-                continue
-            qx, qy, qz = _closest(px, py, pz, tris, i)
-            d2 = (px - qx) ** 2 + (py - qy) ** 2 + (pz - qz) ** 2
-            if d2 <= lim:
-                dt = (px - qx) * nrm[i, 0] + (py - qy) * nrm[i, 1] + (pz - qz) * nrm[i, 2]
-                if dt > 1e-9 * (1.0 + math.sqrt(best)):
-                    inside = False
-        d = math.sqrt(best)
-        sg = 1.0 if inside else -1.0
-        return (d if inside else -d), sg * (px - bqx) / d, sg * (py - bqy) / d, sg * (pz - bqz) / d, True
-
-    @njit(cache=True, fastmath=True)
-    def _best_ball(x, y, z, d0, gx, gy, gz, delta, ox, oy, oz, h, r, dirs, cs, cx, cy, cz, start, items, tris, nrm,
-                   cen, rad, maxd, exact_always):
-        """Beste Kugelposition y = x + r*b im Ball um x (max. Tiefe M). Rueckgabe (M, bx, by, bz)."""
-        nd = dirs.shape[0]
-        M = d0
-        bx = 0.0
-        by = 0.0
-        bz = 1.0
-        gl = math.sqrt(gx * gx + gy * gy + gz * gz)
-        if gl > 1e-6:
-            gx /= gl
-            gy /= gl
-            gz /= gl
-            v = _tri_interp(delta, ox, oy, oz, h, x + r * gx, y + r * gy, z + r * gz)
-            if v > M:
-                M = v
-                bx = gx
-                by = gy
-                bz = gz
-        for k in range(nd):
-            v = _tri_interp(delta, ox, oy, oz, h, x + r * dirs[k, 0], y + r * dirs[k, 1], z + r * dirs[k, 2])
-            if v > M:
-                M = v
-                bx = dirs[k, 0]
-                by = dirs[k, 1]
-                bz = dirs[k, 2]
-        if M > d0:
-            for sc in (0.10, 0.04, 0.015):
-                if abs(bx) < 0.9:
-                    ux, uy, uz = 0.0, -bz, by
-                else:
-                    ux, uy, uz = bz, 0.0, -bx
-                ul = math.sqrt(ux * ux + uy * uy + uz * uz) + 1e-12
-                ux /= ul
-                uy /= ul
-                uz /= ul
-                wx = by * uz - bz * uy
-                wy = bz * ux - bx * uz
-                wz = bx * uy - by * ux
-                cbx, cby, cbz = bx, by, bz
-                for q in range(8):
-                    ang = q * 0.7853981633974483
-                    tx = cbx + sc * (math.cos(ang) * ux + math.sin(ang) * wx)
-                    ty = cby + sc * (math.cos(ang) * uy + math.sin(ang) * wy)
-                    tz = cbz + sc * (math.cos(ang) * uz + math.sin(ang) * wz)
-                    tl = math.sqrt(tx * tx + ty * ty + tz * tz)
-                    tx /= tl
-                    ty /= tl
-                    tz /= tl
-                    v = _tri_interp(delta, ox, oy, oz, h, x + r * tx, y + r * ty, z + r * tz)
-                    if v > M:
-                        M = v
-                        bx = tx
-                        by = ty
-                        bz = tz
-        if M > d0 and (exact_always or abs(r - M) < 0.3 * r):
-            be = _exact_delta(x + r * bx, y + r * by, z + r * bz, ox, oy, oz, cs, cx, cy, cz,
-                              start, items, tris, nrm, cen, rad, maxd, M)
-            for sc in (0.05, 0.02, 0.008):
-                if abs(bx) < 0.9:
-                    ux, uy, uz = 0.0, -bz, by
-                else:
-                    ux, uy, uz = bz, 0.0, -bx
-                ul = math.sqrt(ux * ux + uy * uy + uz * uz) + 1e-12
-                ux /= ul
-                uy /= ul
-                uz /= ul
-                wx = by * uz - bz * uy
-                wy = bz * ux - bx * uz
-                wz = bx * uy - by * ux
-                cbx, cby, cbz = bx, by, bz
-                for q in range(8):
-                    ang = q * 0.7853981633974483
-                    tx = cbx + sc * (math.cos(ang) * ux + math.sin(ang) * wx)
-                    ty = cby + sc * (math.cos(ang) * uy + math.sin(ang) * wy)
-                    tz = cbz + sc * (math.cos(ang) * uz + math.sin(ang) * wz)
-                    tl = math.sqrt(tx * tx + ty * ty + tz * tz)
-                    tx /= tl
-                    ty /= tl
-                    tz /= tl
-                    v = _exact_delta(x + r * tx, y + r * ty, z + r * tz, ox, oy, oz, cs, cx, cy, cz,
-                                     start, items, tris, nrm, cen, rad, maxd, M)
-                    if v > be:
-                        be = v
-                        bx = tx
-                        by = ty
-                        bz = tz
-            M = be
-        return M, bx, by, bz
-
-    @njit(cache=True, parallel=True, fastmath=True)
-    def _project_kernel(verts, w, delta, ox, oy, oz, h, r, dirs, cs, cx, cy, cz, start, items, tris, nrm, cen, rad,
-                        maxd, iters):
-        """Punkte der Rundungszone auf die exakte Oeffnungsflaeche {dist(x, E) = r} verschieben.
-        Rueckgabe (Punkte, Normalen); Normale = (x - e)/|x - e| mit e = naechster Punkt der Kugelmittelpunktmenge."""
-        n = verts.shape[0]
-        out = verts.copy()
-        nout = np.zeros((n, 3))
-        for p in prange(n):
-            if w[p] <= 0.0:
-                continue
-            x = verts[p, 0]
-            y = verts[p, 1]
-            z = verts[p, 2]
-            lnx = 0.0
-            lny = 0.0
-            lnz = 0.0
-            have = False
-            for it in range(iters):
-                d0 = _tri_interp(delta, ox, oy, oz, h, x, y, z)
-                gx = _tri_interp(delta, ox, oy, oz, h, x + h, y, z) - _tri_interp(delta, ox, oy, oz, h, x - h, y, z)
-                gy = _tri_interp(delta, ox, oy, oz, h, x, y + h, z) - _tri_interp(delta, ox, oy, oz, h, x, y - h, z)
-                gz = _tri_interp(delta, ox, oy, oz, h, x, y, z + h) - _tri_interp(delta, ox, oy, oz, h, x, y, z - h)
-                M, bx, by, bz = _best_ball(x, y, z, d0, gx, gy, gz, delta, ox, oy, oz, h, r, dirs, cs, cx, cy, cz,
-                                           start, items, tris, nrm, cen, rad, maxd, True)
-                if M <= d0:
-                    break
-                yx = x + r * bx
-                yy = y + r * by
-                yz = z + r * bz
-                dd, ggx, ggy, ggz, ok = _exact_delta_grad(yx, yy, yz, ox, oy, oz, cs, cx, cy, cz, start, items,
-                                                          tris, nrm, cen, rad, maxd)
-                if not ok:
-                    break
-                ex = yx + (r - dd) * ggx
-                ey = yy + (r - dd) * ggy
-                ez = yz + (r - dd) * ggz
-                vx = x - ex
-                vy = y - ey
-                vz = z - ez
-                L = math.sqrt(vx * vx + vy * vy + vz * vz)
-                if L < 1e-9:
-                    break
-                lnx = vx / L
-                lny = vy / L
-                lnz = vz / L
-                have = True
-                if abs(r - dd) < 1e-4 * r:
-                    break
-                nx_ = ex + r * lnx
-                ny_ = ey + r * lny
-                nz_ = ez + r * lnz
-                mvx = nx_ - x
-                mvy = ny_ - y
-                mvz = nz_ - z
-                ml = math.sqrt(mvx * mvx + mvy * mvy + mvz * mvz)
-                if ml > 1.5 * h:
-                    f = 1.5 * h / ml
-                    nx_ = x + mvx * f
-                    ny_ = y + mvy * f
-                    nz_ = z + mvz * f
-                x = nx_
-                y = ny_
-                z = nz_
-            out[p, 0] = x
-            out[p, 1] = y
-            out[p, 2] = z
-            if have:
-                nout[p, 0] = lnx
-                nout[p, 1] = lny
-                nout[p, 2] = lnz
-        return out, nout
-
-    @njit(cache=True, parallel=True, fastmath=True)
-    def _psi_kernel(delta, ox, oy, oz, h, r, dirs, cs, cx, cy, cz, start, items, tris, nrm, cen, rad, maxd):
-        nx, ny, nz = delta.shape
-        psi = np.empty((nx, ny, nz), dtype=np.float32)
-        for ix in prange(nx):
-            for iy in range(ny):
-                for iz in range(nz):
-                    d0 = delta[ix, iy, iz]
-                    if d0 >= r or d0 <= -r:
-                        psi[ix, iy, iz] = -d0
-                        continue
-                    if ix == 0 or iy == 0 or iz == 0 or ix == nx - 1 or iy == ny - 1 or iz == nz - 1:
-                        psi[ix, iy, iz] = -d0
-                        continue
-                    x = ox + ix * h
-                    y = oy + iy * h
-                    z = oz + iz * h
-                    # exakte Gradientenrichtung (nach innen)
-                    gx = delta[ix + 1, iy, iz] - delta[ix - 1, iy, iz]
-                    gy = delta[ix, iy + 1, iz] - delta[ix, iy - 1, iz]
-                    gz = delta[ix, iy, iz + 1] - delta[ix, iy, iz - 1]
-                    M, bx, by, bz = _best_ball(x, y, z, d0, gx, gy, gz, delta, ox, oy, oz, h, r, dirs, cs, cx, cy, cz,
-                                               start, items, tris, nrm, cen, rad, maxd, False)
-                    psi[ix, iy, iz] = r - M
-        return psi
-
-
-    @njit(cache=True, parallel=True, fastmath=True)
-    def _contacts_kernel(E, r, ox, oy, oz, cs, cx, cy, cz, start, items, tris, nrm, cen, rad):
-        """Beruehrpunkte der Rollkugel (Mittelpunkt E, Radius r) mit der Originaloberflaeche.
-        Rueckgabe (n1, n2, n3, cnt): Richtungen Mittelpunkt -> Beruehrpunkt (bis zu 3), Anzahl verschiedener Beruehrflaechen."""
-        n = E.shape[0]
-        o1 = np.zeros((n, 3))
-        o2 = np.zeros((n, 3))
-        o3 = np.zeros((n, 3))
-        cnt = np.zeros(n, dtype=np.int32)
-        lim = 1.04 * r
-        for p in prange(n):
-            px = E[p, 0]
-            py = E[p, 1]
-            pz = E[p, 2]
-            cxi = min(cx - 1, max(0, int((px - ox) / cs)))
-            cyi = min(cy - 1, max(0, int((py - oy) / cs)))
-            czi = min(cz - 1, max(0, int((pz - oz) / cs)))
-            c = (cxi * cy + cyi) * cz + czi
-            s0 = start[c]
-            s1 = start[c + 1]
-            if s1 == s0:
-                continue
-            best = 1e30
-            b1 = -1
-            q1x = 0.0
-            q1y = 0.0
-            q1z = 0.0
-            for k in range(s0, s1):
-                i = items[k]
-                dx = px - cen[i, 0]
-                dy = py - cen[i, 1]
-                dz = pz - cen[i, 2]
-                dcn = math.sqrt(dx * dx + dy * dy + dz * dz) - rad[i]
-                if dcn > 0.0 and dcn * dcn >= best:
-                    continue
-                qx, qy, qz = _closest(px, py, pz, tris, i)
-                d2 = (px - qx) ** 2 + (py - qy) ** 2 + (pz - qz) ** 2
-                if d2 < best:
-                    best = d2
-                    b1 = i
-                    q1x = qx
-                    q1y = qy
-                    q1z = qz
-            if b1 < 0:
-                continue
-            d1 = math.sqrt(best)
-            if d1 < 1e-9 or d1 > lim or d1 < 0.9 * r:
-                continue
-            o1[p, 0] = (q1x - px) / d1
-            o1[p, 1] = (q1y - py) / d1
-            o1[p, 2] = (q1z - pz) / d1
-            cnt[p] = 1
-            n1x = nrm[b1, 0]
-            n1y = nrm[b1, 1]
-            n1z = nrm[b1, 2]
-            best2 = 1e30
-            b2 = -1
-            q2x = 0.0
-            q2y = 0.0
-            q2z = 0.0
-            for k in range(s0, s1):
-                i = items[k]
-                if nrm[i, 0] * n1x + nrm[i, 1] * n1y + nrm[i, 2] * n1z > 0.94:
-                    continue
-                dx = px - cen[i, 0]
-                dy = py - cen[i, 1]
-                dz = pz - cen[i, 2]
-                dcn = math.sqrt(dx * dx + dy * dy + dz * dz) - rad[i]
-                if dcn > 0.0 and dcn * dcn >= best2:
-                    continue
-                qx, qy, qz = _closest(px, py, pz, tris, i)
-                d2 = (px - qx) ** 2 + (py - qy) ** 2 + (pz - qz) ** 2
-                if d2 < best2:
-                    best2 = d2
-                    b2 = i
-                    q2x = qx
-                    q2y = qy
-                    q2z = qz
-            if b2 < 0:
-                continue
-            d2_ = math.sqrt(best2)
-            if d2_ > lim or d2_ < 1e-9:
-                continue
-            o2[p, 0] = (q2x - px) / d2_
-            o2[p, 1] = (q2y - py) / d2_
-            o2[p, 2] = (q2z - pz) / d2_
-            cnt[p] = 2
-            n2x = nrm[b2, 0]
-            n2y = nrm[b2, 1]
-            n2z = nrm[b2, 2]
-            # dritte Beruehrflaeche -> Ecke
-            best3 = 1e30
-            for k in range(s0, s1):
-                i = items[k]
-                if nrm[i, 0] * n1x + nrm[i, 1] * n1y + nrm[i, 2] * n1z > 0.94:
-                    continue
-                if nrm[i, 0] * n2x + nrm[i, 1] * n2y + nrm[i, 2] * n2z > 0.94:
-                    continue
-                qx, qy, qz = _closest(px, py, pz, tris, i)
-                d2 = (px - qx) ** 2 + (py - qy) ** 2 + (pz - qz) ** 2
-                if d2 <= lim * lim and d2 < best3:
-                    best3 = d2
-                    d3 = math.sqrt(d2)
-                    if d3 > 1e-9:
-                        o3[p, 0] = (qx - px) / d3
-                        o3[p, 1] = (qy - py) / d3
-                        o3[p, 2] = (qz - pz) / d3
-                        cnt[p] = 3
-        return o1, o2, o3, cnt
-
-    @njit(cache=True, parallel=True, fastmath=True)
-    def _nearest_tri(pts, ox, oy, oz, cs, cx, cy, cz, start, items, tris, cen, rad):
-        n = pts.shape[0]
-        out = np.zeros(n, dtype=np.int32)
-        for p in prange(n):
-            px, py, pz = pts[p, 0], pts[p, 1], pts[p, 2]
-            cxi = min(cx - 1, max(0, int((px - ox) / cs)))
-            cyi = min(cy - 1, max(0, int((py - oy) / cs)))
-            czi = min(cz - 1, max(0, int((pz - oz) / cs)))
-            c = (cxi * cy + cyi) * cz + czi
-            best = 1e30
-            bi = 0
-            for k in range(start[c], start[c + 1]):
-                i = items[k]
-                dx = px - cen[i, 0]
-                dy = py - cen[i, 1]
-                dz = pz - cen[i, 2]
-                dcn = math.sqrt(dx * dx + dy * dy + dz * dz) - rad[i]
-                if dcn > 0.0 and dcn * dcn >= best:
-                    continue
-                qx, qy, qz = _closest(px, py, pz, tris, i)
-                d2 = (px - qx) ** 2 + (py - qy) ** 2 + (pz - qz) ** 2
-                if d2 < best:
-                    best = d2
-                    bi = i
-            out[p] = bi
-        return out
 
 
 def _fib_dirs(n):
@@ -795,16 +176,11 @@ def _region(tris, nrm, tcol, mn, mx, r, h, steps=64, max_tris=None):
     C = tcol[sel]
     if len(T) == 0:
         return None
-    cen = np.ascontiguousarray(T.mean(axis=1))
-    rad = np.ascontiguousarray(np.linalg.norm(T - cen[:, None, :], axis=2).max(axis=1))
     cs = max(1.5 * r, 6 * h)
-    cd = np.ceil((hi - lo) / cs).astype(int) + 1
-    start, items = _build_cells(T, lo[0], lo[1], lo[2], cs, int(cd[0]), int(cd[1]), int(cd[2]), maxd)
-    delta = _delta_kernel(lo[0], lo[1], lo[2], h, int(dims[0]), int(dims[1]), int(dims[2]), cs,
-                          int(cd[0]), int(cd[1]), int(cd[2]), start, items, T, N, cen, rad, maxd)
-    delta = _fill_signs(delta, maxd)
-    psi = _psi_kernel(delta, lo[0], lo[1], lo[2], h, r, _fib_dirs(N_DIR), cs, int(cd[0]), int(cd[1]), int(cd[2]),
-                      start, items, T, N, cen, rad, maxd)
+    K = rustcore.R.Knete(T, N, lo.tolist(), cs, (np.ceil((hi - lo) / cs).astype(int) + 1).tolist(), maxd)
+    delta = _fill_signs(K.tiefe(h, dims.tolist()), maxd)
+    dirs = _fib_dirs(N_DIR)
+    psi = K.rund(delta, h, r, dirs)
     psi[0, :, :] = psi[-1, :, :] = 1.0
     psi[:, 0, :] = psi[:, -1, :] = 1.0
     psi[:, :, 0] = psi[:, :, -1] = 1.0
@@ -822,12 +198,12 @@ def _region(tris, nrm, tcol, mn, mx, r, h, steps=64, max_tris=None):
         dv = ndimage.map_coordinates(delta, ((vs - lo) / h).T, order=1, mode='nearest') + eps
         w_ = np.clip(np.abs(dv) / (0.12 * r), 0.0, 1.0)
         return np.where(w_ < 0.02, 0.0, w_)
-    dirs = _fib_dirs(N_DIR)
-    cdi = (int(cd[0]), int(cd[1]), int(cd[2]))
-    cargs = (lo[0], lo[1], lo[2], h, r, dirs, cs, cdi[0], cdi[1], cdi[2], start, items, T, N, cen, rad, maxd)
 
     def project(vs, ww, iters):
-        return _project_kernel(np.ascontiguousarray(vs), np.ascontiguousarray(ww), delta, *cargs, iters)
+        return K.schieben(np.ascontiguousarray(vs, np.float64), np.ascontiguousarray(ww, np.float64), delta, h, r, dirs, iters)
+
+    def nearest(vs):
+        return K.naechstes(np.ascontiguousarray(vs, np.float64))
     w = zone_w(verts)
     nv_ = np.zeros_like(verts)
     if (w > 0).any() and 'noproj' not in F.DBG:
@@ -836,9 +212,7 @@ def _region(tris, nrm, tcol, mn, mx, r, h, steps=64, max_tris=None):
     # Normalen: Rundungszone aus der Projektion, sonst Normale des naechsten Originaldreiecks
     flat_idx = np.where(np.linalg.norm(nv_, axis=1) < 0.5)[0]
     if len(flat_idx):
-        nt = _nearest_tri(np.ascontiguousarray(verts[flat_idx]), lo[0], lo[1], lo[2], cs, cdi[0], cdi[1], cdi[2],
-                          start, items, T, cen, rad)
-        nv_[flat_idx] = N[nt]
+        nv_[flat_idx] = N[nearest(verts[flat_idx])]
     # Kruemmungsadaptive Verfeinerung: Kante teilen, wenn sich die Normale zu stark aendert (Zielwinkel je Segment)
     target = (math.pi / 2.0) / max(1, steps) * (0.6 if steps <= QUANT_MAX else 1.0)
     cos_t = math.cos(target)
@@ -882,14 +256,10 @@ def _region(tris, nrm, tcol, mn, mx, r, h, steps=64, max_tris=None):
             nv_[newidx[good]] = pn[good]
             w[newidx] = zone_w(pv)
     if steps <= QUANT_MAX and 'noquant' not in F.DBG and (w > 0).any():
-        def _contacts(Eq):
-            return _contacts_kernel(Eq, r, lo[0], lo[1], lo[2], cs, cdi[0], cdi[1], cdi[2], start, items, T, N, cen, rad)
-        verts, nq_ = _quantize(verts, nv_, w, r, steps, _contacts)
+        verts, nq_ = _quantize(verts, nv_, w, r, steps, lambda E: K.beruehrt(E, r))
     if SMOOTH_IT > 0 and (w > 0).any():
         verts = _taubin(verts, faces, w, SMOOTH_IT)
-    cent = verts[faces].mean(axis=1)
-    fc = _nearest_tri(np.ascontiguousarray(cent), lo[0], lo[1], lo[2], cs, int(cd[0]), int(cd[1]), int(cd[2]),
-                      start, items, T, cen, rad)
+    fc = nearest(verts[faces].mean(axis=1))
     return verts, faces, C[fc], lo + 2 * h, hi - 2 * h
 
 
@@ -980,14 +350,14 @@ def _quantize(verts, nv, w, r, steps, contacts):
     if len(idx) == 0:
         return verts, 0
     E = verts[idx] - r * nv[idx]
-    n1, n2, n3, cnt = contacts(np.ascontiguousarray(E))
+    n123, cnt = contacts(np.ascontiguousarray(E, np.float64))          # bis zu drei Richtungen Kugelmitte -> Beruehrpunkt
     out = verts.copy()
     done = 0
     # ---- Kanten (zwei Beruehrflaechen)
     m = cnt == 2
     if m.any():
         ii = idx[m]
-        a1, a2, nn, Em = n1[m], n2[m], nv[ii], E[m]
+        a1, a2, nn, Em = n123[m, 0], n123[m, 1], nv[ii], E[m]
         dv = np.clip(np.einsum('ij,ij->i', a1, a2), -1.0, 1.0)
         phi = np.arccos(dv)
         ok = (phi > 0.12) & (phi < np.pi - 0.1)
@@ -1006,40 +376,29 @@ def _quantize(verts, nv, w, r, steps, contacts):
     # ---- Ecken (drei Beruehrflaechen): gleiche Normalen je Ecke -> Raster gemeinsam berechnen
     m3 = np.where(cnt == 3)[0]
     if len(m3):
-        tri = np.stack([n1[m3], n2[m3], n3[m3]], axis=1)                       # (K,3,3)
-        # kanonische Reihenfolge der drei Richtungen (lexikographisch nach gerundeten Komponenten)
-        key = np.round(tri, 2)
-        order = np.lexsort((key[:, :, 2], key[:, :, 1], key[:, :, 0]), axis=1) if False else None
-        sorted_tri = np.empty_like(tri)
-        for q in range(len(m3)):
-            ks = sorted(range(3), key=lambda j: tuple(key[q, j]))
-            sorted_tri[q] = tri[q, ks]
-        groups = {}
-        for q in range(len(m3)):
-            gk = tuple(np.round(sorted_tri[q].ravel(), 2))
-            groups.setdefault(gk, []).append(q)
-        for gk, qs in groups.items():
-            qs = np.array(qs)
-            A1, A2, A3 = sorted_tri[qs[0]]
-            dd = [np.clip(A1 @ A2, -1, 1), np.clip(A2 @ A3, -1, 1), np.clip(A1 @ A3, -1, 1)]
-            ph = [math.acos(x) for x in dd]
+        tri = n123[m3]                                                         # (K, 3, 3)
+        # Reihenfolge der drei Richtungen: nach den gerundeten Zahlen (gleich an jedem Punkt derselben Ecke)
+        key = np.rint(tri * 100.0).astype(np.int64) + 1000
+        order = np.argsort((key[..., 0] * 4000 + key[..., 1]) * 4000 + key[..., 2], axis=1, kind='stable')
+        tri = np.take_along_axis(tri, order[..., None], axis=1)
+        _k, first, which = np.unique(np.rint(tri.reshape(len(tri), 9) * 100.0).astype(np.int64), axis=0, return_index=True, return_inverse=True)
+        which = which.ravel()
+        for g_ in range(len(first)):
+            A1, A2, A3 = tri[first[g_]]
+            ph = [math.acos(max(-1.0, min(1.0, float(x)))) for x in (A1 @ A2, A2 @ A3, A1 @ A3)]
             if min(ph) < 0.12 or max(ph) > math.pi - 0.1:
                 continue
             Nc = max(1, int(round(steps * (sum(ph) / 3.0) / (math.pi / 2.0))))
             # Gitterpunkte P(i,j): Bogen n2-n3 bei j/(i+j), dann zu n1 mit (N-i-j)/N
-            pts = []
-            for i in range(Nc + 1):
-                for j in range(Nc + 1 - i):
-                    if i + j == 0:
-                        pts.append(A1)
-                        continue
-                    base = _slerp(A2[None], A3[None], np.array([j / float(i + j)]))[0]
-                    base /= np.linalg.norm(base)
-                    f = (Nc - i - j) / float(Nc)
-                    p_ = _slerp(base[None], A1[None], np.array([f]))[0] if f > 0 else base
-                    pts.append(p_ / np.linalg.norm(p_))
-            pts = np.array(pts)
-            ids = m3[qs]
+            i, j = np.nonzero(np.add.outer(np.arange(Nc + 1), np.arange(Nc + 1)) <= Nc)
+            q = np.maximum(i + j, 1)
+            base = _slerp(np.broadcast_to(A2, (len(i), 3)), np.broadcast_to(A3, (len(i), 3)), j / q)
+            base /= np.linalg.norm(base, axis=1)[:, None]
+            f = (Nc - i - j) / float(Nc)
+            pts = np.where((f > 0)[:, None], _slerp(base, np.broadcast_to(A1, (len(i), 3)), f), base)
+            pts[i + j == 0] = A1
+            pts /= np.linalg.norm(pts, axis=1)[:, None]
+            ids = m3[which == g_]
             vi = idx[ids]
             sims = nv[vi] @ pts.T
             best = pts[np.argmax(sims, axis=1)]

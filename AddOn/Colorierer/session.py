@@ -39,6 +39,8 @@ def rgb(c):
 
 
 class Session:
+    project = None                                                 # Nummer des Projekts, zu dem o gehoert (api.project)
+
     def __init__(self, o, mesh=None):
         self.o = o
         self.name = o.name

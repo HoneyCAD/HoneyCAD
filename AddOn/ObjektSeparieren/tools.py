@@ -56,7 +56,7 @@ class SepTools:
         s = self._loading
         if s is None:
             s = self._loading = ss.Session(self.obj, {k: self.st[k] for k in ('kind', 'shape', 'tol', 'size', 'depth', 'gap')}, later=True)
-            s.hues = bool(self.st['hues'])
+            s.hues, s.project = bool(self.st['hues']), self.project
             s.start()
         if s.error:
             self.fail(s.error)

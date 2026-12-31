@@ -45,6 +45,7 @@ class Painter:
             self.s, self.gl = win.s, win.pgl
         else:
             self.s = ss.Session(obj)
+            self.s.project = api.project
             self.gl = pg.PaintGL(api.app.gpu, self.s.mesh)
             self.s.segments()
         self.views = {}
@@ -513,10 +514,10 @@ def t_start(api, id, show_window=True):  # noqa: A002
         raise ValueError('Der Malmodus braucht die Grafikkarte (OpenGL 3.3).')
     w = current_window()
     if w is not None and not w.closed:
-        if w.oid != id:
+        if (w.oid, w.project) != (id, api.project):
             raise ValueError('Im Malmodus ist gerade „%s“ (ID %d) offen – zuerst paint_finish.' % (w.obj.name, w.oid))
         p = _cur(api)
-    elif _p is not None and _p.s.o.id == id and _p.win is None and not show_window:
+    elif _p is not None and (_p.s.o.id, _p.s.project) == (id, api.project) and _p.win is None and not show_window:
         p = _p
     else:
         stop()
@@ -696,7 +697,7 @@ def t_clear(api, id, confirm=False):  # noqa: A002
     if not commit.has_paint(o):
         return {'cleared': False, 'note': 'Das Objekt trägt keine Bemalung.'}
     w = current_window()
-    if w is not None and not w.closed and w.oid == id:
+    if w is not None and not w.closed and (w.oid, w.project) == (id, api.project):
         raise ValueError('Das Objekt ist gerade im Malmodus offen – zuerst paint_finish.')
     if not confirm:
         raise ValueError('Löscht die ganze Bemalung von „%s“. Nur auf ausdrücklichen Wunsch des Nutzers, dann mit confirm=true.' % o.name)

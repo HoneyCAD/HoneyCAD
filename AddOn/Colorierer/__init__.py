@@ -118,7 +118,7 @@ def clear_paint():
     if o is None:
         return False
     w = current_window()
-    if w is not None and w.oid == o.id:
+    if w is not None and (w.oid, w.project) == (o.id, _api.project):
         messagebox.showinfo(T('Colorierer'), T('Dieses Objekt ist gerade im Malmodus offen. Bitte dort zuerst übernehmen oder abbrechen.'), parent=_api.app)
         return False
     if not commit.has_paint(o):

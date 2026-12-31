@@ -403,6 +403,13 @@ def _tri_soup(polys, colidx, repair):
     return tri, cols
 
 
+def _farbkanten(ci):
+    """manifold3d vereinfacht nach jedem Schnitt ebene Flaechen und schob dabei bis 0.190.1 die Grenze zwischen zwei Farben um einzelne
+    Dreiecke weiter (gemessen bis 5 mm² falsche Farbe neben einem Loch). Hat jede Farbe eine eigene Flaechennummer, bleiben die Kanten
+    dazwischen stehen."""
+    return {'face_id': _np.ascontiguousarray(ci, dtype=_np.uint32)} if len(ci) and ci.min() != ci.max() else {}
+
+
 def _to_manifold(polys, colidx, repair=False):
     """CPoly-Liste -> Manifold (Farbindex als 4. Vertex-Eigenschaft). None wenn nicht geschlossen."""
     tri, cols = _tri_soup(polys, colidx, repair)
@@ -413,7 +420,7 @@ def _to_manifold(polys, colidx, repair=False):
     vp[:, :3] = pos
     vp[:, 3] = _np.repeat(_np.asarray(cols, dtype=_np.float32), 3)
     tv = _np.arange(len(pos), dtype=_np.uint32).reshape(-1, 3)
-    mesh = _mf.Mesh(vert_properties=vp, tri_verts=tv)
+    mesh = _mf.Mesh(vert_properties=vp, tri_verts=tv, **_farbkanten(_np.asarray(cols)))
     mesh.merge()
     m = _mf.Manifold(mesh)
     if m.status() != _mf.Error.NoError or m.is_empty() or m.volume() <= 0:
@@ -487,8 +494,16 @@ def _manifold_plain(A, ci):
     if not HAVE_MANIFOLD or len(A) == 0:
         return None
     pos = _np.ascontiguousarray(A, dtype=_np.float64).reshape(-1, 3)
-    ci = _np.asarray(ci)
-    if len(ci) and int(ci.min()) == int(ci.max()):
+    ci = _np.ascontiguousarray(ci, dtype=_np.int64)
+    ein = len(ci) and int(ci.min()) == int(ci.max())
+    from . import bigmesh
+    if not ein and len(A) >= 1000 and hasattr(bigmesh.R, 'solid_in'):
+        # mehrfarbig: gleiche Punkte selbst zusammenlegen, fuenfmal so schnell wie Mesh.merge (0.191.0)
+        vp, tv, von, nach = bigmesh.R.solid_in(pos, ci, 1e5)
+        m = _mf.Manifold(_mf.Mesh(vert_properties=vp, tri_verts=tv, merge_from_vert=von, merge_to_vert=nach, **_farbkanten(ci)))
+        if m.status() == _mf.Error.NoError and not m.is_empty() and m.volume() > 0:
+            return m
+    if ein:
         # einfarbig: gleiche Punkte per numpy verschmelzen (doppelt so schnell wie Mesh.merge)
         q = _np.ascontiguousarray(_np.round(pos * 1e5).astype(_np.int64))
         first, inv = _rows(q)
@@ -501,7 +516,7 @@ def _manifold_plain(A, ci):
         vp[:, :3] = pos
         vp[:, 3] = _np.repeat(ci.astype(_np.float32), 3)
         tv = _np.arange(len(pos), dtype=_np.uint32).reshape(-1, 3)
-        mesh = _mf.Mesh(vert_properties=vp, tri_verts=tv)
+        mesh = _mf.Mesh(vert_properties=vp, tri_verts=tv, **_farbkanten(ci))
         mesh.merge()
     m = _mf.Manifold(mesh)
     if m.status() != _mf.Error.NoError or m.is_empty() or m.volume() <= 0:
@@ -693,7 +708,7 @@ def _manifold_indexed(V, T, tc):
         target = to[pv]
         mv = _np.nonzero(target != _np.arange(len(uk)))[0]
         mesh = _mf.Mesh(vert_properties=vp, tri_verts=invc.ravel().reshape(-1, 3).astype(_np.uint32),
-                        merge_from_vert=mv.astype(_np.uint32), merge_to_vert=target[mv].astype(_np.uint32))
+                        merge_from_vert=mv.astype(_np.uint32), merge_to_vert=target[mv].astype(_np.uint32), **_farbkanten(tc))
     return _mf.Manifold(mesh)
 
 
@@ -717,22 +732,38 @@ def manifold_repaired(A, ci):
         return None
 
 
+def manifold_to_netz(m):
+    """Manifold -> (Punkte (K, 3) float32, Nummern (M, 3) uint32, Farbindex je Dreieck (M,) int) - so, wie manifold es haelt."""
+    mesh = m.to_mesh()
+    vp, tv = _np.asarray(mesh.vert_properties), _np.asarray(mesh.tri_verts)
+    if len(tv) == 0:
+        return _np.zeros((0, 3), dtype=_np.float32), _np.zeros((0, 3), dtype=_np.uint32), _np.zeros(0, dtype=_np.int64)
+    return _np.ascontiguousarray(vp[:, :3]), tv, _np.rint(vp[tv[:, 0], 3]).astype(_np.int64)
+
+
 def manifold_to_arrays(m):
     """Manifold -> (Dreiecksfeld (M, 3, 3) float64, Farbindex je Dreieck (M,) int)."""
-    mesh = m.to_mesh()
-    vp = _np.asarray(mesh.vert_properties, dtype=_np.float64)
-    tv = _np.asarray(mesh.tri_verts, dtype=_np.int64)
-    if len(tv) == 0:
-        return _np.zeros((0, 3, 3)), _np.zeros(0, dtype=_np.int64)
-    A = vp[tv][:, :, :3]
-    ci = _np.rint(vp[tv[:, 0], 3]).astype(_np.int64)
-    return A, ci
+    V, T, ci = manifold_to_netz(m)
+    return V.astype(_np.float64)[T], ci
 
 
 def array_evaluate(solids, holes):
     """Wie solid_evaluate, aber mit Feldern: solids/holes = [(A (T,3,3), ci (T,)), ...] -> (A, ci) oder None (Fallback)."""
+    r = netz_evaluate(solids, holes)
+    return None if r is None else (r[0].astype(_np.float64)[r[1]], r[2])
+
+
+def netz_evaluate(solids, holes):
+    """Wie array_evaluate -> (Punkte (K, 3) float32, Nummern (M, 3) uint32, Farbindex je Dreieck) oder None (Fallback)."""
     if not HAVE_MANIFOLD:
         return None
+    from . import fleck
+    r = fleck.netz(solids, holes)                           # kleines Teil an riesigem Netz: nur die Stelle rechnen (0.191.0)
+    return r if r is not None else netz_ganz(solids, holes)
+
+
+def netz_ganz(solids, holes):
+    """netz_evaluate, immer mit den ganzen Koerpern"""
     try:
         ms = []
         for A, ci in solids:
@@ -752,7 +783,7 @@ def array_evaluate(solids, holes):
             acc = cut if acc is None else acc - cut
         if acc is None:
             return None
-        return manifold_to_arrays(acc)
+        return manifold_to_netz(acc)
     except Exception:
         return None
 

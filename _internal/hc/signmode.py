@@ -121,7 +121,7 @@ class SignMixin:
                 self.after_cancel(self._sign_job)
             except Exception:   # noqa
                 pass
-        self._sign_job = self.after(delay + 40, self._sign_apply)
+        self._sign_job = self.after(delay + 40, lambda: self._gen_spaeter('_sign_job', self._sign_apply))
 
     def _sign_apply(self, undo=True):
         """Das Schild im Entwurf aus self._sign_def neu aufbauen (gleiche Stelle, gleiche Drehung). -> neues Objekt oder None"""

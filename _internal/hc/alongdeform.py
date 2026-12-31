@@ -203,133 +203,100 @@ class Line:
 
 
 # ---------------------------------------------------------------- Netz
-def _flat(q, eps=1e-7):
-    """Liegt das Vieleck in einer Ebene quer zu einer Achse? -> Achse (0, 1, 2) oder None"""
-    for ax in (0, 1, 2):
-        v0 = q[0][ax]
-        if all(abs(v[ax] - v0) < eps for v in q):
-            return ax
-    return None
+_AB = {'back': (0, (0.0, 1.0, 0.0)), 'front': (1, (0.0, -1.0, 0.0)), 'left': (1, (-1.0, 0.0, 0.0)), 'right': (0, (1.0, 0.0, 0.0))}      # volles Ende (0 kleinste, 1 groesste Ecke), Richtung
 
 
-def _upright(q, eps=1e-7):
-    """Steht das Vieleck senkrecht (Normale ohne Z-Anteil)?"""
-    n = [0.0, 0.0, 0.0]
-    for i in range(len(q)):
-        a, b = q[i], q[(i + 1) % len(q)]
-        n[0] += (a[1] - b[1]) * (a[2] + b[2])
-        n[1] += (a[2] - b[2]) * (a[0] + b[0])
-        n[2] += (a[0] - b[0]) * (a[1] + b[1])
-    ln = math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2])
-    return ln < 1e-12 or abs(n[2]) < eps * ln + 1e-9 * ln
+class Formung:
+    """Gefaelle, abgesenkte Seiten und Zulaufen aus den Parametern p fuer eine Form mit der Huelle mn bis mx (mm). Erst zerlegen (schneiden,
+    wo eine Linie knickt oder sich woelbt), dann punkte: jeder Punkt aus seiner URSPRUENGLICHEN Lage"""
 
+    def __init__(self, p, mn, mx):
+        self.sl, self.sd, self.na = slope_of(p), sdrop_of(p), narrow_of(p)
+        self.mn, self.mx = np.asarray(mn, dtype=np.float64), np.asarray(mx, dtype=np.float64)
+        self.ext = np.maximum(self.mx - self.mn, 1e-9)
+        self.cen = (self.mn + self.mx) / 2.0
+        self.H = H = float(self.ext[2])
+        self.sline = self.dline = self.nline = None
+        if self.sl is not None:
+            side, e, curve, frm = self.sl
+            self.sax = 0 if along_x(side) else 1
+            L, low = float(self.ext[self.sax]), end_mm(e, H, MIN_END)
+            self.sline = Line(L / 2.0, H, low, curve) if frm == 'middle' else Line(L, H, low, curve, arch=(frm == 'arch'))
+        if self.sd is not None:
+            self.dax = 0 if sdrop_across_x(self.ext) else 1
+            drop = min(max(0.0, H - min(MIN_END, H)), self.sd[0] * H)
+            self.dline = Line(float(self.ext[self.dax]) / 2.0, H, H - drop, self.sd[1])
+        if self.na is not None:
+            nside, ne, nstart, ncurve = self.na
+            self.nax = 0 if along_x(nside) else 1
+            total, W = float(self.ext[self.nax]), float(self.ext[1 - self.nax])
+            self.start = total * nstart
+            self.nline = Line(total - self.start, W / 2.0, end_mm(ne, W, NARROW_MIN) / 2.0, ncurve)
 
-def apply(polys, p, tags=None, cut=True):
-    """Vielecke (Listen von 3-Tupeln in mm, konvex) mit Gefaelle / abgesenkten Seiten / Zulaufen aus den Parametern p verformen.
-    Erst wird geschnitten, wo eine Linie knickt oder sich woelbt, dann jeder Punkt aus seiner URSPRUENGLICHEN Lage verformt.
-    tags: je Vieleck ein Wert, der mitgefuehrt wird (Farbe). cut=False: nicht schneiden (sehr feine Netze).
-    -> Vielecke (und tags, wenn uebergeben)"""
-    from . import formdeform as fd
-    sl, sd, na = slope_of(p), sdrop_of(p), narrow_of(p)
-    if not polys or (sl is None and sd is None and na is None):
-        return polys if tags is None else (polys, tags)
-    V = np.asarray([v for q in polys for v in q], dtype=np.float64)
-    mn, mx = V.min(0), V.max(0)
-    ext = np.maximum(mx - mn, 1e-9)
-    cen = (mn + mx) / 2.0
-    H = float(ext[2])
+    def _coord(self, side, s):
+        """Strecke ab dem vollen Ende -> Koordinate auf der Achse"""
+        ax = 0 if along_x(side) else 1
+        f = s / max(1e-9, float(self.ext[ax]))
+        return float(self.mx[ax] - f * self.ext[ax] if _AB[side][0] else self.mn[ax] + f * self.ext[ax])
 
-    def coord(side, s, length):                           # Strecke ab dem vollen Ende -> Koordinate auf der Achse
-        f = s / max(1e-9, length)
-        if side == 'back':
-            return mn[1] + f * ext[1]
-        if side == 'front':
-            return mx[1] - f * ext[1]
-        if side == 'left':
-            return mx[0] - f * ext[0]
-        return mn[0] + f * ext[0]
+    def _schraeg(self, V, F):
+        """(gibt es schraege Flaechen ohne die senkrechten?, ueberhaupt schraege?): sie werden zu Regelflaechen und brauchen kurze Abschnitte,
+        damit lange Dreiecke nicht knicken - die ersten fuer die Hoehe (Gefaelle, Seiten), die zweiten fuer die Breite (Zulaufen)"""
+        eben = (np.maximum.reduceat(np.abs(V - np.repeat(V[F[:-1]], np.diff(F), axis=0)), F[:-1], axis=0) < 1e-7).any(1)      # quer zu einer Achse
+        nach = np.arange(1, len(V) + 1)
+        nach[F[1:] - 1] = F[:-1]
+        W = V[nach]
+        n = np.add.reduceat((V[:, [1, 2, 0]] - W[:, [1, 2, 0]]) * (V[:, [2, 0, 1]] + W[:, [2, 0, 1]]), F[:-1], axis=0)
+        ln = np.sqrt((n * n).sum(1))
+        return not (eben | (ln < 1e-12) | (np.abs(n[:, 2]) < 1.01e-7 * ln)).all(), not eben.all()
 
-    def dist(side, P):                                    # Koordinaten -> Strecke ab dem vollen Ende
-        if side == 'back':
-            return P[:, 1] - mn[1]
-        if side == 'front':
-            return mx[1] - P[:, 1]
-        if side == 'left':
-            return mx[0] - P[:, 0]
-        return P[:, 0] - mn[0]
-
-    flat = [_flat(q) for q in polys]
-    # schraege Flaechen werden zu Regelflaechen: kurze Abschnitte, damit lange Dreiecke nicht knicken
-    fine_h = any(f is None and not _upright(q) for f, q in zip(flat, polys))      # fuer die Hoehe (Gefaelle, Seiten)
-    fine_w = any(f is None for f in flat)                                       # fuer die Breite (Zulaufen)
-    cuts = {0: [], 1: []}
-    sline = dline = nline = None
-    if sl is not None:
-        side, e, curve, frm = sl
-        sax = 0 if along_x(side) else 1
-        L = float(ext[sax])
-        low = end_mm(e, H, MIN_END)
-        if frm == 'middle':
-            sline = Line(L / 2.0, H, low, curve)
-            cuts[sax].append(float(cen[sax]))
-            for s in sline.levels(fine_h):
-                cuts[sax] += [float(cen[sax] - s), float(cen[sax] + s)]
-        else:
-            sline = Line(L, H, low, curve, arch=(frm == 'arch'))
-            cuts[sax] += [float(coord(side, s, L)) for s in sline.levels(fine_h)]
-    if sd is not None:
-        dax = 0 if sdrop_across_x(ext) else 1
-        drop = min(max(0.0, H - min(MIN_END, H)), sd[0] * H)
-        dline = Line(float(ext[dax]) / 2.0, H, H - drop, sd[1])
-        cuts[dax].append(float(cen[dax]))
-        for s in dline.levels(fine_h):
-            cuts[dax] += [float(cen[dax] - s), float(cen[dax] + s)]
-    if na is not None:
-        nside, ne, nstart, ncurve = na
-        nax = 0 if along_x(nside) else 1
-        total = float(ext[nax])
-        W = float(ext[1 - nax])
-        start = total * nstart
-        nline = Line(total - start, W / 2.0, end_mm(ne, W, NARROW_MIN) / 2.0, ncurve)
-        if start > 1e-9:
-            cuts[nax].append(float(coord(nside, start, total)))
-        cuts[nax] += [float(coord(nside, s, total)) for s in nline.levels(fine_w, start)]
-    if cut:
+    def zerlegen(self, V, F, Q):
+        """Vielecke (Felder wie in hc.formdeform) schneiden -> (V, F, Q)"""
+        from . import formdeform as fd
+        fine_h, fine_w = self._schraeg(V, F)
+        cen, cuts = self.cen, {0: [], 1: []}
+        if self.sline is not None:
+            c = cuts[self.sax]
+            if self.sl[3] == 'middle':
+                m = float(cen[self.sax])
+                c.append(m)
+                for s in self.sline.levels(fine_h):
+                    c += [m - s, m + s]
+            else:
+                c += [self._coord(self.sl[0], s) for s in self.sline.levels(fine_h)]
+        if self.dline is not None:
+            c, m = cuts[self.dax], float(cen[self.dax])
+            c.append(m)
+            for s in self.dline.levels(fine_h):
+                c += [m - s, m + s]
+        if self.nline is not None:
+            if self.start > 1e-9:
+                cuts[self.nax].append(self._coord(self.na[0], self.start))
+            cuts[self.nax] += [self._coord(self.na[0], s) for s in self.nline.levels(fine_w, self.start)]
         for ax in (0, 1):
-            lv = sorted(v for v in cuts[ax] if mn[ax] + 1e-6 < v < mx[ax] - 1e-6)
-            lv = [v for i, v in enumerate(lv) if i == 0 or v - lv[i - 1] > 1e-6]
-            if lv:
-                if tags is None:
-                    polys = fd.slice_polys(polys, lv, ax=ax)
-                else:
-                    polys, tags = fd.slice_polys(polys, lv, ax=ax, tags=tags)
-        V = np.asarray([v for q in polys for v in q], dtype=np.float64)
-    X, Y, Z = V[:, 0].copy(), V[:, 1].copy(), V[:, 2].copy()
-    top = None
-    if sline is not None:
-        s = np.abs(V[:, sax] - cen[sax]) if sl[3] == 'middle' else dist(sl[0], V)
-        top = sline.at(s)
-    if dline is not None:
-        dtop = dline.at(np.abs(V[:, dax] - cen[dax]))
-        top = dtop if top is None else top + dtop - H     # Gefaelle und Seiten: die Absenkungen addieren sich
-    if top is not None:
-        top = np.maximum(min(MIN_END, H), top)
-        Z = mn[2] + (V[:, 2] - mn[2]) * (top / max(1e-9, H))
-    if nline is not None:
-        s = dist(na[0], V)
-        half = np.where(s <= start, nline.keep, nline.at(s - start))
-        f = half / max(1e-9, nline.keep)
-        if nax == 0:
-            Y = cen[1] + (V[:, 1] - cen[1]) * f
-        else:
-            X = cen[0] + (V[:, 0] - cen[0]) * f
-    out, i = [], 0
-    xs, ys, zs = X.tolist(), Y.tolist(), Z.tolist()
-    for q in polys:
-        n = len(q)
-        out.append([(xs[i + k], ys[i + k], zs[i + k]) for k in range(n)])
-        i += n
-    return out if tags is None else (out, tags)
+            lv = sorted(v for v in cuts[ax] if self.mn[ax] + 1e-6 < v < self.mx[ax] - 1e-6)
+            V, F, Q = fd.schneiden(V, F, Q, [v for i, v in enumerate(lv) if i == 0 or v - lv[i - 1] > 1e-6], ax)
+        return V, F, Q
+
+    def punkte(self, P, lage=None):
+        """Punkte P (n, 3) verformen; lage (3 x 4) bringt sie vorher in mm -> (n, 3) in mm. Die Rechnung steht in hc/biti/kerne/form.biti"""
+        from . import biti
+        H, quer = self.H, ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
+
+        def linie(k, l, ab, zu):
+            return {k + '_ab': ab, k + '_zu': zu, k + '_lang': l.length, k + '_ende': l.end, k + '_ks': l.cs, k + '_kh': l.cy}
+
+        def seite(k, l, side):
+            return linie(k, l, (self.mn, self.mx)[_AB[side][0]], _AB[side][1])
+        fest = Line(1.0, 1.0, 1.0, 0.0)                               # unbenutzt
+        d = dict(boden=self.mn[2], hoch=H, mindest=min(MIN_END, H), z_mitte=self.cen)
+        mitte = self.sl is not None and self.sl[3] == 'middle'
+        d.update(linie('g', self.sline, self.cen, quer[self.sax]) if mitte else seite('g', self.sline or fest, self.sl[0] if self.sl else 'right'))
+        d.update(linie('s', self.dline or fest, self.cen, quer[self.dax if self.dline else 0]))
+        d.update(seite('z', self.nline or fest, self.na[0] if self.na else 'right'))
+        return biti.kern('laengs')(ecken=P, lage=np.eye(3, 4) if lage is None else lage, gefaelle=self.sline is not None, mitte_zu=mitte, seiten=self.dline is not None,
+                                   zulauf=self.nline is not None, laengs_x=self.nline is not None and self.nax == 0, z_beginn=self.start if self.nline else 0.0,
+                                   z_voll=(self.nline or fest).keep, **d).form
 
 
 # ---------------------------------------------------------------- Griffe (Punkte am tiefen / schmalen Ende)

@@ -6,24 +6,34 @@
 Rechnung und Beschreibung der Einstellungen: hc.mechgen (FIELDS). Das Fenster baut sich aus dieser Beschreibung, deshalb sehen
 alle Generatoren gleich aus und arbeiten gleich: jede Aenderung baut das Teil im Entwurf sofort neu (ein Rueckgaengig-Schritt
 fuer alle Aenderungen eines Fensters); "Abbrechen" stellt den Zustand vom Oeffnen wieder her. Ein vorhandenes Teil oeffnet der
-Knopf "Generator bearbeiten" bei den Eigenschaften."""
+Knopf "Generator bearbeiten" bei den Eigenschaften.
+
+Die Vorschau folgt dem Regler; steht er still, kommt dasselbe Ergebnis in den Entwurf. Was laenger rechnet (mechgen.SCHWER oder gemessen),
+rechnet seit 0.191.0 ein Hilfsprozess (hc.rechner), das Fenster bleibt dabei bedienbar."""
 import tkinter as tk
 
 from . import hollow as hw
 from . import i18n
 from . import mechgen as mg
 from . import profiles as pr
+from . import rechner
 from .hollowmode import _ToolWin, _num, aero_sb
 
 PV_VIEWS = {'iso': (-32.0, 40.0), 'top': (0.0, 89.0), 'side': (0.0, 6.0), 'cast': (-22.0, 16.0), 'sil': (-22.0, 16.0)}
 XRAY_ALPHA = 0.3                                                 # Vorschau "X-Ray" (seit 0.114.1)
+NEBEN = 0.05                                                     # so lange (s) darf das Fenster selbst rechnen, dann uebernimmt der Hilfsprozess
+RUHE = 200                                                       # so lange (ms) muss der Regler stehen, bis das Teil in den Entwurf kommt
 
 
 class MechMixin:
     def _mech_init(self):
         self._mech_win = None
         self._mech_id = None
-        self._mech_job = None
+        self._mech_job = None                                    # gleich kommt das Teil in den Entwurf (_mech_apply)
+        self._mech_due = False                                   # geaendert, das Ergebnis steht noch aus
+        self._mech_rech = None                                   # Hilfsprozess
+        self._mech_lauf = None                                   # diese Einstellungen rechnet er gerade
+        self._mech_res0 = None                                   # Ergebnis vom Oeffnen, fuer "Abbrechen"
 
     def _mech_obj(self):
         return next((o for o in self.objs if o.id == self._mech_id), None)
@@ -47,6 +57,7 @@ class MechMixin:
         self._mech_id = o.id
         self._mech_def = mg.get(o)
         self._mech_orig = mg.get(o)
+        self._mech_res0 = self._mech_lauf = None
         self._mech_changed = False
         self._mech_sig = None
         self._mech_due = bool(o.params.get('mech_draft'))        # Teil wartet auf die Rechnung im Hintergrund (mg.SLOW)
@@ -66,7 +77,8 @@ class MechMixin:
             from . import reliefcalc as rlf
             views = [('iso', 'Schräg'), ('top', 'Von oben'), ('side', 'Von der Seite'), ('xray', 'X-Ray'), ('cast', 'Fertiger Guss'), ('sil', 'Silikonform')]
             t.info_button(rlf.INFO_TITLE, rlf.INFO, rlf.INFO_NOTE)
-        t.preview_setup(views, self._mech_scene, cols=3 if len(views) > 4 else None, job=self._mech_jobs if st0 in mg.SLOW else None)
+        t.preview_setup(views, None, cols=3 if len(views) > 4 else None, job=self._mech_jobs)
+        t.pv['still'] = 0.8                                      # (die Schnecke braucht 0.6 s je Schritt: das Bild flackerte beim Ziehen)
         t.pv['yaw'], t.pv['pitch'] = PV_VIEWS['iso']
         for key, b in t.pv['btn'].items():
             b._cmd = (lambda k=key: self._mech_view(k))
@@ -94,23 +106,19 @@ class MechMixin:
         t = self._mech_win
         if t is None:
             return
-        if self._mech_job is not None:
-            try:
-                self.after_cancel(self._mech_job)
-            except Exception:   # noqa
-                pass
-            self._mech_job = None
-            if keep:
-                self._mech_apply()
-        if self._mech_due:                                       # es rechnet noch im Hintergrund: zu Ende rechnen lassen, dann uebernehmen
-            self._mech_due = False
-            if keep:
-                th = t.preview_thread()
-                if th is not None:
-                    self.configure(cursor='watch')
-                    th.join(60.0)
-                    self.configure(cursor='')
-                self._mech_apply()
+        offen = self._mech_due or self._mech_job is not None
+        self._mech_halt()
+        self._mech_due = False
+        if keep and offen and self._mech_obj() is not None:      # noch nicht im Entwurf
+            th = t.preview_thread()
+            self.configure(cursor='watch')
+            if th is not None and self._mech_lauf == self._mech_def:
+                th.join(60.0)                                    # genau das rechnet gerade
+            self._mech_apply()
+            self.configure(cursor='')
+        rech, self._mech_rech = self._mech_rech, None
+        if rech is not None:
+            rech.zu()
         if self._mech_changed and self._mech_obj() is not None:      # Verlauf und Datei bekommen das Ergebnis (startmenu._auto_flush)
             self._set_dirty(True)
         if not keep and self._mech_fresh and self._mech_obj() is not None:
@@ -124,11 +132,13 @@ class MechMixin:
             self.hint('Generator: nicht eingefügt')
         elif not keep and self._mech_changed and self._mech_obj() is not None:
             self._mech_def = self._mech_orig
+            mg.uebernimm(self._mech_res0)
             self._mech_apply(undo=False)
             if self.undo_stack:
                 self.undo_stack.pop()
             self.hint('Generator: Änderungen verworfen')
-        self._mech_win = None
+        self._mech_win = self._mech_res0 = None
+        mg.uebernimm(None)
         if getattr(self, '_vimg_win', None) is not None:         # Fenster "Bild bearbeiten" der Vase gehoert dazu
             self._vimg_close(True)
         if getattr(self, '_vpat_pop', None) is not None:         # ... und die offene Musterauswahl
@@ -147,32 +157,52 @@ class MechMixin:
             s += chr(10) + ' '.join(res['notes']) + chr(10)
         return s
 
-    def _mech_scene(self):
-        try:
-            res = mg.build(self._mech_def)
-        except mg.MechError as ex:
-            raise hw.HollowError(i18n.T(str(ex)))
-        return self._mech_show(res)
-
     def _mech_jobs(self):
-        """Vorschau im Hintergrund (Generatoren in mg.SLOW): erst rechnen, dann zeigen und dasselbe Ergebnis in den Entwurf uebernehmen"""
-        d = dict(self._mech_def)
+        """Vorschau (hollowmode.preview_setup): kurze Rechnungen gleich hier, lange im Hilfsprozess"""
+        d = self._mech_def = mg.norm(self._mech_def)
+        st = d['style']
+        if self._mech_rech is None and (st in mg.SCHWER or mg.DAUER.get(st, 0.0) > NEBEN):
+            self._mech_rech = rechner.Rechner('mechgen')
+        rech = self._mech_rech
+
+        def hier():
+            try:
+                return mg.build(d)
+            except mg.MechError as ex:
+                return str(ex)
+
+        def zeige(res):
+            """Steht der Regler noch dort, kommt gleich auch das Teil in den Entwurf"""
+            jetzt = self._mech_due and self._mech_def == d
+            if jetzt:
+                self._mech_due = False
+            if isinstance(res, str):
+                raise hw.HollowError(i18n.T(res))
+            if jetzt:
+                self._mech_job = self.after(RUHE, lambda: self._gen_spaeter('_mech_job', self._mech_apply))
+            if d == self._mech_orig:
+                self._mech_res0 = res
+            return self._mech_show(res)
+        res = mg.ergebnis(d, False)
+        if res is None and rech is None:
+            res = hier()
+        if res is not None:
+            return None, lambda _r: zeige(res)
 
         def work():
             try:
-                res = mg.build(d)
-                if res.get('tris') is None:                      # das Netz fuer den Entwurf gleich mit, sonst steht das Fenster dabei
-                    res['tris'] = mg.tri_array(res['mesh'])
-                return res
-            except mg.MechError as ex:
-                raise hw.HollowError(i18n.T(str(ex)))
-
-        def finish(res):
-            if self._mech_due and self._mech_win is not None and mg.norm(self._mech_def) == res['defn']:
-                self._mech_due = False
-                self._mech_job = self.after(30, self._mech_apply)
-            return self._mech_show(res)
-        return work, finish
+                r = rech.rechne(d, i18n.LANG)
+            except rechner.Keiner:
+                if self._mech_rech is not rech:                  # (Fenster zu)
+                    return None
+                r = hier()
+                if not isinstance(r, str):
+                    mg.netze(r)
+            if not isinstance(r, str):
+                mg.uebernimm(r)
+            return r
+        self._mech_lauf = d
+        return work, zeige
 
     def _mech_show(self, res):
         d = res['defn']
@@ -190,9 +220,11 @@ class MechMixin:
         def build(mode, side):
             if relief and mode in ('cast', 'sil'):
                 from . import reliefcalc as rlf
+                from .preview3d import mesh_of
                 asm = res['raw']['asm']
                 if mode == 'sil' and asm['sil'] is not None:
-                    return [(asm['sil'].rotate([0.0, 0.0, 180.0]), rlf.C_SIL)]          # mit der Mulde zum Licht
+                    V, F = asm['sil'] if isinstance(asm['sil'], tuple) else mesh_of(asm['sil'])
+                    return [((V * (-1.0, -1.0, 1.0), F), rlf.C_SIL)]                    # mit der Mulde zum Licht
                 return [(asm['cast'], rlf.C_CAST)]
             if big and mode == 'grip':
                 return [(m, c) for m, c, _n in res['raw']['grip3d']]
@@ -201,36 +233,34 @@ class MechMixin:
             if mode == 'xray':                                   # durchsichtig mit Kanten: Stift, Kegel, Mulden innen sichtbar
                 return [(m, c, XRAY_ALPHA) for m, c in items]
             return items
-        return dict(build=build, edges=res['mesh'].num_tri() < 20000 and not (big and d['edge'] != 'none'), info=self._mech_text(res))
+        return dict(build=build, edges=res['n'] < mg.KANTEN and not (big and d['edge'] != 'none'), info=self._mech_text(res))
 
-    def _mech_touch(self, rebuild=False, delay=280):
-        """Nach einer Aenderung: Vorschau und Entwurf kurz verzoegert neu aufbauen."""
+    def _mech_halt(self):
+        """Das Teil soll doch noch nicht in den Entwurf"""
+        if self._mech_job is not None:
+            try:
+                self.after_cancel(self._mech_job)
+            except Exception:   # noqa
+                pass
+            self._mech_job = None
+
+    def _mech_touch(self, rebuild=False):
+        """Nach einer Aenderung: gleich die Vorschau, steht der Regler still, auch das Teil im Entwurf (_mech_jobs)"""
         t = self._mech_win
         if t is None:
             return
+        self._mech_halt()
+        self._mech_due = True
         if rebuild:
             y = t.canvas.yview()[0]
             self._mech_build()
             t.canvas.yview_moveto(y)
-        t.preview_request(delay)
-        if self._mech_def['style'] in mg.SLOW:                   # erst rechnet die Vorschau im Hintergrund, dann kommt das Teil (_mech_jobs)
-            self._mech_due = True
-            return
-        if self._mech_job is not None:
-            try:
-                self.after_cancel(self._mech_job)
-            except Exception:   # noqa
-                pass
-        self._mech_job = self.after(delay + 40, self._mech_apply)
+        t.preview_follow()
 
     def _mech_apply(self, undo=True):
         """Das Teil im Entwurf aus self._mech_def neu aufbauen (gleiche Stelle, gleiche Drehung). -> neues Objekt oder None"""
-        if self._mech_job is not None:
-            try:
-                self.after_cancel(self._mech_job)
-            except Exception:   # noqa
-                pass
-        self._mech_job = None
+        self._mech_halt()
+        self._mech_due = False
         o = self._mech_obj()
         t = self._mech_win
         if o is None:

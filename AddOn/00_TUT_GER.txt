@@ -135,6 +135,8 @@ register(api) bekommt ein Objekt „api“ – darüber spricht dein Add-on mit 
     api.addon('Ordnername')     Modul eines anderen Add-ons, wenn es an ist, sonst None (dann ohne seine Funktionen weiter
                                 und dem Nutzer sagen, was fehlt - Beispiel: Colorierer und CYMK Mischer)
     api.on_quit(funktion)       wird vor dem Beenden von HoneyCAD gefragt; False = nicht beenden (z. B. Offenes im Fenster)
+    api.project                 Nummer des offenen Projekts, ändert sich beim Öffnen eines anderen. Bleibt dein Fenster offen, merke dir
+                                obj.id UND api.project: in einem anderen Projekt kann ein fremdes Teil dieselbe Nummer (obj.id) haben
 
   Sprache
     api.add_translations({'deutscher Text': 'English text', ...})   eigene Übersetzungen anmelden

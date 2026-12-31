@@ -2,6 +2,43 @@ HoneyCAD - Änderungen
 =====================
 (Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben. Englische Fassung: ChangeLog_EN.txt)
 
+0.191.0 - 2026-12-31
+- HoneyCAD läuft deutlich schneller und braucht viel weniger Arbeitsspeicher, besonders bei großen Modellen und auf älteren Rechnern. Eine
+  Figur mit 2.5 Millionen Dreiecken kommt jetzt mit gut 1 GB aus statt mit 7 GB.
+- Große Modelle speichern: STL ist sofort fertig (vorher bis 9 Sekunden), OBJ und 3MF gehen um ein Vielfaches schneller. Das gilt auch für
+  große Farbbilder aus vielen Teilen.
+- Löcher in große Modelle: Es wird nur noch die Stelle gerechnet, an der sich etwas ändert. Farbgrenzen neben dem Loch bleiben genau, wo sie
+  waren.
+- Große Projekte zum ersten Mal öffnen, große Gruppen bilden oder runden, SVG einfügen: Das Fenster friert nicht mehr ein, du siehst einen
+  Balken und kannst abbrechen. Nach einem Update werden große Gruppen einmal neu berechnet.
+- Große Dateien importieren: Einlesen und „Netz ausdünnen“ gehen um ein Vielfaches schneller, „Mit Textur importieren“ rund doppelt so
+  schnell. Auch hier siehst du einen Balken und kannst abbrechen.
+- Das Programm startet schneller, auch beim allerersten Mal, und sein Ordner ist rund 130 MB kleiner.
+- Einen Teil der Rechnungen über Millionen Dreiecke übernimmt jetzt unsere eigene kleine Rechensprache „Biti-Bee“.
+- Kantenabrundung und Toleranz rechnen schneller, die erste Rundung nach dem Start ist nach gut einer statt nach elf Sekunden da.
+- Regler folgen auch an großen Figuren flüssig: beim Kettengeflecht, in den Gussform-Fenstern, bei Deckel und Aushöhlen und beim Verjüngen,
+  Verdrehen, Neigen, Gefälle und Zulaufen.
+- Generatoren: Die Vorschau folgt dem Regler schon beim Ziehen, das Fenster bleibt dabei bedienbar. Schnecken entstehen fast dreimal so schnell.
+- Knöpfe und Haken in den Werkzeug-Fenstern reagieren sofort.
+- Behoben: Ein Zahlenfeld, das du nur anklickst, ändert den genauen Wert nicht mehr.
+- Projekte mit sehr vielen Teilen laufen flüssig, auch wenn die Teile verschieden gerundet oder verformt sind oder ineinander stecken. Alle
+  auf einmal verschieben, umfärben, drehen oder duplizieren geht um ein Vielfaches schneller.
+- Werkzeug-Fenster geben ihren Arbeitsspeicher beim Schließen wieder frei.
+- „Objekte separieren“ behält die Farben mehrfarbiger Teile.
+- Technische Zeichnung: Bei Figuren, Generator-Teilen und Importen ist sie viel schneller fertig und zeichnet Rundungen ohne Hilfsstriche.
+  Bohrungen in feinen Netzen siehst du jetzt auch im Schnitt. Sie entsteht nebenher, mit Balken und „Abbrechen“.
+- Speichern ist sicherer: Ist der Datenträger voll oder geht der Rechner beim Speichern aus, bleibt die vorhandene Projektdatei heil.
+- Behoben: Beim Öffnen eines anderen Projekts fragt HoneyCAD jetzt nach, wenn Änderungen noch nicht gespeichert sind (automatisches
+  Speichern ausgeschaltet oder fehlgeschlagen).
+- Behoben: Speicherst du, während der Verlauf einen älteren Stand zeigt, kommt jetzt immer der aktuelle Stand in die Datei.
+- Behoben: Die technische Zeichnung sehr großer Figuren (ab rund 300 000 Dreiecken) beendete das ganze Programm.
+- Behoben: Bei sehr großen Modellen (ab etwa 20 m) blieb das Fenster stehen.
+- Behoben: Nach dem Öffnen eines anderen Projekts rechneten die Gussform-Fenster manchmal mit der Figur des vorigen Projekts. Ein offenes
+  Fenster des Add-ons „Wandlöcher“ konnte dort sogar ein Teil verändern.
+- Behoben: Eine Zahl, die du im Fenster eines Generators änderst und gleich danach gruppierst, kommt jetzt mit in die Gruppe.
+- Behoben: Eine STL-Datei mit ungültigen Zahlen legte nach dem Import die Ansicht lahm. Solche Dreiecke werden jetzt weggelassen.
+- Behoben: In seltenen Fällen stürzte HoneyCAD beim Schließen ab.
+
 0.190.1 - 2026-12-31
 - Objekt separieren: „Figur innen hohl“ klappt jetzt auch bei Figuren mit vielen verschiedenen Fenstern. Es genügt, die Fenster zu
   markieren und den Haken zu setzen, sie werden gleich mit herausgetrennt.
@@ -152,7 +189,7 @@ HoneyCAD - Änderungen
 0.181.0 - 2026-12-25
 - Toleranz: Neue Zeile „Block“ mit X, Y und Z. Angekreuzte Richtungen bekommen keine Toleranz; mit Z angekreuzt bleibt zum Beispiel die
   Höhe genau gleich.
-- Toleranz: „Zurücksetzen“ nimmt die ganze Toleranz eines Objekts auf einmal weg, links daneben steht die Summe. Der kleinste Wert ist 0,01 mm.
+- Toleranz: „Zurücksetzen“ nimmt die ganze Toleranz eines Objekts auf einmal weg, links daneben steht die Summe. Der kleinste Wert ist 0.01 mm.
 - Toleranz: Objekte mit Toleranz lassen sich auch in großen Projekten wieder flüssig ziehen und in der Größe ändern.
 - Neue Version: Beim Start sieht HoneyCAD auf GitHub nach, und die Biene sagt Bescheid, wenn es etwas Neues gibt. Abschalten geht auf der
   Karte und unter Optionen.
@@ -186,7 +223,7 @@ HoneyCAD - Änderungen
 0.177.1 - 2026-12-24
 - „Objekt separieren“: Die Schnittflächen sind jetzt glatt und lassen sich gerade zusammenstecken. Auch bei Fell und tiefen Falten bleiben
   keine Fetzen und keine hauchdünnen Kanten mehr stehen; dadurch passt an mehr Stellen ein Zapfen.
-- „Objekt separieren“: Zwischen den Schnittflächen sind ab Werk 0,15 mm Spiel, innen, wo man es nicht sieht. Der Regler heißt jetzt „Spiel der
+- „Objekt separieren“: Zwischen den Schnittflächen sind ab Werk 0.15 mm Spiel, innen, wo man es nicht sieht. Der Regler heißt jetzt „Spiel der
   Schnittflächen“. Außen an der Naht liegen die Teile an.
 - „Objekt separieren“: Auch bei liegend gespeicherten Figuren wird das Gesicht an der richtigen Seite gesucht. Ist es nicht eindeutig, fragt
   das Fenster nach.
@@ -194,7 +231,7 @@ HoneyCAD - Änderungen
 0.177.0 - 2026-12-24
 - Neues Add-on „Objekt separieren“ (Knopf oben in der Leiste): zerlegt Figuren in Körperteile zum Drucken und Zusammenstecken. Ein Klick
   findet Kopf, Arm oder Bein bis zum natürlichen Übergang; die Naht läuft genau in der Falte oder an der Stoffkante. Dazu Pinsel und
-  Schnittlinie. Der Zapfen sitzt am Körperteil, das Loch im Körper, Toleranz 0,2 mm (frei einstellbar). Getrennte Teile rücken in der
+  Schnittlinie. Der Zapfen sitzt am Körperteil, das Loch im Körper, Toleranz 0.2 mm (frei einstellbar). Getrennte Teile rücken in der
   Vorschau ab und bekommen eigene Farben.
 - „Automatisch trennen“ schneidet nur dort, wo es sich lohnt: Weich angewachsene Beine, ein Stab in beiden Händen und der Stein unter den
   Füßen bleiben dran. Beide Beine lassen sich auf Wunsch zusammen lassen (ein Verbinder statt zwei).
@@ -222,7 +259,7 @@ HoneyCAD - Änderungen
 - „Über HoneyCAD“ ist ein eigenes Fenster mit anklickbaren Links: für Fragen, Fehler und Ideen zu den Issues auf GitHub und zur Projektseite.
 
 0.174.1 - 2026-12-23
-- Eigenschaften, Zeile „Toleranz“: Bei jedem Programmstart steht dort 0,15 mm (bisher 0,12 mm bzw. der zuletzt benutzte Wert). Ein selbst
+- Eigenschaften, Zeile „Toleranz“: Bei jedem Programmstart steht dort 0.15 mm (bisher 0.12 mm bzw. der zuletzt benutzte Wert). Ein selbst
   eingetippter Wert gilt bis zum Beenden.
 - Der erste Wechsel ins Design „Hell“ oder „Dunkel“ hält das Fenster nicht mehr mehrere Sekunden an: Die Kachelbilder erscheinen nach und nach.
 
@@ -301,7 +338,7 @@ HoneyCAD - Änderungen
 - Ein Klick nimmt jetzt den ganzen Rand mit (auch bei grob geteilten Ecken und nach früheren Rundungen) und läuft nicht mehr um
   scharfe Ecken herum weiter.
 - Kettengeflecht „HoneyCAD-Gewebe“: neu geformte Bögen mit deutlich mehr Luft dazwischen, rechnerisch zwei- bis dreimal so weit
-  biegbar und etwas fester. Vorgabe Rohrdicke 1,4 mm, kleinstes Rastermaß 11,25 mm.
+  biegbar und etwas fester. Vorgabe Rohrdicke 1.4 mm, kleinstes Rastermaß 11.25 mm.
 
 0.167.0 - 2026-12-22
 - Ansichtswürfel neu aufgebaut: In der Mitte steht ein kleiner Würfel, der nur noch die Aufschriften trägt. Rundherum schweben die

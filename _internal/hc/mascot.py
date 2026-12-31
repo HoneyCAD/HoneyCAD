@@ -66,6 +66,22 @@ void main() {
     f = vec4(pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)), v_col.a);
 }
 """
+# Der Rand der Figur ist mit dem (schwarzen, durchsichtigen) Hintergrund gemischt: Farbe wieder durch die Deckkraft teilen, dabei auf den Kopf
+# stellen (Bilder beginnen oben). Bis 0.190.1 rechnete das die CPU, mehr als die Haelfte der Arbeit je Bild
+VS_AUS = """
+#version 330
+void main() { gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0); }
+"""
+FS_AUS = """
+#version 330
+uniform sampler2D bild;
+out vec4 f;
+void main() {
+    vec4 c = texelFetch(bild, ivec2(gl_FragCoord.x, textureSize(bild, 0).y - 1 - int(gl_FragCoord.y)), 0);
+    f = c.a > 0.0 ? vec4(min(c.rgb / c.a, 1.0), c.a) : vec4(0.0);
+}
+"""
+
 
 
 GLB_NAME = 'HoneyCAD_Biene.glb'
@@ -314,18 +330,22 @@ class Renderer:
         fmt = [(self.vbo_pos, '3f', 'in_pos'), (self.vbo, '3f 4f 3f 4f 4f', 'in_nrm', 'in_col', 'in_emi', 'in_j', 'in_w')]
         self.vao_op = ctx.vertex_array(self.prog, fmt, ctx.buffer(model.idx_opaque.tobytes())) if len(model.idx_opaque) else None
         self.vao_bl = ctx.vertex_array(self.prog, fmt, ctx.buffer(model.idx_blend.tobytes())) if len(model.idx_blend) else None
+        self.p_aus = ctx.program(vertex_shader=VS_AUS, fragment_shader=FS_AUS)
+        self.vao_aus = ctx.vertex_array(self.p_aus, [])
         self.size = None
-        self.fbo_ms = self.fbo = None
+        self.fbo_ms = self.fbo = self.fbo_aus = None
         self._w = None
 
     def _buffers(self, s):
         if self.size == s:
             return
-        for f in (self.fbo_ms, self.fbo):
-            if f is not None:
-                f.release()
+        from .glrender import drop_fbo
+        for f in (self.fbo_ms, self.fbo, self.fbo_aus):
+            drop_fbo(f)
         ctx = self.ctx
-        self.fbo = ctx.framebuffer([ctx.renderbuffer((s, s), 4)])
+        self.tex = ctx.texture((s, s), 4)
+        self.fbo = ctx.framebuffer([self.tex])
+        self.fbo_aus = ctx.framebuffer([ctx.renderbuffer((s, s), 4)])
         self.fbo_ms = None
         for ms in (8, 4):
             try:
@@ -381,11 +401,14 @@ class Renderer:
             ctx.disable(gl.BLEND)
             ctx.blend_func = gl.DEFAULT_BLENDING
         ctx.copy_framebuffer(self.fbo, self.fbo_ms)
-        A = np.frombuffer(self.fbo.read(components=4), np.uint8).reshape(s, s, 4)[::-1].astype(np.float32)
-        al = A[:, :, 3:4]
-        # der Rand ist mit dem (schwarzen, durchsichtigen) Hintergrund gemischt: Farbe wieder durch die Deckkraft teilen
-        A[:, :, :3] = np.where(al > 0.5, np.minimum(255.0, A[:, :, :3] * 255.0 / np.maximum(al, 1.0)), 0.0)
-        return Image.fromarray(A.astype(np.uint8), 'RGBA')
+        self.fbo_aus.use()
+        ctx.viewport = (0, 0, s, s)
+        ctx.disable(gl.DEPTH_TEST)
+        self.tex.use(0)
+        self.p_aus['bild'].value = 0
+        self.vao_aus.render(gl.TRIANGLES, vertices=3)
+        ctx.enable(gl.DEPTH_TEST)
+        return Image.frombuffer('RGBA', (s, s), self.fbo_aus.read(components=4), 'raw', 'RGBA', 0, 1)
 
 
 class MascotMixin:

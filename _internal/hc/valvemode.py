@@ -130,6 +130,7 @@ class ValveMixin:
         self._valve_state = vc.norm(st)
         t = self._valve_win = _ToolWin(self, 'Ventilkappe in Figur einbauen', 'Gewinde für das Reifenventil - direkt in der Figur oder '
                                        'als Kappe zum Einkleben', 'Einbauen', self._valve_apply, self._valve_close)
+        t.merker(_valve_mc=None, _valve_last=None)
         t.name.configure(text=o.name)
         t.profile_setup('Ventilkappe_in_Figur', 'Ventilkappe in Figur einbauen', lambda: dict(self._valve_state),
                         self._valve_profile_apply, lambda: vc.norm({}), pr.VALVE_KEEP)      # Profile (seit 0.133.0)

@@ -23,6 +23,8 @@ COL_F, COL_MAX = 0.34, 1.55               # Einstellungen: Anteil der Fensterbre
 PV_H_MIN = 160                            # so flach darf sie werden, wenn eine lange Info das Fenster sonst zu hoch macht
 #                                           (0.145.0: 200 -> 160, Durchbruch-Warnung + Trennplatte an Evoli)
 PV_BG = '#c3c7ce'                          # heller Grund: auch schwarze Teile bleiben erkennbar
+PV_STILL = 0.2                             # (s) erst danach wird das alte Bild blass und es steht „Vorschau wird berechnet“ da
+MERK_MS = 5000                             # so lange nach dem Schliessen gibt ein Fenster seine Zwischenspeicher her (_ToolWin.merker)
 LID_COL, EXTRA_COL = '#f2b632', '#6fb7e8'
 NBSP = chr(160)                                                  # geschuetztes Leerzeichen: dort bricht Tk nicht um
 
@@ -31,17 +33,19 @@ def _num(v, nd=2):
     return ('%.*f' % (nd, v))
 
 
-_GC = dict(n=0, was=True)
+_GC = dict(n=0, was=True, t=-9.0)
 
 
 def gc_hold():
-    """Seit 0.145.0, solange ein Hilfsfaden rechnet: Pythons Speicherbereinigung ruht (vorher im Hauptfaden einmal ganz).
+    """Seit 0.145.0, solange ein Hilfsfaden rechnet: Pythons Speicherbereinigung ruht (vorher im Hauptfaden einmal ganz, hoechstens alle 5 s).
     Sonst raeumt sie Tk-Variablen geschlossener Fenster IM HILFSFADEN ab - Variable.__del__ ruft Tk: „main thread is not in
     main loop“ (test_gussform_mehrere, test_profile). Paare mit gc_release, auch verschachtelt."""
     import gc
     if _GC['n'] == 0:
         _GC['was'] = gc.isenabled()
-        gc.collect()
+        if time.perf_counter() - _GC['t'] > 5.0:
+            gc.collect()
+            _GC['t'] = time.perf_counter()
         gc.disable()
     _GC['n'] += 1
 
@@ -397,6 +401,7 @@ def aero_scale(sc, trough='PANEL2'):
 
 class _ToolWin:
     """Verschiebbares Werkzeug-Fenster: Kopf; links die rollbaren Einstellungen, rechts fest Infokasten, Vorschau und Meldung; unten Abbrechen + Hauptknopf."""
+    offen = []                                                   # alle offenen Fenster (auch die der Add-ons)
 
     def __init__(self, app, title, subtitle, apply_text, on_apply, on_close, size=None):
         from . import ui
@@ -413,6 +418,7 @@ class _ToolWin:
         self.hide = {}                                           # Schalter -> Farben (rgb), die er ausblendet
         self.show = {}                                           # Schalter unter der Vorschau -> tk.BooleanVar (preview_toggles)
         self._quiet = False                                      # Neuaufbau nur wegen der Breite: nichts rechnen, Meldung behalten
+        self._merker = {}
         self.pv_w, self.pv_hmax, self.pv_hmin = int(round(PV_W * f_)), int(round(PV_H * f_)), int(round(PV_H_MIN * f_))   # Vorschau ebenso
         P = ui.PANEL
         w = self.win = tk.Toplevel(app)
@@ -425,6 +431,9 @@ class _ToolWin:
         w.protocol('WM_DELETE_WINDOW', on_close)
         w.bind('<Escape>', lambda e: on_close())
         w.bind('<Map>', _aero_mapped, add='+')                   # Aero: gestreckte Knoepfe beim Einblenden nachziehen
+        w.bind('<Destroy>', self._weg, add='+')
+        _ToolWin.offen.append(self)
+        hw.merken(True)
         # Kopf (Titel, Knoepfe, Untertitel) in einem Rahmen ueber die ganze Breite: im Design Frutiger Aero ein Glanzband
         kopf = self.kopf = tk.Frame(w, bg=P)
         kopf.pack(fill='x')
@@ -480,7 +489,9 @@ class _ToolWin:
         self.sb = ttk.Scrollbar(mid, orient='vertical', command=aero.scroll_cmd(self.canvas), style=ui.wide_sb(app))
         self.canvas.configure(yscrollcommand=self.sb.set)
         self.canvas.pack(side='left', fill='both', expand=True)
-        self.body = tk.Frame(self.canvas, bg=P)
+        self.body = self._wurzel = tk.Frame(self.canvas, bg=P)
+        self._bau, self._da, self._reihe, self._kennt = [], {}, [], set()     # Bausteine der Einstellungen: siehe clear
+        self._baut, self._stil = False, None
         self._bw = self.canvas.create_window(0, 0, anchor='nw', window=self.body, width=self.wrap + 28)
         w.bind('<MouseWheel>', self._wheel)
         w.bind('<Configure>', self._on_cfg, add='+')
@@ -619,13 +630,50 @@ class _ToolWin:
             except Exception:   # noqa - schon zu
                 pass
 
+    # ---- Zwischenspeicher (0.191.0)
+    def merker(self, **leer):
+        """Zwischenspeicher der App, die nur dieses Fenster braucht: Name -> Anfangswert (oder list/dict, die ihn liefern). Kurz nach dem
+        Schliessen gehen sie darauf zurueck. Vorher blieben sie bis zum Programmende liegen, an einer Figur mit 1 Mio. Dreiecken
+        0.2 GB (Gussform), 0.55 GB (flache) und 0.68 GB (negative Gussform)."""
+        self._merker = leer
+
+    def _weg(self, e):
+        if str(e.widget) != str(self.win) or self not in _ToolWin.offen:      # auch jedes Kind meldet sich hier ab
+            return
+        _ToolWin.offen.remove(self)
+        self._vergiss_bald()
+
+    def _vergiss_bald(self):
+        try:
+            self.app.after(MERK_MS, self._vergiss)
+        except tk.TclError:                                      # das Programm schliesst gerade
+            pass
+
+    def _vergiss(self):
+        th = self.preview_thread()
+        if th is not None and th.is_alive():                     # rechnet noch zu Ende und legt dabei wieder etwas ab
+            self._vergiss_bald()
+            return
+        self.overlay = None
+        if self.pv is not None:                                  # das Fenster-Objekt selbst haengt in Kreisen, die Python erst spaet aufraeumt
+            self.renderer.release()
+            self.pv.update(scene=None, cache={}, img=None)
+        noch = {k for t in _ToolWin.offen for k in t._merker}
+        for k, v in self._merker.items():
+            if k not in noch:
+                setattr(self.app, k, v() if callable(v) else v)
+        if not _ToolWin.offen:
+            hw.merken(False)
+
     # ---- Vorschau
     def preview_setup(self, modes, compute, start=None, job=None, cols=None):
         """modes = [(Schluessel, Text)]; compute() -> dict(build=Funktion(Modus, Blick-Winkel) -> [(Netz, Farbe)], info=Text)
         oder HollowError. Die Vorschau wird nach jeder Aenderung (preview_request) kurz verzoegert neu gerechnet.
         job (seit 0.145.0, lange Rechnungen) statt compute: job() im Hauptfaden -> (work, finish); work() rechnet in einem
         eigenen Faden (nur rechnen, nichts an Tk), finish(Ergebnis) baut danach im Hauptfaden die Szene wie compute (darf
-        'cache' = {(Modus, Seite): Bild-Teile} mitbringen). Das Fenster bleibt dabei bedienbar - Groot (2 Mio. Dreiecke,
+        'cache' = {(Modus, Seite): Bild-Teile} mitbringen, 'warn' = Hinweis darunter und statt build 'hol' = Funktion((Modus, Seite)) ->
+        (work, finish), die eine fehlende Ansicht nachholt: finish legt sie in 'cache' derselben Szene). work = None: es gibt nichts zu
+        rechnen, gleich finish(None). Das Fenster bleibt dabei bedienbar - Groot (2 Mio. Dreiecke,
         Nutzer): 9 s am Stueck gerechnet, Windows ersetzte das haengende Fenster nach 5 s durch ein Geisterbild, danach lag es
         hinter dem Hauptfenster. Waehrend gerechnet wird, ist pv['job'] = 'bg' (wie ein wartender Auftrag)."""
         ui = self.ui
@@ -701,6 +749,15 @@ class _ToolWin:
                 pass
         self.pv['job'] = self.win.after(delay, self.preview_now)
 
+    def preview_follow(self):
+        """Wie preview_request, aber laufend, solange der Regler gezogen wird: Eine wartende Vorschau rechnet mit dem neuen Wert, statt
+        neu zu warten. Zum Zeichnen geht dabei hoechstens ein Drittel der Zeit drauf."""
+        if self.pv is not None and (self.pv['bg'] is not None or self.pv['job'] is None):
+            self.preview_request(self._pv_pause())
+
+    def _pv_pause(self):
+        return int(max(20.0, 2000.0 * self.pv.get('malen', 0.0)))
+
     def preview_now(self):
         """Vorschau sofort neu rechnen und zeichnen. -> True, wenn es ein Ergebnis gibt"""
         pv = self.pv
@@ -717,35 +774,44 @@ class _ToolWin:
             pv['job'] = None
         if self._pv_jobfn is not None:                           # lange Rechnung im Hintergrund (seit 0.145.0)
             return self._pv_start()
-        try:
-            scene, err = pv['compute'](), None
-        except hw.HollowError as ex:
-            scene, err = None, str(ex)
-        except Exception as ex:   # noqa
-            scene, err = None, 'Vorschau nicht möglich (%s).' % (repr(ex)[:100])
-        self._pv_result(scene, err)
+        self._pv_result(*self._pv_scene(pv['compute']))
         return pv['scene'] is not None
+
+    @staticmethod
+    def _pv_scene(f, *a):
+        """-> (Szene, Meldung)"""
+        try:
+            return f(*a), None
+        except hw.HollowError as ex:
+            return None, str(ex)
+        except Exception as ex:   # noqa
+            return None, 'Vorschau nicht möglich (%s).' % (repr(ex)[:100])
 
     def _pv_result(self, scene, err):
         pv = self.pv
         pv['cache'] = dict((scene or {}).get('cache') or {})
         pv['scene'], pv['error'] = scene, err
         pv['count'] += 1
-        self.error(err or '')
+        self.error(err or (scene or {}).get('warn') or '')
+        t0 = time.perf_counter()
         self._pv_draw()
+        pv['malen'] = time.perf_counter() - t0
 
-    def _pv_start(self):
+    def _pv_start(self, job=None):
         """Vorschau im Hintergrund beginnen (job aus preview_setup). -> False (das Ergebnis kommt spaeter, _pv_poll)"""
         import threading
         pv = self.pv
         try:
-            work, finish = self._pv_jobfn()
+            work, finish = (job or self._pv_jobfn)()
         except hw.HollowError as ex:
             self._pv_result(None, str(ex))
             return False
         except Exception as ex:   # noqa
             self._pv_result(None, 'Vorschau nicht möglich (%s).' % (repr(ex)[:100]))
             return False
+        if work is None:                                         # schon alles da: ohne Faden, sofort
+            self._pv_result(*self._pv_scene(finish, None))
+            return pv['scene'] is not None
         box = dict(res=None, exc=None)
 
         def run():
@@ -759,15 +825,18 @@ class _ToolWin:
         gc_hold()
         th.start()
         self._pv_busy()
-        self.app.after(40, self._pv_poll)
+        self.app.after(15, self._pv_poll)
         return False
 
     def _pv_busy(self):
         """Waehrend im Hintergrund gerechnet wird: das letzte Bild blasser, in der ersten Info-Zeile die Sekunden (gleich viele
-        Zeilen - das Fenster springt nicht)."""
+        Zeilen - das Fenster springt nicht). Kurze Rechnungen bleiben unsichtbar (PV_STILL): sonst flackerte das Bild."""
         pv = self.pv
         b = pv['bg']
-        s = int(time.perf_counter() - b['t0'])
+        s = time.perf_counter() - b['t0']
+        if s < pv.get('still', PV_STILL) and pv['scene'] is not None:
+            return
+        s = int(s)
         if s == b['shown']:
             return
         if b['shown'] < 0 and pv.get('img') is not None:
@@ -796,27 +865,20 @@ class _ToolWin:
         if b['th'].is_alive():
             if alive:
                 self._pv_busy()
-            self.app.after(40, self._pv_poll)                    # auch bei geschlossenem Fenster bis zum Ende (gc_release)
+            self.app.after(15, self._pv_poll)                    # auch bei geschlossenem Fenster bis zum Ende (gc_release)
             return
         gc_release()
         pv['bg'], pv['job'] = None, None
         if not alive:                                            # Fenster zu: das Ergebnis verfaellt
             return
-        ex, scene, err = b['box']['exc'], None, None
-        if ex is None:
-            try:
-                scene = b['finish'](b['box']['res'])
-            except hw.HollowError as e:
-                err = str(e)
-            except Exception as e:   # noqa
-                err = 'Vorschau nicht möglich (%s).' % (repr(e)[:100])
-        elif isinstance(ex, hw.HollowError):
-            err = str(ex)
-        else:
-            err = 'Vorschau nicht möglich (%s).' % (repr(ex)[:100])
+        def ergebnis():
+            if b['box']['exc'] is not None:
+                raise b['box']['exc']
+            return b['finish'](b['box']['res'])
+        scene, err = self._pv_scene(ergebnis)
         if pv['again']:                                          # inzwischen geaendert: gleich noch einmal (vor dem Zeichnen
             pv['again'] = False                                  # angemeldet - wer wartet, sieht nie "fertig" dazwischen)
-            self.preview_request(0)
+            self.preview_request(self._pv_pause())
         self._pv_result(scene, err)
 
     def preview_thread(self):
@@ -869,6 +931,13 @@ class _ToolWin:
         side = p3.camera_side(pv['yaw'])
         key = (pv['mode'], side if pv['mode'] == 'cut' else None)
         items = pv['cache'].get(key)
+        hol = pv['scene'].get('hol')
+        if items is None and hol is not None:                    # kommt aus dem Hintergrund; bis dahin bleibt, was zu sehen ist
+            if pv['bg'] is None:
+                self._pv_start(lambda: hol(key))
+            items = next((v for k, v in pv['cache'].items() if k[0] == key[0]), None)      # (Schnitt gedreht: noch die andere Seite)
+            if items is None:
+                return
         if items is None:
             try:
                 items = p3.items_of(pv['scene']['build'](pv['mode'], side), pv['scene'].get('edges', True))
@@ -906,9 +975,68 @@ class _ToolWin:
         if self.sb.winfo_ismapped():
             aero.scroll_units(self.canvas, -1 if e.delta > 0 else 1)
 
+    # ---- Einstellungen aufbauen: clear(), Bausteine (head, hint, chips, wide, check, slider), fit()
     def clear(self):
-        for c in self.body.winfo_children():
-            c.destroy()
+        """Ein neuer Aufbau beginnt. Bausteine, die er genauso wieder verlangt, bleiben stehen und bekommen nur ihre neuen Werte
+        (_wieder); fit() nimmt den Rest weg und stellt die Reihenfolge her. Alles zu loeschen und neu zu bauen liess das Fenster bis
+        0.190.1 nach jedem Klick 0.1 bis 0.25 s stehen."""
+        ui = self.ui
+        stil = (self.wrap, aero.ACTIVE, ui.PANEL, ui.PANEL2, ui.FG, ui.MUTED, ui.LINE, ui.ui_factor(self.app))
+        da = set(self.body.winfo_children())
+        alt = [r for r in self._bau + [r for L in self._da.values() for r in L] if da.issuperset(r[1])] if stil == self._stil else ()
+        self._baut, self._stil, self._bau, self._da, self._reihe = True, stil, [], {}, []
+        for r in alt:
+            self._da.setdefault(r[0], []).append(r)
+        self._kennt = {w for r in alt for w in r[1]}
+        for w in da - self._kennt:                               # was ein Fenster selbst hineinsetzt (Textfeld, Farbzeile), kommt neu
+            w.destroy()
+
+    def _dazu(self):
+        """Was seit dem letzten Aufruf in die Einstellungen kam, in die Reihenfolge aufnehmen -> diese Widgets"""
+        neu = []
+        for w in reversed(self._wurzel.children.values()):
+            if w in self._kennt:
+                break
+            neu.append(w)
+        neu.reverse()
+        self._kennt.update(neu)
+        self._reihe += neu
+        return neu
+
+    def _wieder(self, *wie):
+        """Steht dieser Baustein (Art, Text ...) vom letzten Aufbau noch da? -> seine Funktion zum Nachfuehren, sonst None: neu bauen"""
+        if self.body is not self._wurzel:                        # in einem eigenen Rahmen des Fensters (Wandlöcher): der entsteht jedes Mal neu
+            return None
+        self._dazu()
+        L = self._da.get(wie)
+        if not L:
+            return None
+        r = L.pop(0)
+        self._bau.append(r)
+        self._reihe += r[1]
+        return r[2]
+
+    def _merke(self, nach, *wie):
+        """Den eben gebauten Baustein fuer den naechsten Aufbau merken; nach(...) fuehrt ihn nach"""
+        if self.body is self._wurzel:
+            self._bau.append((wie, self._dazu(), nach))
+
+    def _fertig(self):
+        """Ende des Aufbaus: weg mit dem, was keiner mehr verlangt hat, Neues an seine Stelle"""
+        self._baut = False
+        self._dazu()
+        for L in self._da.values():
+            for r in L:
+                for w in r[1]:
+                    w.destroy()
+        self._da = {}
+        ist = self._wurzel.pack_slaves()
+        da = set(ist)
+        for i, w in enumerate([w for w in self._reihe if w in da]):
+            if ist[i] is not w:
+                w.pack_configure(before=ist[i])
+                ist.remove(w)
+                ist.insert(i, w)
 
     def fit(self, keep=False):
         """Rollbereich an den Inhalt anpassen. Beim ersten Mal (0.163.0) bekommt das Fenster seine Groesse vom Bildschirm, auf dem
@@ -916,6 +1044,8 @@ class _ToolWin:
         aufgebaut werden“, „Anpassen kann man das fenster auch nicht“. Danach bestimmt die Fenstergroesse alles: links rollen die
         Einstellungen, rechts fuellt die Vorschau den Platz."""
         w = self.win
+        if self._baut:
+            self._fertig()
         w.update_idletasks()
         h = self.body.winfo_reqheight()
         self.canvas.configure(scrollregion=(0, 0, self.wrap + 28, h))
@@ -1052,22 +1182,38 @@ class _ToolWin:
     def head(self, text):
         # flach wie bisher (gestreckt, padx 14, pady (8, 3), MUTED); im Aero-Design auf einem Aqua-Glanzband (Text dunkelblau,
         # Platz dort: WRAP + 28 - 2 * 8 - 2 * 6 = WRAP) - auch nach einem Designwechsel bei offenem Fenster (aero_head)
-        aero_head(self.body, text, self.ui, padx=8, fit=lambda lb: _fit(lb, self.wrap), flat_padx=14, flat_pady=(8, 3))
+        if self._wieder('head', text) is None:
+            aero_head(self.body, text, self.ui, padx=8, fit=lambda lb: _fit(lb, self.wrap), flat_padx=14, flat_pady=(8, 3))
+            self._merke(bool, 'head', text)
 
     def hint(self, text):
+        nach = self._wieder('hint', text)
+        if nach is not None:
+            return nach()
         lb = tk.Label(self.body, text=text, bg=self.ui.PANEL, fg=self.ui.MUTED, font=self.ui.FONT, anchor='w', justify='left',
                       wraplength=self.wrap)
         lb.configure(wraplength=self.wrap - _pad(lb))                 # die Umbruchbreite zaehlt ohne den Rand des Labels
         lb.pack(fill='x', padx=14, pady=(2, 4))
+        steht = str(lb.cget('text')), str(lb.cget('fg'))
+
+        def nach():                                              # manche Fenster schreiben spaeter etwas anderes hinein
+            if (str(lb.cget('text')), str(lb.cget('fg'))) != steht:
+                lb.configure(text=text, fg=self.ui.MUTED)
+            return lb
+        self._merke(nach, 'hint', text)
         return lb
 
     def chips(self, items, cols, active, cmd, hints=None):
         """Knoepfe im Raster. items = [(Schluessel, Text)], active = Menge der aktiven Schluessel. -> {Schluessel: Btn}"""
         ui = self.ui
+        wie = 'chips', tuple((key, text, (hints or {}).get(key, text)) for key, text in items), cols
+        nach = self._wieder(*wie)
+        if nach is not None:
+            return nach(active, cmd)
         fr = tk.Frame(self.body, bg=ui.PANEL)
         fr.pack(fill='x', padx=12, pady=(0, 2))
-        out = {}
-        bs = [ui.Btn(fr, text, (lambda k=key: cmd(k)), (hints or {}).get(key, text), self.app, bg=ui.PANEL2, pady=7,
+        out, ruf = {}, [cmd]
+        bs = [ui.Btn(fr, text, (lambda k=key: ruf[0](k)), (hints or {}).get(key, text), self.app, bg=ui.PANEL2, pady=7,
                      font=('Segoe UI', 9, 'bold'), highlightthickness=1, highlightbackground=ui.LINE) for key, text in items]
         # jedes Wort muss in eine Spalte passen (Innenabstand 1 px, ohne Rahmen); sonst eine Spalte weniger (seit 0.115.1)
         word = max((max(_measure(b, w_) for w_ in str(b.cget('text')).split() or ['']) + 2 + 2 * int(float(str(_opt(b, 'highlightthickness'))))
@@ -1082,28 +1228,56 @@ class _ToolWin:
             out[key] = b
         for c in range(cols):
             fr.grid_columnconfigure(c, weight=1, uniform='chip')
+
+        def nach(active, cmd):
+            ruf[0] = cmd
+            for key, b in out.items():
+                b.set_active(key in active)
+            return out
+        self._merke(nach, *wie)
         return out
 
     def wide(self, text, active, cmd, hint=''):
         ui = self.ui
-        b = ui.Btn(self.body, text, cmd, hint or text, self.app, bg=ui.PANEL2, pady=7, font=('Segoe UI', 9, 'bold'),
+        nach = self._wieder('wide', text, hint)
+        if nach is not None:
+            return nach(active, cmd)
+        ruf = [cmd]
+        b = ui.Btn(self.body, text, lambda: ruf[0](), hint or text, self.app, bg=ui.PANEL2, pady=7, font=('Segoe UI', 9, 'bold'),
                    highlightthickness=1, highlightbackground=ui.LINE)
         b.pack(fill='x', padx=14, pady=2)
         _fit(b, self.wrap, 'center')
-        b.set_active(active)
-        return b
+
+        def nach(active, cmd):
+            ruf[0] = cmd
+            b.set_active(active)
+            return b
+        self._merke(nach, 'wide', text, hint)
+        return nach(active, cmd)
 
     def check(self, text, value, cmd):
         ui = self.ui
-        var = tk.BooleanVar(value=bool(value))
-        cb = tk.Checkbutton(self.body, text=text, variable=var, command=lambda: cmd(var.get()), bg=ui.PANEL, fg=ui.FG,
+        nach = self._wieder('check', text)
+        if nach is not None:
+            return nach(value, cmd)
+        var, ruf = tk.BooleanVar(value=bool(value)), [cmd]
+        cb = tk.Checkbutton(self.body, text=text, variable=var, command=lambda: ruf[0](var.get()), bg=ui.PANEL, fg=ui.FG,
                             selectcolor=ui.PANEL2, activebackground=ui.PANEL, activeforeground=ui.FG, font=ui.FONT_B, anchor='w')
         cb.pack(fill='x', padx=10, pady=(4, 0))
         _fit(cb, self.wrap + 8)
+
+        def nach(value, cmd):
+            ruf[0] = cmd
+            var.set(bool(value))
+            return var
+        self._merke(nach, 'check', text)
         return var
 
     def slider(self, label, lo, hi, val, cmd, step=0.05, unit='mm', nd=2):
         """Zeile "Name ... [Zahl] mm" mit Regler darunter. cmd(Wert) bei jeder Aenderung. -> setzen(Wert, lo=None, hi=None)"""
+        nach = self._wieder('slider', label, step, unit, nd)
+        if nach is not None:
+            return nach(lo, hi, val, cmd)
         ui = self.ui
         P = ui.PANEL
         row = tk.Frame(self.body, bg=P)
@@ -1120,7 +1294,7 @@ class _ToolWin:
         ent.pack(side='right', padx=(0, 4), ipady=2)
         lab.pack(side='left')
         _fit(lab, room - ent.winfo_reqwidth() - 4)
-        st = dict(lo=lo, hi=hi, busy=False)
+        st = dict(lo=lo, hi=hi, busy=False, cmd=cmd, text=var.get())
         scale = ttk.Scale(self.body, from_=lo, to=hi, orient='horizontal')
         scale.pack(fill='x', padx=14, pady=(3, 2))
 
@@ -1130,19 +1304,24 @@ class _ToolWin:
                 v = round(round(v / step) * step, 4)
             else:                                                # getippt oder gesetzt: genau, so viele Stellen wie angezeigt (seit 0.116.3)
                 v = round(v, nd)
-            st['busy'] = True
-            var.set(_num(v, nd))
-            if not from_scale:
+            zeige(v, not from_scale)
+            if fire:
+                st['cmd'](v)
+
+        def zeige(v, regler=True):
+            st['busy'], st['text'] = True, _num(v, nd)
+            var.set(st['text'])
+            if regler:
                 scale.set(v)
             st['busy'] = False
-            if fire:
-                cmd(v)
 
         def on_scale(v):
             if not st['busy']:
                 put(float(v), from_scale=True)
 
         def on_entry(_e=None):
+            if var.get() == st['text']:                          # nichts getippt: ein Wert mit mehr Stellen, als hier stehen, bleibt genau
+                return
             try:
                 put(float(var.get().replace(',', '.')))
             except ValueError:
@@ -1157,11 +1336,18 @@ class _ToolWin:
             put(v, fire=False)
             return min(st['hi'], max(st['lo'], v))
 
+        def nach(lo, hi, val, cmd):
+            st.update(lo=lo, hi=hi, cmd=cmd, busy=True)
+            scale.configure(from_=lo, to=hi)
+            zeige(val)
+            return setter
+
         scale.set(val)
         scale.configure(command=on_scale)
         ent.bind('<Return>', on_entry)
         ent.bind('<FocusOut>', on_entry)
         setter.entry, setter.var, setter.scale = ent, var, scale
+        self._merke(nach, 'slider', label, step, unit, nd)
         return setter
 
 
@@ -1200,12 +1386,8 @@ class HollowMixin:
         self.after(350, self._hw_poll)
 
     def _pv_cut(self, pairs, M, side):
-        """Schnittansicht: von allen Teilen die Haelfte wegnehmen, die zum Betrachter zeigt (Ebene durch die Mitte des Koerpers).
-        Die Ebene liegt 0,02 mm weiter hinten (0.165.0): genau auf der Trennebene einer Gussform blieb von der vorderen Haelfte
-        eine Haut ohne Dicke uebrig, die mit der hinteren um dieselben Bildpunkte stritt - die Flaeche flimmerte zweifarbig."""
-        b = M.bounding_box()
-        at = (b[side[0]] + b[side[0] + 3]) / 2.0 - 0.02 * side[1]
-        return [(p3.cut_half(m, side[0], side[1], at), c) for m, c in pairs]
+        """Schnittansicht durch die Mitte des Koerpers M"""
+        return p3.cut_pairs(pairs, M.bounding_box(), side)
 
     def _hw_replace(self, o, M):
         """Objekt o durch das Netz M ersetzen (gleicher Name, gleiche Farbe, gleiche Stelle in der Liste)."""

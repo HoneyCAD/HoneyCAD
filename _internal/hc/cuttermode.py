@@ -1187,6 +1187,8 @@ class CutterEditor:
 
     # ---------------------------------------------------------------- Schluss
     def _close(self):
+        self.pv.release()                                        # Grafikspeicher und fruehere Schnitte sofort frei (0.191.0)
+        self._items, self.undo = {}, []
         try:
             self.win.destroy()
         except tk.TclError:

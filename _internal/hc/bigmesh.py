@@ -38,6 +38,21 @@ def uniq_rows(q):
     return first, inv
 
 
+def uniq3(q):
+    """Wie np.unique(q, axis=0, return_index=True, return_inverse=True)[1:] fuer (n, 3) ganze Zahlen: dieselbe Reihenfolge (aufsteigend),
+    gut 10-mal so schnell. (uniq_rows vergleicht Byte fuer Byte: mit gedrehten Bytes und gekipptem Vorzeichen ist das die Zahlenfolge)"""
+    if not _rust(len(q)):
+        _u, first, inv = np.unique(q, axis=0, return_index=True, return_inverse=True)
+        return first, inv.ravel()
+    return R.uniq_rows(_i((_i(q) ^ np.int64(-2 ** 63)).byteswap()))
+
+
+def uniq_f32(P):
+    """Wie np.unique(P, axis=0, return_index=True, return_inverse=True)[1:] fuer Punkte (n, 3) in einfacher Genauigkeit"""
+    b = np.ascontiguousarray(P, np.float32).view(np.int32).astype(np.int64)
+    return uniq3(np.where(b < 0, -(b & 0x7fffffff), b))
+
+
 def argsort(k):
     """np.argsort(k, kind='stable') fuer ganze Zahlen"""
     return R.argsort(_i(k)) if _rust(len(k)) else np.argsort(k, kind='stable')

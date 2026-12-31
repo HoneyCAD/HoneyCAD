@@ -179,6 +179,8 @@ Vorschau und Schnitt zeigen die Form, bevor du sie baust. Danach liegen alle Tei
 - **Werkzeuge:** Kanten fasen, Zerschneider mit Passstiften, Stempel und Lineal.
 - **Import:** STL, OBJ, GLB (auf Wunsch mit Farben) und SVG. **Export:** STL, OBJ und 3MF – in Bambu Studio bleiben die Teile
   einer Gruppe einzeln wählbar, mehrfarbige Körper behalten ihre Farben. Mehrere Teile speichert HoneyCAD auf Wunsch jedes in eine eigene Datei.
+- **Große Modelle:** Figuren mit Millionen Dreiecken lassen sich flüssig drehen, lochen und verformen. Eine Figur mit 2.5 Millionen
+  Dreiecken braucht gut 1 GB Arbeitsspeicher. Dabei hilft „Biti-Bee“, unsere eigene kleine Rechensprache.
 
 ### Add-ons: von Anfang an dabei und leicht erweiterbar
 Sechs eigene Add-ons sind schon eingeschaltet:
@@ -207,7 +209,7 @@ nutzen, dürfen unter einer beliebigen Lizenz stehen. Fremde Add-ons sind zuerst
 Beschreibe, was du brauchst, und eine KI baut es direkt in HoneyCAD, zum Beispiel: „Bau mir einen Wandhaken mit zwei Schraublöchern.“
 Danach arbeitest du wie gewohnt selbst weiter.
 
-- **46 Werkzeuge** für die KI: Formen und Generatoren einfügen, verschieben, vervielfältigen, ausrichten, gruppieren, Kanten runden, aushöhlen,
+- **47 Werkzeuge** für die KI: Formen und Generatoren einfügen, verschieben, vervielfältigen, ausrichten, gruppieren, Kanten runden, aushöhlen,
   messen, die Ansicht ansehen, speichern und exportieren. Add-ons können eigene Werkzeuge ergänzen.
 - **Schnell eingerichtet:** Knopf **MCP** oben rechts, dann den fertigen Befehl für dein Programm kopieren (Claude Code, Claude Desktop,
   Cursor, VS Code).
@@ -246,8 +248,7 @@ es auf Deutsch und Englisch.
 5. Fehlt einmal eine Programmdatei, findet und ersetzt sie der Knopf **Dateien prüfen** im selben Fenster. Startet HoneyCAD deswegen gar
    nicht mehr, bietet es die Reparatur von selbst an.
 
-Was im ZIP steckt, siehst du oben in der Dateiliste: Es ist der fertige Programmordner. Auch **Code → Download ZIP** funktioniert. Dort ist
-eine große Datei (`llvmlite.dll`) gepackt, HoneyCAD packt sie beim ersten Start selbst aus. Der Ordner darf dafür nicht schreibgeschützt sein.
+Was im ZIP steckt, siehst du oben in der Dateiliste: Es ist der fertige Programmordner. Auch **Code → Download ZIP** funktioniert.
 
 ### Systemanforderungen
 - Windows 10 oder 11, 64 Bit (erprobt auf Windows 10)
@@ -470,6 +471,8 @@ The preview and the cut view show the mould before you build it. Afterwards all 
 - **Tools:** chamfer edges, a cutter with alignment pins, stamps and a ruler.
 - **Import:** STL, OBJ, GLB (with colours if you like) and SVG. **Export:** STL, OBJ and 3MF – in Bambu Studio the parts of a
   group stay individually selectable, and multi-coloured bodies keep their colours. Several parts can each be saved to a file of their own.
+- **Large models:** figures with millions of triangles can be rotated, drilled and deformed smoothly. A figure with 2.5 million triangles
+  needs little more than 1 GB of memory. “Biti-Bee”, our own small computing language, helps with that.
 
 ### Add-ons: included from the start and easy to extend
 Six add-ons of our own are already switched on:
@@ -497,7 +500,7 @@ license. Add-ons from others start switched off: only turn on what you know. →
 Describe what you need and an AI builds it right in HoneyCAD, for example: “Build me a wall hook with two screw holes.” Then carry on
 yourself as usual.
 
-- **46 tools** for the AI: add shapes and generators, move, repeat, align, group, round edges, hollow out, measure, look at the view, save and
+- **47 tools** for the AI: add shapes and generators, move, repeat, align, group, round edges, hollow out, measure, look at the view, save and
   export. Add-ons can bring their own tools.
 - **Quick to set up:** press the **MCP** button at the top right, then copy the ready-made command for your program (Claude Code, Claude
   Desktop, Cursor, VS Code).
@@ -534,8 +537,7 @@ comes in English and German.
 5. If a program file ever goes missing, **Check files** in the same window finds and replaces it. If HoneyCAD no longer starts because of
    that, it offers the repair by itself.
 
-The file list at the top shows what is in the ZIP: it is the finished program folder. **Code → Download ZIP** works too. There, one large
-file (`llvmlite.dll`) is packed, and HoneyCAD unpacks it on first start. The folder must not be write-protected for that.
+The file list at the top shows what is in the ZIP: it is the finished program folder. **Code → Download ZIP** works too.
 
 HoneyCAD starts in German; choose English in the start menu under “Sprache” (language).
 

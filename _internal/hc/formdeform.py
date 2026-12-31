@@ -18,6 +18,8 @@ import math
 
 import numpy as np
 
+from . import bigmesh, biti, npmesh
+
 KEYS = ('taper', 'ftwist', 'shear', 'slope', 'sdrop', 'narrow')      # die letzten drei: Gefaelle/Zulaufen in der Laenge (hc.alongdeform)
 BEND_KEYS = ('bends', 'twists', 'd0', '_k')
 TWIST_STEP = 4.0          # Grad Verdrehung je Hoehenband
@@ -29,9 +31,8 @@ SHEAR_MAX = 500.0
 TAPER_MIN, TAPER_MAX = 0.01, 20.0
 GENERIC = ('group', 'mesh', 'text', 'screw')      # kein gerades Grundmodell: das fertige Netz wird verformt (deform_generic)
 GENERIC_MAX_SLICE = 60000                          # Netze mit mehr Dreiecken werden nicht mehr geschnitten (sind fein genug)
-_CACHE = {}
-_PCACHE = {}              # Netze mit nur skalierter Rundung (Vorschau beim Ziehen, roundfeat.PREVIEW) - getrennt vom fertigen Netz
-_CACHE_MAX = 48
+_CACHE = npmesh.Vorrat(2000000, schwach=True)
+_PCACHE = npmesh.Vorrat(200000)      # Netze mit nur skalierter Rundung (Vorschau beim Ziehen, roundfeat.PREVIEW) - getrennt vom fertigen Netz
 LAST = {}
 
 
@@ -156,47 +157,66 @@ def _clip_band(poly, lo, hi, ax=2):
     return poly
 
 
-def slice_polys(polys, levels, ax=2, upright_only=False, tags=None):
+def slice_polys(polys, levels, ax=2):
     """Konvexe Vielecke (Listen von 3-Tupeln, mm) an den Werten `levels` der Koordinate ax (2 = Hoehe) in Baender schneiden.
     Ein Vieleck, das ueber mehrere Werte reicht, wird je Band EIN Vieleck (eine lange Wandflaeche = ein Viereck je Band,
-    nicht viele Splitter). upright_only: waagrechte Vielecke (Boden, Deckel) bleiben ganz."""
+    nicht viele Splitter). -> (Vielecke, Nummer des alten Vielecks je neuem). Gegenstueck zu baender.rs (Rueckfall, Vergleichstest)"""
     levels = sorted(set(float(v) for v in levels))
-    if not levels:
-        return polys if tags is None else (polys, tags)
-    out, otag = [], []
+    out, von = [], []
     for k, poly in enumerate(polys):
-        tg = tags[k] if tags is not None else None
-        if upright_only:
-            zz = [v[2] for v in poly]
-            if max(zz) - min(zz) < 1e-9:
-                out.append(poly); otag.append(tg)
-                continue
         zs = [v[ax] for v in poly]
         z0, z1 = min(zs), max(zs)
         a = bisect.bisect_left(levels, z0 + 1e-9)
         b = bisect.bisect_left(levels, z1 - 1e-9)
         if b <= a:
-            out.append(poly); otag.append(tg)
+            out.append(poly); von.append(k)
             continue
         cuts = [None] + levels[a:b] + [None]
         for lo, hi in zip(cuts[:-1], cuts[1:]):
             q = _clip_band(poly, lo, hi, ax)
             if len(q) >= 3:
-                out.append(q); otag.append(tg)
-    return out if tags is None else (out, otag)
+                out.append(q); von.append(k)
+    return out, von
+
+
+# Viele Vielecke als Felder (seit 0.191.0): Ecken V (m, 3), Anfaenge F (k + 1) - Vieleck i sind V[F[i]:F[i + 1]] -, Herkunft Q (k)
+def felder(polys):
+    """Vielecke als Listen -> (V, F)"""
+    from itertools import chain
+    k = np.fromiter((len(q) for q in polys), dtype=np.int64, count=len(polys))
+    V = np.fromiter(chain.from_iterable(chain.from_iterable(polys)), dtype=np.float64, count=3 * int(k.sum())).reshape(-1, 3)
+    return V, np.concatenate([[0], np.cumsum(k)])
+
+
+def schneiden(V, F, Q, levels, ax=2):
+    """slice_polys fuer Felder -> (V, F, Q)"""
+    levels = np.unique(np.asarray(levels, dtype=np.float64))
+    if not len(levels) or len(F) < 2:
+        return V, F, Q
+    if hasattr(bigmesh.R, 'baender'):
+        V, F, von = bigmesh.R.baender(np.ascontiguousarray(V), F, levels, ax)
+    else:
+        L = V.tolist()
+        polys, von = slice_polys([[tuple(v) for v in L[a:b]] for a, b in zip(F[:-1].tolist(), F[1:].tolist())], levels.tolist(), ax)
+        V, F = felder(polys)
+    return V, F, Q[von]
+
+
+def faecher(V, F, Q):
+    """Vielecke -> (Dreiecke (n, 3, 3), Herkunft je Dreieck): je Vieleck ein Faecher ab der ersten Ecke"""
+    m = np.diff(F) - 2
+    if (m == 1).all():
+        return V.reshape(-1, 3, 3), Q
+    q = np.repeat(np.arange(len(m)), m)
+    i = np.arange(len(q)) - np.repeat(np.cumsum(m) - m, m) + 1
+    z = F[q]
+    return V[np.stack([z, z + i, z + i + 1], 1)], Q[q]
 
 
 def _distinct(T):
     """Dreiecke mit drei verschiedenen Punkten. Flaechenlose Dreiecke, deren Punkte auf einer Linie liegen, BLEIBEN: sie
     verbinden die Kanten ihrer Nachbarn (ohne sie waere das Netz dort offen) - nur zusammengefallene fallen weg."""
     return ~((T[:, 0] == T[:, 1]).all(1) | (T[:, 1] == T[:, 2]).all(1) | (T[:, 0] == T[:, 2]).all(1))
-
-
-def _tris(polys):
-    """Vielecke (Faecher) -> Dreiecksfeld (n,3,3), ohne zusammengefallene Dreiecke."""
-    t = [(q[0], q[j], q[j + 1]) for q in polys for j in range(1, len(q) - 1)]
-    T = np.asarray(t, dtype=np.float64).reshape(-1, 3, 3)
-    return T[_distinct(T)]
 
 
 def _drop_flat(T):
@@ -234,22 +254,17 @@ def facet_step(rate):
     return max(FACET_MIN, math.radians(FACET_DEG) / rate)
 
 
-def cross_cut(polys, rate, tags=None):
+def cross_cut(V, F, Q, rate):
     """Stehende Vielecke fuer eine Verdrehung mit `rate` (rad/mm) quer in Streifen schneiden (X und Y) - sonst zeigt jede
     verdrehte Flaeche je Hoehenband eine sichtbare Falte."""
     st = facet_step(rate)
-    if st <= 0 or not polys:
-        return polys if tags is None else (polys, tags)
-    if tags is not None:
-        xs = [v[0] for q in polys for v in q]
-        ys = [v[1] for q in polys for v in q]
-        polys, tags = slice_polys(polys, _grid(min(xs), max(xs), st), ax=0, tags=tags)
-        return slice_polys(polys, _grid(min(ys), max(ys), st), ax=1, tags=tags)
-    xs = [v[0] for q in polys for v in q]
-    ys = [v[1] for q in polys for v in q]
+    if st <= 0 or not len(V):
+        return V, F, Q
+    lo, hi = V.min(0).tolist(), V.max(0).tolist()
     # alle Vielecke schneiden (auch Boden/Deckel): nur so bekommen Nachbarn an gemeinsamen Kanten dieselben Punkte
-    polys = slice_polys(polys, _grid(min(xs), max(xs), st), ax=0)
-    return slice_polys(polys, _grid(min(ys), max(ys), st), ax=1)
+    for ax in (0, 1):
+        V, F, Q = schneiden(V, F, Q, _grid(lo[ax], hi[ax], st), ax)
+    return V, F, Q
 
 
 def twist_rate(size, p):
@@ -285,6 +300,13 @@ def deform_mm(T, size, p):
         y = y + sh[1] * t
     V[:, 0], V[:, 1] = x, y
     return T
+
+
+def verformen(P, lage, size, p):
+    """Dieselbe Rechnung mit Biti fuer grosse Netze: Punkte P (n, 3), `lage` bringt sie in mm -> Anteile von size, float32 (n, 3)"""
+    tp, sh = taper_of(p) or (1.0, 1.0, 1.0, 1.0), shear_of(p) or (0.0, 0.0)
+    return biti.kern('verformen')(ecken=P, lage=lage, masse=np.maximum(size, 1e-9), oben=(tp[0], tp[1], 1.0), unten=(tp[2], tp[3], 1.0),
+                                  winkel=math.radians(twist_of(p)), schub=(sh[0], sh[1], 0.0)).form
 
 
 # ---------------------------------------------------------------- Biegen entlang der Mittellinie (tubebend)
@@ -460,15 +482,17 @@ def base_polys(o, strict=False):
             prev = bool(S._cache.get('rf_prev'))            # nur die skalierte Vorschau der Rundung (beim Ziehen)
         if unit is None:
             unit = geom.get_mesh(S.kind, {k: v for k, v in S.params.items() if k not in ('rnd', 'rnda', 'rndx')})
-        sx, sy, sz = (float(v) for v in S.size)
-        polys = [[(v[0] * sx, v[1] * sy, v[2] * sz) for v in verts] for verts, _c in unit]
+        V, F = felder([verts for verts, _c in unit])
+        V, Q = V * np.asarray([float(v) for v in S.size]), np.arange(len(F) - 1)
         if has_along(o.params):
             # Gefaelle / Zulaufen in der Laenge zuerst, an der geraden Form (ihre Huelle bleibt dabei gleich)
             from . import alongdeform
-            polys = alongdeform.apply(polys, o.params)
+            f = alongdeform.Formung(o.params, V.min(0), V.max(0))
+            V, F, Q = f.zerlegen(V, F, Q)
+            V = f.punkte(V)
         levels = deform_levels(S.size, o.params) + (bend_levels(o.params) if _bent(o) else [])
-        polys = cross_cut(polys, twist_rate(S.size, o.params))
-        T = _tris(slice_polys(polys, levels))
+        T, Q = faecher(*schneiden(*cross_cut(V, F, Q, twist_rate(S.size, o.params)), levels))
+        T = T[_distinct(T)]
         if has(o.params):
             T = deform_mm(T, S.size, o.params)
         if _bent(o):
@@ -478,7 +502,7 @@ def base_polys(o, strict=False):
             U = (T - (mn + mx) / 2.0) / np.maximum(mx - mn, 1e-9)
         else:
             U = T / np.asarray(o.size, dtype=np.float64)
-        m = [([tuple(q[0]), tuple(q[1]), tuple(q[2])], None) for q in U.tolist()]
+        m = _netz(U)
     except Exception as ex:   # noqa - lieber die unverformte Form zeigen als abstuerzen
         LAST['error'] = repr(ex)
         return None
@@ -486,79 +510,73 @@ def base_polys(o, strict=False):
         # Vorschau nicht als fertiges Netz merken (bis 0.116.5 blieb sie nach dem Loslassen stehen): das Objekt meldet sie, damit
         # ui._release es mit der exakten Rundung neu rechnet
         o._cache['rf_prev'] = True
-        if len(_PCACHE) >= _CACHE_MAX:
-            _PCACHE.clear()
-        _PCACHE[key] = (m, rounded)
-        return None if (strict and not rounded) else m
-    if len(_CACHE) >= _CACHE_MAX:
-        _CACHE.clear()
-    _CACHE[key] = (m, rounded)
+        _PCACHE.merken(key, (m, rounded), m)
+    else:
+        _CACHE.merken(key, (m, rounded), m)
     return None if (strict and not rounded) else m
 
 
-_GEN = {}
+def _netz(U, ci=None, pal=None):
+    """Dreiecke in Einheitskoordinaten (Farbe je Dreieck: Nummer ci in pal) als Netz: grosse nur als Feld (0.191.0: als Python-Liste kostete
+    eine Million Dreiecke bei jedem Reglerschritt eine Sekunde und 650 MB)"""
+    if len(U) > npmesh.NP_LIMIT:
+        U = np.ascontiguousarray(U, dtype=np.float32)
+        if biti.kern('zusammengefallen')(ecken=U).zahl:        # was erst mit float32 zusammenfaellt, stoert nur
+            k = _distinct(U)
+            U, ci = U[k], None if ci is None else ci[k]
+        return npmesh.LazyBase(U, ci=ci, pal=pal)
+    cols = [None] * len(U) if ci is None else npmesh.color_list(ci, pal)
+    return npmesh.Netz(([tuple(q[0]), tuple(q[1]), tuple(q[2])], cc) for q, cc in zip(U.tolist(), cols))
 
 
 def deform_generic(o, base):
     """Fertiges Netz (Gruppe, Netz, Text, Schraube: base = [(verts, Farbe)] in Einheitskoordinaten) verjuengen/verdrehen/neigen
-    -> neue Liste [(Dreieck, Farbe)] (gecacht je Netz, Groesse und Werten) oder None."""
-    from . import npmesh
+    -> neues Netz [(Dreieck, Farbe)] (gemerkt am Objekt, scene.Obj._netz) oder None."""
     from . import alongdeform
     along = has_along(o.params)
-    key = (id(base), tuple(round(float(v), 9) for v in o.size), taper_of(o.params), twist_of(o.params), shear_of(o.params),
-           tuple(o.params.get(k) for k in alongdeform.KEYS) if along else None)
-    c = _GEN.get(id(base))
-    if c is not None and c[0] == key and c[1] is base:
-        return c[2]
     try:
         size = np.asarray([float(v) for v in o.size], dtype=np.float64)
-        A = np.asarray(npmesh.tri_array(base), dtype=np.float64).reshape(-1, 3, 3) * size
-        cols = npmesh.tri_colors(base)
-        if cols is None or len(cols) != len(A):
-            cols = [None] * len(A)
+        E = npmesh.tri_array(base)
+        ci, pal = npmesh.face_colors(base) or (None, None)
+        P, lage = E.reshape(-1, 3), npmesh.lage(np.eye(3), size, 0.0)
+        f = None
         if along:
-            polys, cols = alongdeform.apply([[tuple(v) for v in t] for t in A.tolist()], o.params, tags=list(cols),
-                                            cut=len(A) <= GENERIC_MAX_SLICE)
-            tri, tcol = [], []
-            for q, cc in zip(polys, cols):
-                for j in range(1, len(q) - 1):
-                    tri.append((q[0], q[j], q[j + 1])); tcol.append(cc)
-            A = np.asarray(tri, dtype=np.float64).reshape(-1, 3, 3)
-            cols = tcol
+            lo, hi = npmesh.grenzen(P)
+            f = alongdeform.Formung(o.params, lo * size, hi * size)
         levels = deform_levels(o.size, o.params)
-        rate = twist_rate(o.size, o.params)
-        if levels and len(A) <= GENERIC_MAX_SLICE:
-            # (sehr grosse Netze werden nicht geschnitten: sie sind fein genug und das Schneiden wuerde lange dauern)
-            if True:
-                polys = [[tuple(v) for v in t] for t in A.tolist()]
-                polys, cols = cross_cut(polys, rate, tags=list(cols))
-                polys, cols = slice_polys(polys, levels, tags=cols)
-                tri, tcol = [], []
-                for q, cc in zip(polys, cols):
-                    for j in range(1, len(q) - 1):
-                        tri.append((q[0], q[j], q[j + 1])); tcol.append(cc)
-                A = np.asarray(tri, dtype=np.float64).reshape(-1, 3, 3)
-                cols = tcol
-        keep = _distinct(A)
-        if not keep.all():
-            A = A[keep]
-            cols = [cc for cc, k in zip(cols, keep.tolist()) if k]
-        U = (deform_mm(A, o.size, o.params) if has(o.params) else A) / size
-        m = [([tuple(q[0]), tuple(q[1]), tuple(q[2])], cc) for q, cc in zip(U.tolist(), cols)]
+        if (along or levels) and len(E) <= GENERIC_MAX_SLICE:
+            # (sehr grosse Netze werden nicht geschnitten: sie sind fein genug)
+            V, F, Q = P * size, np.arange(0, len(P) + 1, 3), np.arange(len(E))
+            if along:
+                V, F, Q = f.zerlegen(V, F, Q)
+                T, Q = faecher(f.punkte(V), F, Q)
+                V, F = T.reshape(-1, 3), np.arange(0, 3 * len(T) + 1, 3)
+            if levels and len(F) <= GENERIC_MAX_SLICE + 1:
+                T, Q = faecher(*schneiden(*cross_cut(V, F, Q, twist_rate(o.size, o.params)), levels))
+                V = T.reshape(-1, 3)
+            P, lage, ci = V, np.eye(3, 4), None if ci is None else ci[Q]
+        elif along:
+            P, lage = f.punkte(P, lage), np.eye(3, 4)
+        if len(P) > 3 * npmesh.NP_LIMIT:
+            m = _netz(verformen(P, lage, size, o.params).reshape(-1, 3, 3), ci, pal)
+        else:
+            T = (P * np.diag(lage)).reshape(-1, 3, 3)
+            k = _distinct(T)
+            T = T[k]
+            m = _netz((deform_mm(T, o.size, o.params) if has(o.params) else T) / size, None if ci is None else ci[k], pal)
     except Exception as ex:   # noqa
         LAST['error'] = repr(ex)
         return None
-    _GEN[id(base)] = (key, base, m)
-    if len(_GEN) > 24:
-        for k in list(_GEN)[:8]:
-            _GEN.pop(k, None)
     return m
 
 
 def extent_mm(o):
     """(min, max) der verformten Form in mm im System der Grundform (Mitte = Ursprung) - fuer Anzeigen/Grenzen."""
-    m = o.base_polys()
-    if not m:
-        return None
-    V = np.asarray([v for verts, _c in m for v in verts], dtype=np.float64) * np.asarray(o.size, dtype=np.float64)
-    return V.min(0), V.max(0)
+    e = o._cache.get('extent')                               # (wird bei jedem Bild gefragt, solange die Form gewaehlt ist)
+    if e is None:
+        m = o.base_polys()
+        if not m:
+            return None
+        lo, hi = npmesh.grenzen(npmesh.tri_array(m).reshape(-1, 3) if isinstance(m, npmesh.LazyBase) else felder([q for q, _c in m])[0])
+        e = o._cache['extent'] = lo * np.asarray(o.size, dtype=np.float64), hi * np.asarray(o.size, dtype=np.float64)
+    return e

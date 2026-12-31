@@ -162,12 +162,47 @@ class Proj:
         return c, pr, s, ext[2] / 2.0 + 1.0
 
 
+def _far(V):
+    """Die aeussersten Punkte in 128 Richtungen -> Nummern. (nur entlang x, y, z fehlten Kastenecken, und die Vorschau schnitt sie ab, seit
+    0.184.0). In kleinen Bloecken: so bleibt alles im Zwischenspeicher des Prozessors, bei 500 000 Punkten 19 statt 44 ms"""
+    k = np.arange(120) + 0.5
+    th = np.pi * (1.0 + math.sqrt(5.0)) * k
+    z = 1.0 - 2.0 * k / len(k)
+    r = np.sqrt(1.0 - z * z)
+    ecken = np.array([[x, y, z_] for x in (-1, 1) for y in (-1, 1) for z_ in (-1, 1)])
+    D = np.concatenate([np.stack([r * np.cos(th), r * np.sin(th), z], axis=1), ecken]).astype(np.float32).T
+    V = np.asarray(V, dtype=np.float32)
+    best, wo = np.full(D.shape[1], -np.inf, np.float32), np.zeros(D.shape[1], np.int64)
+    for a in range(0, len(V), 1024):
+        q = V[a:a + 1024] @ D
+        m = q.max(axis=0)
+        j = np.nonzero(m > best)[0]
+        if len(j):
+            best[j], wo[j] = m[j], a + q[:, j].argmax(axis=0)
+    return wo
+
+
 class Preview:
     def __init__(self, gpu=None):
         self.ctx = getattr(gpu, 'ctx', None) if moderngl is not None else None
         self.prog = None
         self.size = None
         self.mode = 'gl' if self.ctx is not None else 'soft'
+
+    def release(self):
+        """Grafikspeicher hergeben, wenn das Fenster zu ist (0.191.0): Bildspeicher mit achtfacher Kantenglaettung und die Netze der letzten
+        Szene. moderngl gibt nichts von selbst frei, vorher blieb beides bis zum Programmende liegen. Wer danach zeichnet, legt neu an."""
+        from .glrender import drop_fbo
+        dinge = [x for e in (getattr(self, '_big', None) or (0, ()))[1] for x in e[:3]] + [self.prog, getattr(self, 'prog_big', None)]
+        try:
+            for a in ('fbo_ms', 'fbo'):
+                drop_fbo(getattr(self, a, None))
+            for x in dinge:
+                if x is not None:
+                    x.release()
+        except Exception:   # noqa - Grafik schon weg (Programmende, Treiber neu gestartet)
+            pass
+        self.fbo_ms = self.fbo = self.size = self.prog = self.prog_big = self._big = None
 
     # ------------------------------------------------------------ gemeinsam
     @staticmethod
@@ -320,10 +355,9 @@ class Preview:
         if self.prog is None:
             self.prog = ctx.program(vertex_shader=_VS, fragment_shader=_FS)
         if self.size != (w, h):
+            from .glrender import drop_fbo
             for a in ('fbo_ms', 'fbo'):
-                f = getattr(self, a, None)
-                if f is not None:
-                    f.release()
+                drop_fbo(getattr(self, a, None))
             self.fbo_ms = ctx.simple_framebuffer((w, h), samples=8)
             self.fbo = ctx.simple_framebuffer((w, h))
             self.size = (w, h)
@@ -396,15 +430,7 @@ class Preview:
             ibo = ctx.buffer(np.ascontiguousarray(T, dtype='i4').tobytes())
             vao = ctx.vertex_array(self.prog_big, [(vbo, '3f', 'in_pos')], ibo)
             step = max(1, len(V) // 20000)                       # fuer den Bildausschnitt genuegt eine Auswahl der Ecken + die aeussersten
-            k = np.arange(120) + 0.5                             # in viele Richtungen: nur entlang x, y, z fehlten Kastenecken, und die Vorschau
-            th = np.pi * (1.0 + math.sqrt(5.0)) * k              # schnitt sie ab (seit 0.184.0)
-            z = 1.0 - 2.0 * k / len(k)
-            r = np.sqrt(1.0 - z * z)
-            dirs = np.stack([np.concatenate([r * np.cos(th)] + [[x] for x in (-1, -1, -1, -1, 1, 1, 1, 1)]),
-                             np.concatenate([r * np.sin(th)] + [[y] for y in (-1, -1, 1, 1, -1, -1, 1, 1)]),
-                             np.concatenate([z] + [[w_] for w_ in (-1, 1, -1, 1, -1, 1, -1, 1)])])
-            far = np.concatenate([np.argmax(np.asarray(V, dtype=np.float32) @ dirs[:, i:i + 32].astype(np.float32), axis=0) for i in range(0, dirs.shape[1], 32)])
-            ext = np.concatenate([V[::step], V[np.argmin(V, axis=0)], V[np.argmax(V, axis=0)], V[far]])
+            ext = np.concatenate([V[::step], V[np.argmin(V, axis=0)], V[np.argmax(V, axis=0)], V[_far(V)]])
             ent.append((vao, vbo, ibo, col, np.asarray(ext, dtype=np.float64), a, E))
         self._big = (key, ent)
         return ent
@@ -552,16 +578,20 @@ def plane_over(axis, at, lo, hi, tris=None, mid=None, col='#c2188f', width=2.5):
 
 
 def items_of(pairs, edges=True):
-    """[(Manifold, '#farbe'[, Deckkraft])] -> Liste fuer Preview.render. Deckkraft unter 1 = durchsichtig mit Umriss (X-Ray der
-    Gussform); solche Teile kommen mit fuenftem Eintrag, alle anderen wie bisher mit vier."""
+    """[(Manifold oder (Ecken, Dreiecke), '#farbe'[, Deckkraft])] -> Liste fuer Preview.render. Deckkraft unter 1 = durchsichtig mit Umriss
+    (X-Ray der Gussform); solche Teile kommen mit fuenftem Eintrag, alle anderen wie bisher mit vier. mechgen.Leicht bringt die Kanten (E) mit."""
     out = []
     for p in pairs:
         M, col = p[0], p[1]
         a = float(p[2]) if len(p) > 2 else 1.0
-        if M is None or M.is_empty():
+        if M is None or not isinstance(M, tuple) and M.is_empty():
             continue
-        V, T = mesh_of(M)
-        E = feature_edges(V, T) if (edges or a < 1.0) and len(T) < BIG else None
+        V, T = M if isinstance(M, tuple) else mesh_of(M)
+        E = getattr(M, 'E', None)
+        if not (edges or a < 1.0) or len(T) >= BIG:
+            E = None
+        elif E is None:
+            E = feature_edges(V, T)
         out.append((V, T, rgb(col), E) if a >= 1.0 else (V, T, rgb(col), E, a))
     return out
 
@@ -571,3 +601,11 @@ def cut_half(M, axis, sign, at):
     n = [0.0, 0.0, 0.0]
     n[axis] = -float(sign)
     return M.trim_by_plane(tuple(n), -float(sign) * at)
+
+
+def cut_pairs(pairs, b, side):
+    """Schnittansicht: von allen Teilen [(Netz, Farbe)] die Haelfte wegnehmen, die zum Betrachter zeigt (Ebene durch die Mitte des Kastens b).
+    Die Ebene liegt 0,02 mm weiter hinten (0.165.0): genau auf der Trennebene einer Gussform blieb von der vorderen Haelfte
+    eine Haut ohne Dicke uebrig, die mit der hinteren um dieselben Bildpunkte stritt - die Flaeche flimmerte zweifarbig."""
+    at = (b[side[0]] + b[side[0] + 3]) / 2.0 - 0.02 * side[1]
+    return [(cut_half(m, side[0], side[1], at), c) for m, c in pairs]

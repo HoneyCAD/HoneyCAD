@@ -337,11 +337,12 @@ class WallWin:
 
     def __init__(self, api, obj):
         self.api, self.app = api, api.app
-        self.oid = obj.id
+        self.oid, self.project = obj.id, api.project
+        last = (_LAST.get('oid'), _LAST.get('project')) == (self.oid, self.project)
         # hat das Objekt noch die Loecher, die dieses Fenster zuletzt eingerechnet hat (gleiches Netz, auch gestreckt)?
-        self.prior = _LAST.get('oid') == obj.id and _LAST.get('base') is not None and getattr(obj, 'base', None) is _LAST['base']
+        self.prior = last and _LAST.get('base') is not None and getattr(obj, 'base', None) is _LAST['base']
         cur = H.get(obj.params)                                # alte Wandloecher (0.139.0): deren Einstellungen
-        if cur is None and _LAST.get('oid') == obj.id:         # dasselbe Objekt (z. B. nach Rueckgaengig): alles wie zuletzt
+        if cur is None and last:                               # dasselbe Objekt (z. B. nach Rueckgaengig): alles wie zuletzt
             cur = dict(_LAST['s'])
             if self.prior:                                     # ... die Loecher sind noch drin: Flaechen/Bereiche passen nicht mehr
                 cur.pop('pick', None)
@@ -395,12 +396,14 @@ class WallWin:
 
     # ------------------------------------------------------------ Objekt
     def obj(self):
+        if self.api.project != self.project:                   # anderes Projekt offen: dort kann ein fremdes Teil dieselbe Nummer haben
+            return None
         return next((o for o in self.app.objs if o.id == self.oid), None)
 
     def poll(self):
         if self.closed:
             return
-        if self.obj() is None:                                 # geloescht oder durch Rueckgaengig verschwunden
+        if self.obj() is None:                                 # geloescht, durch Rueckgaengig verschwunden oder anderes Projekt
             self.close()
             return
         self.app.after(500, self.poll)
@@ -950,7 +953,7 @@ class WallWin:
             t.error(i18n.T('Wandlöcher nicht möglich (%s).') % repr(ex)[:120])
             return
         _LAST.clear()
-        _LAST.update(oid=self.oid, s=dict(s), base=o.base)
+        _LAST.update(oid=self.oid, project=self.project, s=dict(s), base=o.base)
         self.api.save_settings()
         self.close()
 

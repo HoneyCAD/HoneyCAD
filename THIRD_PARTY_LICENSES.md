@@ -12,7 +12,6 @@ Source code of the components under the GNU LGPL / GPL (OCCT, GEOS, LibRaw, Free
 | cffi | 2.0.0 | MIT | https://cffi.readthedocs.io/ |
 | chardet | 7.4.3 | 0BSD | https://github.com/chardet/chardet |
 | charset-normalizer | 3.4.4 | MIT | https://github.com/jawah/charset_normalizer/blob/master/CHANGELOG.md |
-| colorama | 0.4.6 | BSD License | https://github.com/tartley/colorama |
 | Cython | 3.2.9 | Apache-2.0 | https://github.com/cython/cython |
 | defusedxml | 0.7.1 | Python Software Foundation License | https://github.com/tiran/defusedxml |
 | Depth Anything V2 Small (AI model for "Relief from image", ONNX file fp16) | V2 Small | Apache-2.0 | https://github.com/DepthAnything/Depth-Anything-V2 (ONNX: https://huggingface.co/onnx-community/depth-anything-v2-small) |
@@ -20,13 +19,10 @@ Source code of the components under the GNU LGPL / GPL (OCCT, GEOS, LibRaw, Free
 | FreeImage | 3.18.0 source; the bundled DLL carries no version | GPL-3.0 (FreeImage is offered under GPL-2.0, GPL-3.0 or the FreeImage Public License 1.0; HoneyCAD uses it under the GPL-3.0) | https://freeimage.sourceforge.io |
 | FreeType | 2.12.1 | FTL (FreeType License) | https://freetype.org |
 | GEOS (in Shapely.libs) | 3.13.1 | LGPL-2.1-or-later | https://libgeos.org |
-| gitdb | 4.0.12 | BSD License | https://github.com/gitpython-developers/gitdb |
-| GitPython | 3.1.50 | BSD-3-Clause | https://github.com/gitpython-developers/GitPython |
 | glcontext | 3.1.0 | MIT License | https://github.com/moderngl/glcontext |
 | heck (Rust crate) | 0.5.0 | MIT OR Apache-2.0 | https://crates.io/crates/heck |
 | Imath | not marked in the DLL | BSD-3-Clause | https://github.com/AcademySoftwareFoundation/Imath |
 | indoc (Rust crate) | 2.0.8 | MIT OR Apache-2.0 | https://crates.io/crates/indoc |
-| Jinja2 | 3.1.6 | BSD License | https://jinja.palletsprojects.com/changes/ |
 | lazy_loader | 0.4 | BSD License | https://scientific-python.org/specs/spec-0001/ |
 | LERC | not marked in the DLL | Apache-2.0 | https://github.com/Esri/lerc |
 | libc (Rust crate) | 0.2.191 | MIT OR Apache-2.0 | https://crates.io/crates/libc |
@@ -37,9 +33,7 @@ Source code of the components under the GNU LGPL / GPL (OCCT, GEOS, LibRaw, Free
 | LibTIFF | 4.7.1 | libtiff | https://libtiff.gitlab.io/libtiff/ |
 | libwebp (libwebp, libwebpmux, libsharpyuv) | not marked in the DLL | BSD-3-Clause (with additional patent grant) | https://chromium.googlesource.com/webm/libwebp |
 | Little CMS | 2.19 | MIT | https://www.littlecms.com |
-| llvmlite | 0.48.0 | BSD-2-Clause AND Apache-2.0 WITH LLVM-exception | https://github.com/numba/llvmlite |
 | manifold3d | 3.5.4 | Apache Software License | https://github.com/elalish/manifold |
-| MarkupSafe | 3.0.3 | BSD-3-Clause | https://palletsprojects.com/donate |
 | matrixmultiply (Rust crate) | 0.3.11 | MIT/Apache-2.0 | https://crates.io/crates/matrixmultiply |
 | memoffset (Rust crate) | 0.9.1 | MIT | https://crates.io/crates/memoffset |
 | moderngl | 5.13.0 | MIT License | https://github.com/moderngl/moderngl/ |
@@ -47,7 +41,6 @@ Source code of the components under the GNU LGPL / GPL (OCCT, GEOS, LibRaw, Free
 | num-complex (Rust crate) | 0.4.6 | MIT OR Apache-2.0 | https://crates.io/crates/num-complex |
 | num-integer (Rust crate) | 0.1.47 | MIT OR Apache-2.0 | https://crates.io/crates/num-integer |
 | num-traits (Rust crate) | 0.2.19 | MIT OR Apache-2.0 | https://crates.io/crates/num-traits |
-| numba | 0.66.0 | BSD License | https://numba.pydata.org |
 | numpy | 2.2.6 | BSD License | https://numpy.org |
 | numpy (Rust crate) | 0.25.0 | BSD-2-Clause | https://crates.io/crates/numpy |
 | OCP (Python bindings for OCCT, package cadquery-ocp-novtk) | 7.9.3.1.1 | Apache-2.0 | https://github.com/CadQuery/OCP |
@@ -62,7 +55,6 @@ Source code of the components under the GNU LGPL / GPL (OCCT, GEOS, LibRaw, Free
 | proc-macro2 (Rust crate) | 1.0.107 | MIT OR Apache-2.0 | https://crates.io/crates/proc-macro2 |
 | psutil | 5.9.5 | BSD License | https://github.com/giampaolo/psutil |
 | pycparser | 2.23 | BSD License | https://github.com/eliben/pycparser |
-| pyelftools | 0.33 | Public Domain | https://github.com/eliben/pyelftools |
 | Pygments | 2.19.2 | BSD License | https://pygments.org |
 | PyInstaller (start program of HoneyCAD.exe) | 6.17.0 | GPL-2.0-or-later WITH Bootloader-exception | https://pyinstaller.org |
 | pyo3 (Rust crate) | 0.25.1 | MIT OR Apache-2.0 | https://crates.io/crates/pyo3 |
@@ -81,7 +73,6 @@ Source code of the components under the GNU LGPL / GPL (OCCT, GEOS, LibRaw, Free
 | scipy | 1.16.3 | BSD License | https://scipy.org/ |
 | setuptools | 81.0.0 | MIT | https://github.com/pypa/setuptools |
 | shapely | 2.1.2 | BSD License | https://shapely.readthedocs.io/ |
-| smmap | 5.0.3 | BSD License | https://github.com/gitpython-developers/smmap |
 | syn (Rust crate) | 2.0.119 | MIT OR Apache-2.0 | https://crates.io/crates/syn |
 | target-lexicon (Rust crate) | 0.13.6 | Apache-2.0 WITH LLVM-exception | https://crates.io/crates/target-lexicon |
 | Tcl/Tk | 8.6 | TCL | https://www.tcl-lang.org |
@@ -123,11 +114,6 @@ Source code of the components under the GNU LGPL / GPL (OCCT, GEOS, LibRaw, Free
 - Origin: https://github.com/jawah/charset_normalizer/blob/master/CHANGELOG.md
 - License texts: `licenses/charset-normalizer/LICENSE`
 
-### colorama 0.4.6
-- License: BSD License
-- Origin: https://github.com/tartley/colorama
-- License texts: `licenses/colorama/LICENSE.txt`
-
 ### Cython 3.2.9
 - License: Apache-2.0
 - Origin: https://github.com/cython/cython
@@ -166,16 +152,6 @@ Source code of the components under the GNU LGPL / GPL (OCCT, GEOS, LibRaw, Free
 - License texts: `licenses/GEOS/COPYING`
 - Note: Source code: third_party/sources/geos-3.13.1.tar.bz2 (published next to the program).
 
-### gitdb 4.0.12
-- License: BSD License
-- Origin: https://github.com/gitpython-developers/gitdb
-- License texts: `licenses/gitdb/AUTHORS`, `licenses/gitdb/LICENSE`
-
-### GitPython 3.1.50
-- License: BSD-3-Clause
-- Origin: https://github.com/gitpython-developers/GitPython
-- License texts: `licenses/GitPython/AUTHORS`, `licenses/GitPython/LICENSE`
-
 ### glcontext 3.1.0
 - License: MIT License
 - Origin: https://github.com/moderngl/glcontext
@@ -195,11 +171,6 @@ Source code of the components under the GNU LGPL / GPL (OCCT, GEOS, LibRaw, Free
 - License: MIT OR Apache-2.0
 - Origin: https://crates.io/crates/indoc
 - License texts: `licenses/indoc/LICENSE-APACHE`, `licenses/indoc/LICENSE-MIT`
-
-### Jinja2 3.1.6
-- License: BSD License
-- Origin: https://jinja.palletsprojects.com/changes/
-- License texts: `licenses/Jinja2/LICENSE.txt`
 
 ### lazy_loader 0.4
 - License: BSD License
@@ -253,20 +224,10 @@ Source code of the components under the GNU LGPL / GPL (OCCT, GEOS, LibRaw, Free
 - Origin: https://www.littlecms.com
 - License texts: `licenses/Little_CMS/LICENSE`
 
-### llvmlite 0.48.0
-- License: BSD-2-Clause AND Apache-2.0 WITH LLVM-exception
-- Origin: https://github.com/numba/llvmlite
-- License texts: `licenses/llvmlite/LICENSE`, `licenses/llvmlite/LICENSE.thirdparty`
-
 ### manifold3d 3.5.4
 - License: Apache Software License
 - Origin: https://github.com/elalish/manifold
 - License texts: `licenses/manifold3d/AUTHORS`, `licenses/manifold3d/LICENSE`
-
-### MarkupSafe 3.0.3
-- License: BSD-3-Clause
-- Origin: https://palletsprojects.com/donate
-- License texts: `licenses/MarkupSafe/LICENSE.txt`
 
 ### matrixmultiply (Rust crate) 0.3.11
 - License: MIT/Apache-2.0
@@ -302,11 +263,6 @@ Source code of the components under the GNU LGPL / GPL (OCCT, GEOS, LibRaw, Free
 - License: MIT OR Apache-2.0
 - Origin: https://crates.io/crates/num-traits
 - License texts: `licenses/num-traits/LICENSE-APACHE`, `licenses/num-traits/LICENSE-MIT`
-
-### numba 0.66.0
-- License: BSD License
-- Origin: https://numba.pydata.org
-- License texts: `licenses/numba/LICENSE`, `licenses/numba/LICENSES.third-party`
 
 ### numpy 2.2.6
 - License: BSD License
@@ -378,11 +334,6 @@ Source code of the components under the GNU LGPL / GPL (OCCT, GEOS, LibRaw, Free
 - License: BSD License
 - Origin: https://github.com/eliben/pycparser
 - License texts: `licenses/pycparser/LICENSE`
-
-### pyelftools 0.33
-- License: Public Domain
-- Origin: https://github.com/eliben/pyelftools
-- License texts: `licenses/pyelftools/LICENSE`
 
 ### Pygments 2.19.2
 - License: BSD License
@@ -473,11 +424,6 @@ Source code of the components under the GNU LGPL / GPL (OCCT, GEOS, LibRaw, Free
 - License: BSD License
 - Origin: https://shapely.readthedocs.io/
 - License texts: `licenses/shapely/LICENSE.txt`, `licenses/shapely/LICENSE_GEOS`, `licenses/shapely/LICENSE_win32`
-
-### smmap 5.0.3
-- License: BSD License
-- Origin: https://github.com/gitpython-developers/smmap
-- License texts: `licenses/smmap/LICENSE`
 
 ### syn (Rust crate) 2.0.119
 - License: MIT OR Apache-2.0

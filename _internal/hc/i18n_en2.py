@@ -2074,7 +2074,8 @@ for _k, _v in {
     'Gussform: beide Hälften liegen rechts neben „%s“, offene Seite oben':
         'Mold: both halves lie to the right of “%s”, open side up',
     'bitte prüfen: %s': 'please check: %s',
-    '%s Gussform %d': '%s mold %d',
+    '%s Gussform %d': '%s mold %d', '%s Gussform Außenwand': '%s mold outer wall',
+    '%s Gussform 1a': '%s mold 1a', '%s Gussform 1b': '%s mold 1b', '%s Gussform 2a': '%s mold 2a', '%s Gussform 2b': '%s mold 2b',
     'Das Objekt ist leer.': 'The object is empty.',
     'Der Schnitt liegt zu nah an der Außenseite des Blocks - Lage näher zur Mitte schieben.':
         'The cut is too close to the outside of the block - move the position closer to the middle.',
@@ -2780,6 +2781,7 @@ for _k, _v in {
         'History is no longer saved (only until closing; steps already saved stay until “Delete history”)',
     # 0.112.4 Zeichnung: Rundungen/Fasen, Zusatzblaetter, Verzahnungsdaten
     'mm': 'mm', 'Ansichten aus dem Netz gezeichnet (sehr feine Form) - ohne Schnitte': 'Views drawn from the mesh (very fine shape) - without sections',
+    'Ansichten aus dem Netz gezeichnet (feine Form)': 'Views drawn from the mesh (fine shape)',
     ' (Maße vor dem Strecken)': ' (dimensions before stretching)', 'Zähnezahl': 'Number of teeth', 'Eingriffswinkel': 'Pressure angle',
     'Profilverschiebung': 'Profile shift', 'Normalmodul': 'Normal module', 'Modul': 'Module', 'Kopfkreis-Ø (innen)': 'Tip diameter (inside)',
     'Kopfkreis-Ø': 'Tip diameter', 'Fußkreis-Ø (außen)': 'Root diameter (outside)', 'Fußkreis-Ø': 'Root diameter',
@@ -4004,7 +4006,7 @@ EN2.update({
     'Die Toleranz ließ sich an dieser Form nicht sauber berechnen.': 'The tolerance could not be calculated cleanly for this shape.',
     'Diese Form ist für die Toleranz zu fein (%d Problemstellen). Nimm einen kleineren Wert.':
         'This shape is too fine for the tolerance (%d problem spots). Use a smaller value.',
-    'Für diese Form fehlt numba (Prüfung auf Überschneidungen).': 'numba is missing for this shape (check for self-intersections).',
+    'Für diese Form fehlt das Rust-Modul (Prüfung auf Überschneidungen).': 'The Rust module is missing for this shape (check for self-intersections).',
     'Die Toleranz konnte nicht berechnet werden (%s).': 'The tolerance could not be calculated (%s).',
     'Der Körper ist nicht geschlossen. Schließe oder repariere ihn zuerst.':
         'The body is not closed. Close or repair it first.',
@@ -4855,6 +4857,7 @@ EN2.update({
         'This model is free-form, for example a figure: only about %d %% of the surface are planes, cylinders, cones or spheres. The parametric '
         'import does not help here and can take very long with %s triangles.\n\nImport normally? (No = parametric anyway)',
     'Import abgebrochen': 'Import cancelled',
+    'Zeichnung abgebrochen': 'Drawing cancelled',
     'Parametrischer Import abgebrochen.\n\nDas Modell normal importieren?': 'Parametric import cancelled.\n\nImport the model normally?',
     'Ebenen erkennen (%d gefunden)': 'Detecting planes (%d found)',
     # 0.179.0 Export: mehrere Teile einzeln speichern
@@ -5756,4 +5759,10 @@ EN2.update({
     'Feine Formen herausheben': 'Emphasize fine shapes',
     'Einzelheiten wachsen nicht mit der Breite mit. Zu %s mm Breite passen rund %s mm feine Formen und Details.':
         'Details do not grow with the width. A width of %s mm suits about %s mm of fine shapes and details.',
+    # 0.191.0: große Gruppen rechnet ein Hilfsprozess (hc/vorab.py)
+    'Das Projekt wird zum ersten Mal vorbereitet ...': 'Preparing this project for the first time ...',
+    'Teile werden verschnitten ...': 'Joining the parts ...',
+    'Öffnen abgebrochen': 'Opening cancelled',
+    'Gruppieren abgebrochen - alles wie vorher': 'Grouping cancelled - everything as before',
+    'Schreiben abgebrochen (%s). Der neue Stand liegt vollständig in %s': 'Writing was interrupted (%s). The complete new version is in %s',
 })

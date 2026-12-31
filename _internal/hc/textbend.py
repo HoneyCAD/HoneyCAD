@@ -14,14 +14,16 @@ Technik: Das gerade Netz (mm) wird an Ebenen quer zur Biegerichtung in schmale S
 gerade), danach werden alle Punkte mit numpy verformt. Das geschnittene Netz wird gecacht; je Winkel wird nur neu verformt.
 Dieselben Schnitt-Funktionen nutzt die Auto-Anpassung an Objektflaechen (textfit.py)."""
 import math
-from collections import OrderedDict
 
 import numpy as np
 
+from . import npmesh
+
 BEND_MAX = 360.0
 EPS = 1e-9
-_SLICED = OrderedDict()      # (id(unit), d0, nx, ny) -> (unit, V (N,3), counts)
-_BENT = OrderedDict()        # Parameter-Schluessel -> (polys_unit, mn, mx)
+_SLICED = npmesh.Vorrat(mindestens=4)      # (id(unit), d0, nx, ny) -> (unit, V (N,3), counts)
+_BENT = npmesh.Vorrat(schwach=True)        # Parameter-Schluessel -> polys_unit
+_BOX = {}                    # Parameter-Schluessel -> (mn, mx)
 
 
 def _cut(a, b, axis, c):
@@ -94,7 +96,6 @@ def sliced(unit, d0, nx, ny):
     key = (id(unit), tuple(d0), int(nx), int(ny))
     e = _SLICED.get(key)
     if e is not None and e[0] is unit:
-        _SLICED.move_to_end(key)
         return e[1], e[2]
     w, h, t = (float(v) for v in d0)
     polys = [[(float(x) * w, float(y) * h, float(z) * t) for (x, y, z) in verts] for verts, _c in unit]
@@ -104,16 +105,14 @@ def sliced(unit, d0, nx, ny):
         polys = slice_polys(polys, 1, [-h / 2.0 + h * k / ny for k in range(1, ny)])
     counts = np.fromiter((len(p) for p in polys), dtype=np.int64, count=len(polys))
     V = np.asarray([q for p in polys for q in p], dtype=np.float64).reshape(-1, 3)
-    _SLICED[key] = (unit, V, counts)
-    while len(_SLICED) > 6:
-        _SLICED.popitem(last=False)
+    _SLICED.merken(key, (unit, V, counts), counts)
     return V, counts
 
 
 def to_polys(V, counts):
     """Punktfeld + Eckenzahlen -> [(Ecken, None), ...]"""
     Vl = V.tolist()
-    out = []
+    out = npmesh.Netz()
     s = 0
     for n in counts.tolist():
         out.append(([tuple(q) for q in Vl[s:s + n]], None))
@@ -195,26 +194,28 @@ def _build(p):
     k = _key(p)
     e = _BENT.get(k)
     if e is not None:
-        _BENT.move_to_end(k)
         return e
     unit = _straight(p)
     nx, ny = _counts(p['tbend'])
     V, counts = sliced(unit, p['d0'], nx, ny)
     B = bend_points(V, p['d0'], p['tbend'])
     U, mn, mx = normalize(B)
-    e = (to_polys(U, counts), mn, mx)
-    _BENT[k] = e
-    while len(_BENT) > 6:
-        _BENT.popitem(last=False)
-    return e
+    e = to_polys(U, counts)
+    while len(_BOX) >= 2000:
+        _BOX.pop(next(iter(_BOX)), None)
+    _BOX[k] = mn, mx
+    return _BENT.merken(k, e, e)
 
 
 def unit(p):
     """Gebogenes Netz im Einheitswuerfel: [(Ecken, None), ...] (wie geom.get_mesh)."""
-    return _build(p)[0]
+    return _build(p)
 
 
 def bbox(p):
     """(min, max) des gebogenen Textes in mm; Ursprung = Mitte des geraden Textes."""
-    e = _build(p)
-    return e[1], e[2]
+    k = _key(p)
+    if k not in _BOX:                                    # gebraucht bei jedem Anfassen und Verschieben: ohne das ganze Netz neu zu biegen (0.191.0)
+        _BENT.weg(k)
+        _build(p)
+    return _BOX[k]

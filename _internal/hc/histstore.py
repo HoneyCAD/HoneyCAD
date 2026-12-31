@@ -112,13 +112,29 @@ def _pack(t):
 
 def split(o):
     """Objekt -> (leichte Felder als dict, schwere Felder als Form, Pruefsumme ihres Texts)"""
+    return split_alle([o])[0]
+
+
+def split_alle(objs):
+    """split fuer jedes Objekt; die Pruefsummen grosser Netze entstehen nebeneinander (0.191.0: 405 MB in 0.2 statt 0.5 s)"""
+    L = []
     with bigtext.collect():
-        d = o.to_dict()
-    light = {k: d[k] for k in LIGHT if k in d}
-    heavy, h = Form({k: v for k, v in d.items() if k not in LIGHT}), hashlib.sha1()
-    for b in heavy.parts():
-        h.update(b)
-    return light, heavy, h.hexdigest()
+        for o in objs:
+            d = o.to_dict()
+            L.append(({k: d[k] for k in LIGHT if k in d}, Form({k: v for k, v in d.items() if k not in LIGHT})))
+
+    def summe(f):
+        h = hashlib.sha1()
+        for b in f.parts():
+            h.update(b)
+        return h.hexdigest()
+    if len(L) > 1 and sum(len(o.base or ()) for o in objs) > 100000:
+        from concurrent.futures import ThreadPoolExecutor        # (hashlib und das Rust-Modul rechnen ohne die Python-Sperre)
+        with ThreadPoolExecutor(min(len(L), 8, os.cpu_count() or 1)) as ex:
+            S = list(ex.map(summe, [f for _l, f in L]))
+    else:
+        S = [summe(f) for _l, f in L]
+    return [(li, f, s) for (li, f), s in zip(L, S)]
 
 
 class Store:

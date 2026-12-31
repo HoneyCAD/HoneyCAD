@@ -16,7 +16,7 @@ import math
 
 import numpy as np
 
-from . import csg
+from . import csg, npmesh
 
 try:
     import manifold3d as mf
@@ -118,13 +118,51 @@ def _de(v):
     return ('%.2f' % v).rstrip('0').rstrip('.')
 
 
+# ------------------------------------------------------------------ Merker fuer die Werkzeug-Fenster (0.191.0)
+# Deckel, Aushoehlen, Gussform, Stempel und Ventilkappe rechnen alle mit dem geschlossenen Netz der Figur. Es zu bauen dauert bei einer
+# Million Dreiecke 0.4 s; beim Deckel und beim Aushoehlen war das bei jedem Reglerschritt faellig. Gemerkt wird nur, solange eines dieser
+# Fenster offen ist (hollowmode._ToolWin ruft merken), und je Art nur das letzte: So ein Netz belegt weit ueber 100 MB.
+_NETZ = {}
+_MERKEN = [False]
+
+
+def merken(an):
+    """Netze der Figur merken (ein Werkzeug-Fenster ist offen) oder vergessen"""
+    _MERKEN[0] = bool(an)
+    if not an:
+        _NETZ.clear()
+
+
+def _gemerkt(art, key, grund, bauen):
+    """Netz der Art mit diesem Schluessel, gebaut aus dem Grundnetz grund (genau dieses Objekt), sonst bauen()"""
+    c = _NETZ.get(art)
+    if c is not None and c[0] == key and c[1] is grund:
+        return c[2]
+    M = bauen()
+    if _MERKEN[0]:
+        _NETZ[art] = (key, grund, M)
+    return M
+
+
 # ------------------------------------------------------------------ Hilfen
+OFFEN = 'Der Körper ist nicht geschlossen. Schließe oder repariere ihn zuerst.'
+
+
+def _netz(A):
+    """Dreiecksfeld (n, 3, 3) in mm -> geschlossenes Netz oder None"""
+    return csg.manifold_from_arrays(A, np.zeros(len(A), dtype=np.int64)) if len(A) else None
+
+
 def manifold_of(o):
     """Objekt -> geschlossenes Netz in Weltkoordinaten (oder HollowError)."""
     from . import scene as sc
     if mf is None:
         raise HollowError('manifold3d fehlt')
-    return manifold_from_tris(np.asarray(sc.world_tri_array(o)[0], dtype=np.float64))
+    key = (o.id, o.version, tuple(o.pos), tuple(o.size), tuple(o.rot), tuple(o.flip))
+    M = _gemerkt('welt', key, o.base_polys(), lambda: _netz(np.asarray(sc.world_tri_array(o)[0], dtype=np.float64)))
+    if M is None:
+        raise HollowError(OFFEN)
+    return M
 
 
 def manifold_from_tris(A):
@@ -132,9 +170,9 @@ def manifold_from_tris(A):
     Hilfsfaden (seit 0.145.0: die negative Gussform rechnet die Vorschau im Hintergrund - Groot, 2 Mio. Dreiecke: 2,6 s)."""
     if mf is None:
         raise HollowError('manifold3d fehlt')
-    M = csg.manifold_from_arrays(A, np.zeros(len(A), dtype=np.int64)) if len(A) else None
+    M = _netz(A)
     if M is None:
-        raise HollowError('Der Körper ist nicht geschlossen. Schließe oder repariere ihn zuerst.')
+        raise HollowError(OFFEN)
     return M
 
 
@@ -307,7 +345,7 @@ def _stack(M, height, wall):
 
 
 # ------------------------------------------------------------------ Aushoehlung als Merkmal (params['shell'])
-_BCACHE = {}
+_BCACHE = npmesh.Vorrat()
 LAST = {}
 
 
@@ -341,17 +379,16 @@ def base_polys(o, base, strict=False):
     m, msg = None, ''
     try:
         size = np.asarray([float(v) for v in o.size], dtype=np.float64)
-        A = np.asarray(npmesh.tri_array(base), dtype=np.float64).reshape(-1, 3, 3) * size
-        if roundfeat.PREVIEW and len(A) > 2500 and not strict:
+        if roundfeat.PREVIEW and not strict and len(npmesh.tri_array(base)) > 2500:
             return None                                  # beim Ziehen an Griffen: grosse freie Formen erst beim Loslassen
         cols = npmesh.tri_colors(base)
         col = None
         if cols:
             cs_ = [x for x in cols if x is not None]
             col = max(set(cs_), key=cs_.count) if cs_ else None
-        M = csg.manifold_from_arrays(A, np.zeros(len(A), dtype=np.int64))
+        M = _gemerkt('grund', tuple(size), base, lambda: _netz(np.asarray(npmesh.tri_array(base), dtype=np.float64).reshape(-1, 3, 3) * size))
         if M is None:
-            raise HollowError('Der K\u00f6rper ist nicht geschlossen. Schlie\u00dfe oder repariere ihn zuerst.')
+            raise HollowError(OFFEN)
         Rm = hollow(M, s[0], s[1], s[2], s[3] or None)
         U = (arrays_of(Rm) / size).astype(np.float32)
         m = npmesh.LazyBase(U, [col] * len(U) if col is not None else None)
@@ -360,10 +397,7 @@ def base_polys(o, base, strict=False):
     except Exception as ex:   # noqa - lieber voll zeigen als abstuerzen
         msg = 'Der K\u00f6rper konnte nicht ausgeh\u00f6hlt werden (%s).' % repr(ex)[:120]
     LAST['error'] = msg
-    _BCACHE[id(base)] = (key, base, m, msg)
-    if len(_BCACHE) > 16:
-        for k in list(_BCACHE)[:5]:
-            _BCACHE.pop(k, None)
+    _BCACHE.merken(id(base), (key, base, m, msg), m if m is not None else base)
     if strict and msg:
         raise HollowError(msg)
     return m

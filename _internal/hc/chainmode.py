@@ -6,13 +6,17 @@
 Die Kacheln im Ordner "Kettengeflecht" (Reiter Generator) legen ein Geflecht ab und oeffnen dieses Fenster. Jede Aenderung
 baut das Geflecht im Entwurf sofort neu (ein Rueckgaengig-Schritt fuer alle Aenderungen eines Fensters); "Abbrechen" stellt
 den Zustand vom Oeffnen wieder her. Ein vorhandenes Geflecht oeffnet der Knopf "Kettengeflecht bearbeiten" bei den
-Eigenschaften. Der Knopf "Material-Info" zeigt, womit bei welchem Druckmaterial zu rechnen ist."""
+Eigenschaften. Der Knopf "Material-Info" zeigt, womit bei welchem Druckmaterial zu rechnen ist.
+
+Die Glieder, das kleinste Rastermass und die dickste Schuppe rechnet ein Hilfsprozess (hc.rechner, seit 0.191.0); vorher stand das Fenster
+bei jedem Schritt eines Reglers bis zu 4 s. Der Regler zeigt sofort, was eingestellt ist (_chain_def), die Folgen kommen kurz danach."""
 import tkinter as tk
 
 from . import chainmail as cm
 from . import profiles as pr
 from . import hollow as hw
 from . import i18n
+from . import rechner
 from .hollowmode import _ToolWin, _num
 
 PV_VIEWS = {'iso': (-32.0, 40.0), 'top': (0.0, 89.0), 'under': (-32.0, 40.0)}
@@ -25,8 +29,12 @@ class ChainMixin:
         self._chain_id = None
         self._chain_job = None
         self._chain_info = None
-        self._chain_want = None
-        self._chain_grown = ''
+        self._chain_want = None                                  # gewuenschtes Rastermass (siehe chainmail.folgen)
+        self._chain_ruhe = None                                  # zuletzt mit allen Folgen gerechnet: (Einstellungen, Wunsch)
+        self._chain_offen = []                                   # Aenderungen seither: [(Schluessel, Wert)]
+        self._chain_blind = False                                # die Grenzen der Regler sind noch nicht bekannt
+        self._chain_due = False                                  # der Entwurf wartet auf das neue Geflecht
+        self._chain_rech = None                                  # Hilfsprozess, solange das Fenster offen ist
 
     def _chain_obj(self):
         return next((o for o in self.objs if o.id == self._chain_id), None)
@@ -47,18 +55,17 @@ class ChainMixin:
         if getattr(self, '_sign_win', None) is not None:
             self._sign_close(keep=True)
         self._chain_id = o.id
-        self._chain_def = cm.get(o)
         self._chain_orig = cm.get(o)
-        self._chain_want = self._chain_def['size']                # gewuenschtes Rastermass (siehe _chain_set)
-        self._chain_grown = ''
-        self._chain_changed = False
+        self._chain_beginn(cm.get(o))
+        self._chain_changed = self._chain_due = False
+        self._chain_rech = rechner.Rechner('chainmail')
         t = self._chain_win = _ToolWin(self, 'Kettengeflecht', 'Bewegliche Fläche aus verketteten Gliedern - in einem Stück druckbar',
                                        'Fertig', lambda: self._chain_close(keep=True), lambda: self._chain_close(keep=False))
         t.name.configure(text=o.name)
         st0 = self._chain_def['style']                           # Profile (seit 0.133.0): je Art ein Ordner wie die Kacheln
         t.profile_setup(*pr.chain_gen(st0), lambda: dict(self._chain_def), self._chain_profile_apply,
                         lambda: pr.chain_defaults(st0))
-        t.preview_setup([('iso', 'Schräg'), ('top', 'Von oben'), ('under', 'Sichtseite')], self._chain_scene)
+        t.preview_setup([('iso', 'Schräg'), ('top', 'Von oben'), ('under', 'Sichtseite')], None, job=self._chain_jobs)
         t.pv['yaw'], t.pv['pitch'] = PV_VIEWS['iso']
         for key, b in t.pv['btn'].items():
             b._cmd = (lambda k=key: self._chain_view(k))
@@ -91,17 +98,21 @@ class ChainMixin:
             except Exception:   # noqa
                 pass
             self._chain_job = None
-            if keep:
-                self._chain_apply()
+            self._chain_due = True
+        if self._chain_due and keep:                             # (rechnet es noch, wird darauf gewartet: _chain_ruhen)
+            self._chain_apply()
         if self._chain_changed and self._chain_obj() is not None:      # Verlauf und Datei bekommen das Ergebnis (startmenu._auto_flush)
             self._set_dirty(True)
         if not keep and self._chain_changed and self._chain_obj() is not None:
-            self._chain_def = self._chain_orig
+            self._chain_beginn(self._chain_orig)
             self._chain_apply(undo=False)
             if self.undo_stack:
                 self.undo_stack.pop()
             self.hint('Kettengeflecht: Änderungen verworfen')
         self._chain_win = None
+        self._chain_offen, self._chain_due = [], False
+        self._chain_rech.zu()
+        self._chain_rech = None
         self._chain_info_close()
         t.win.destroy()
 
@@ -115,43 +126,120 @@ class ChainMixin:
             s += chr(10) + ' '.join(res['notes']) + chr(10)
         return s
 
-    def _chain_scene(self):
+    def _chain_beginn(self, d):
+        """Mit diesen Einstellungen anfangen: ihr Rastermass ist das gewuenschte"""
+        self._chain_def, self._chain_want = d, d['size']
+        self._chain_ruhe, self._chain_offen = (d, d['size']), []
+
+    def _chain_setzen(self, s, regler=True):
+        """Die Folgen der offenen Aenderungen (chainmail.folgen) uebernehmen; regler: auch im Fenster nachfuehren"""
+        keys = {k for k, _v in self._chain_offen}
+        self._chain_def, self._chain_want = self._chain_ruhe = s['d'], s['want']
+        self._chain_offen = []
+        if regler:
+            if self._chain_blind:                                # im Hilfsprozess gerechnet: auch die Grenze des Rastermasses kann neu sein
+                keys.add('grenze')
+            self._chain_blind = False
+            self._chain_sync(keys, s['need'], s['top'])
+
+    def _chain_bekannt(self, regler=True):
+        """Stehen die Folgen der offenen Aenderungen schon fest? Dann sofort uebernehmen. -> True"""
+        if self._chain_offen:
+            try:
+                with cm.nur_gemerktes():
+                    s = cm.folgen(*self._chain_ruhe, self._chain_offen)
+            except cm.Fehlt:
+                return False
+            self._chain_setzen(s, regler)
+        return True
+
+    def _chain_ruhen(self):
+        """Offene Aenderungen jetzt zu Ende rechnen (Fertig): so lange wartet das Fenster"""
+        t = self._chain_win
+        if self._chain_offen and not self._chain_bekannt():
+            self.configure(cursor='watch')
+            try:
+                while self._chain_offen:
+                    th = t.preview_thread() if t is not None else None
+                    if th is not None:                           # laeuft schon: das Ergebnis abholen (_chain_jobs)
+                        th.join()
+                        t._pv_poll()
+                    else:
+                        self._chain_setzen(cm.folgen(*self._chain_ruhe, self._chain_offen))
+            finally:
+                self.configure(cursor='')
+
+    def _chain_jobs(self):
+        """Vorschau (hollowmode.preview_setup): Sind die Glieder schon gerechnet, entsteht das Geflecht gleich hier; sonst rechnet sie der
+        Hilfsprozess, und das Fenster bleibt bedienbar."""
+        frage, rech = self._chain_ruhe + (list(self._chain_offen),), self._chain_rech
+
+        def zeige(liste):
+            if liste:
+                cm.uebernimm(liste)
+            s = cm.folgen(*frage)
+            if frage == self._chain_ruhe + (self._chain_offen,):       # (sonst wurde inzwischen weitergezogen: gleich noch einmal)
+                if self._chain_offen or self._chain_blind:
+                    self._chain_setzen(s)
+                if self._chain_due:
+                    self._chain_due = False
+                    self._chain_job = self.after(30, lambda: self._gen_spaeter('_chain_job', self._chain_apply))
+            return self._chain_scene(s['d'])
         try:
-            res = cm.build(self._chain_def)
+            with cm.nur_gemerktes():
+                cm.build(cm.folgen(*frage)['d'])
+            return None, zeige
+        except cm.Fehlt:
+            pass
+        except cm.ChainError:                                    # (zeige meldet es)
+            return None, zeige
+
+        def work():
+            try:
+                return rech.rechne(*frage)
+            except rechner.Keiner:                               # dann rechnet das Fenster selbst (zeige)
+                return None
+        return work, zeige
+
+    def _chain_scene(self, d):
+        try:
+            res = cm.build(d)
         except cm.ChainError as ex:
             raise hw.HollowError(i18n.T(str(ex)))
-        M = res['mesh']
-        flip = M.rotate((180.0, 0.0, 0.0))                       # Blick auf die Seite, die beim Druck unten liegt (Platten)
+        V, F = res['netz']
 
-        def build(mode, side):
-            return [(flip if mode == 'under' else M, res['defn']['color'])]
-        return dict(build=build, edges=res['mesh'].num_tri() < 20000, info=self._chain_text(res))
+        def build(mode, side):                                   # (gewendet: Blick auf die Seite, die beim Druck unten liegt - Platten)
+            return [((V * (1.0, -1.0, -1.0), F) if mode == 'under' else (V, F), res['defn']['color'])]
+        return dict(build=build, edges=len(F) < 20000, info=self._chain_text(res))
 
     def _chain_touch(self, rebuild=False, delay=260):
-        """Nach einer Aenderung: Vorschau und Entwurf kurz verzoegert neu aufbauen."""
+        """Nach einer Aenderung: Vorschau und Entwurf (_chain_jobs) kurz verzoegert neu aufbauen."""
         t = self._chain_win
         if t is None:
             return
-        if rebuild:
-            y = t.canvas.yview()[0]
-            self._chain_build()
-            t.canvas.yview_moveto(y)
-        t.preview_request(delay)
         if self._chain_job is not None:
             try:
                 self.after_cancel(self._chain_job)
             except Exception:   # noqa
                 pass
-        self._chain_job = self.after(delay + 40, self._chain_apply)
+            self._chain_job = None
+        self._chain_due = True
+        if rebuild:
+            y = t.canvas.yview()[0]
+            self._chain_build()
+            t.canvas.yview_moveto(y)
+        t.preview_request(delay)
 
     def _chain_apply(self, undo=True):
         """Das Geflecht im Entwurf aus self._chain_def neu aufbauen (gleiche Stelle, gleiche Drehung). -> neues Objekt oder None"""
+        self._chain_ruhen()
         if self._chain_job is not None:
             try:
                 self.after_cancel(self._chain_job)
             except Exception:   # noqa
                 pass
         self._chain_job = None
+        self._chain_due = False
         o = self._chain_obj()
         t = self._chain_win
         if o is None:
@@ -195,9 +283,10 @@ class ChainMixin:
 
     # ------------------------------------------------------------ Fenster
     def _chain_profile_apply(self, d):
-        """Profil uebernehmen (seit 0.133.0)"""
-        self._chain_def = cm.norm(d)
-        self._chain_want, self._chain_grown = self._chain_def['size'], ''
+        """Profil uebernehmen (seit 0.133.0); sein Rastermass gilt als eben eingestellt: passt es nicht, waechst es"""
+        self._chain_beginn(cm.norm(d))
+        self._chain_offen = [('size', self._chain_def['size'])]
+        self._chain_bekannt(False)
         self._chain_retarget()
         self._chain_touch(True)
 
@@ -210,56 +299,38 @@ class ChainMixin:
             t.profile.retarget(gen, title, lambda st=st: pr.chain_defaults(st))
 
     def _chain_set(self, key, value, rebuild=False):
-        d = dict(self._chain_def)
-        if key == 'style' and value != d['style'] and value in cm.STYLE_DEF:
-            old = cm.STYLE_DEF[d['style']]
-            keep_color = d['color'] != old['color']                 # eine selbst gewaehlte Farbe bleibt
-            d.update(cm.STYLE_DEF[value])                           # Mass, Dicken und Toleranz der neuen Art 
-            if keep_color:
-                d['color'] = self._chain_def['color']
-            d['tilt'] = cm.DEFAULT['tilt']
-        d[key] = value
-        d = cm.norm(d)
-        # Rastermass (seit 0.166.1): es bleibt, was eingestellt ist. Nur wenn Rohr, Toleranz oder Neigung sonst nicht hineinpassen,
-        # waechst es so weit wie noetig (mit Hinweis) - und geht beim Zurueckstellen wieder auf den Wunsch zurueck.
-        if key in ('style', 'size') or self._chain_want is None:
-            self._chain_want = d['size']
-        need = None
-        if key in ('style', 'size', 'tol', 'bar', 'plate', 'tilt', 'chamfer'):
-            if key == 'plate':                                       # eine dickere Platte aendert das Raster nie; Schuppen haben eine Grenze
-                d['size'] = self._chain_def['size']
-                d['plate'] = min(d['plate'], cm.max_plate(d))
-            need = cm.min_size(d)
-            if need is not None:
-                d['size'] = max(self._chain_want, need)
-            grown = need is not None and d['size'] > self._chain_want + 1e-9
-            self._chain_grown = i18n.T('Rastermaß von %s auf %s mm vergrößert, sonst passen die Glieder nicht ineinander.') \
-                % (_num(self._chain_want, 2), _num(d['size'], 2)) if grown else ''
-        self._chain_def = d
+        """Eine Einstellung aendern. Was sie fuer Rastermass, Grenzen und Glieder bedeutet, kommt gleich mit, wenn es schon gerechnet
+        ist, sonst kurz danach (_chain_jobs)."""
+        q = self._chain_offen
+        if q and q[-1][0] == key:                                # am selben Regler weitergezogen: nur die letzte Stellung zaehlt
+            q.pop()
+        q.append((key, value))
+        self._chain_def = cm.aendern(self._chain_def, key, value)
         if key == 'style':
             self._chain_retarget()
-        if need is not None and not rebuild:
-            self._chain_sync(key, need)
-        self._chain_touch(rebuild)
+        self._chain_touch(rebuild, 260 if self._chain_bekannt(not rebuild) else 20)
 
     def _chain_size_hint(self, need):
-        return (i18n.T('Seitenlänge eines Dreiecks. ') if self._chain_def['style'] == 'tri' else i18n.T('Abstand von Glied zu Glied. ')) \
-            + i18n.T('Kleinstes Maß mit dieser Dicke und Toleranz: %s mm.') % _num(need, 2) \
-            + ((chr(10) + self._chain_grown) if self._chain_grown else '')
+        d, want = self._chain_def, self._chain_want
+        s = i18n.T('Seitenlänge eines Dreiecks. ') if d['style'] == 'tri' else i18n.T('Abstand von Glied zu Glied. ')
+        s += i18n.T('Kleinstes Maß mit dieser Dicke und Toleranz: %s mm.') % ('…' if need is None else _num(need, 2))
+        if need is not None and d['size'] > want + 1e-9:
+            s += chr(10) + i18n.T('Rastermaß von %s auf %s mm vergrößert, sonst passen die Glieder nicht ineinander.') % (_num(want, 2), _num(d['size'], 2))
+        return s
 
     def _chain_plate_hint(self, top):
-        return i18n.T('Bei diesem Rastermaß und dieser Neigung höchstens %s mm: dickere Schuppen stoßen an die nächste Reihe.') % _num(top, 2)
+        return i18n.T('Bei diesem Rastermaß und dieser Neigung höchstens %s mm: dickere Schuppen stoßen an die nächste Reihe.') \
+            % ('…' if top is None else _num(top, 2))
 
-    def _chain_sync(self, key, need):
+    def _chain_sync(self, keys, need, top):
         """Rastermass, seine Grenze und die Hinweise nachfuehren, ohne das Fenster neu aufzubauen (der Regler bleibt in der Hand)."""
         t, d = self._chain_win, self._chain_def
-        if t is None:
+        if t is None or need is None:
             return
-        if key != 'size' or abs(d['size'] - self._chain_want) > 1e-9:
+        if keys != {'size'} or abs(d['size'] - self._chain_want) > 1e-9:
             t.w_size(d['size'], lo=need)
         t.w_size_hint.configure(text=self._chain_size_hint(need))
         if d['style'] == 'dragon':
-            top = cm.max_plate(d)
             t.w_plate(d['plate'], hi=top)
             t.w_plate_hint.configure(text=self._chain_plate_hint(top))
 
@@ -294,8 +365,13 @@ class ChainMixin:
                 t.hint('Die Form entsteht aus ganzen Gliedern; wie viele es genau sind, steht unter der Vorschau.')
         # ---- Glieder
         t.head('Glieder')
-        need = cm.min_size(d) or cm.SIZE_MIN
-        t.w_size = t.slider('Seitenlänge' if st == 'tri' else 'Rastermaß', need, cm.SIZE_MAX,
+        try:
+            with cm.nur_gemerktes():
+                need, top = cm.min_size(d), cm.max_plate(d)
+        except cm.Fehlt:                                         # die Grenzen kommen nach (_chain_jobs)
+            need = top = None
+        self._chain_blind = need is None
+        t.w_size = t.slider('Seitenlänge' if st == 'tri' else 'Rastermaß', need or cm.SIZE_MIN, cm.SIZE_MAX,
                             d['size'], lambda v: self._chain_set('size', v), step=0.25, nd=2)
         t.w_size_hint = t.hint(self._chain_size_hint(need))
         t.w_tol = t.slider('Toleranz (Spiel)', cm.TOL_MIN, cm.TOL_MAX, d['tol'], lambda v: self._chain_set('tol', v), step=0.01)
@@ -305,8 +381,7 @@ class ChainMixin:
                            0.8, 4.0, d['bar'], lambda v: self._chain_set('bar', v), step=0.05, nd=2)
         t.hint('Dickere Rohre brauchen mehr Platz: reicht das Rastermaß nicht, wächst es mit - und geht beim Zurückstellen wieder zurück.')
         if st != 'rings':
-            top = cm.max_plate(d)
-            t.w_plate = t.slider('Dicke der Schuppe (Mitte)' if st == 'dragon' else 'Plattendicke', cm.PLATE_MIN, top, d['plate'],
+            t.w_plate = t.slider('Dicke der Schuppe (Mitte)' if st == 'dragon' else 'Plattendicke', cm.PLATE_MIN, top or cm.PLATE_MAX, d['plate'],
                                  lambda v: self._chain_set('plate', v), step=0.05, nd=2)
             t.w_plate_hint = t.hint(self._chain_plate_hint(top) if st == 'dragon' else
                                     'Macht nur die Platten dicker oder dünner. Raster, Bögen und Spiel bleiben gleich, das Geflecht wird nur höher oder flacher.')

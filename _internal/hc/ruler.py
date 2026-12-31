@@ -266,7 +266,8 @@ class RulerMixin:
             self.canvas.focus_set()
 
     def _ruler_commit(self):
-        if not self._ruler_entry:
+        from . import busy
+        if not self._ruler_entry or busy.active():
             return
         en, ax, side, var = self._ruler_entry
         txt = var.get()

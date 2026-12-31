@@ -188,8 +188,10 @@ def honey_layer(W, H, shapes, shines):
     d = ImageDraw.Draw(mask)
     for pts in shapes:
         d.polygon([(px * SS, py * SS) for px, py in pts], fill=255)
-    m = np.asarray(mask, dtype=np.float32) / 255.0
-    thick = np.asarray(mask.filter(ImageFilter.GaussianBlur(4.2 * SS)), dtype=np.float32) / 255.0
+    M = np.asarray(mask)
+    wo = np.flatnonzero(M)                                       # nur dort ist Honig (ein schmaler Rand): der Rest bleibt durchsichtig
+    m = M.ravel()[wo].astype(np.float32) / 255.0
+    thick = np.asarray(mask.filter(ImageFilter.GaussianBlur(4.2 * SS))).ravel()[wo].astype(np.float32) / 255.0
     t = np.clip((thick * m - 0.42) / 0.5, 0.0, 1.0)              # 0 am Rand, 1 in der dicken Mitte
     ramp = np.array(HONEY_RAMP, dtype=np.float32)
     pos = t * (len(ramp) - 1)
@@ -200,10 +202,11 @@ def honey_layer(W, H, shapes, shines):
     g = ImageDraw.Draw(glow)
     for (x0, y0, x1, y1, a) in shines:
         g.ellipse((x0 * SS, y0 * SS, x1 * SS, y1 * SS), fill=int(255 * a))
-    gl = np.asarray(glow.filter(ImageFilter.GaussianBlur(0.9 * SS)), dtype=np.float32)[..., None] / 255.0
+    gl = np.asarray(glow.filter(ImageFilter.GaussianBlur(0.9 * SS))).ravel()[wo].astype(np.float32)[..., None] / 255.0
     rgb = rgb + (255.0 - rgb) * gl * m[..., None]
-    out = np.dstack([np.clip(rgb, 0, 255), m[..., None] * 255.0]).astype(np.uint8)
-    return Image.fromarray(out, 'RGBA').resize((W, H), Image.LANCZOS)
+    out = np.zeros((big[0] * big[1], 4), dtype=np.uint8)
+    out[wo] = np.column_stack([np.clip(rgb, 0, 255), m * 255.0]).astype(np.uint8)
+    return Image.fromarray(out.reshape(big[1], big[0], 4), 'RGBA').resize((W, H), Image.LANCZOS)
 
 
 _SRC_SIG = {}
@@ -681,8 +684,8 @@ class ProjectMixin:
     def project_new(self):
         """Neues, leeres Projekt mit zufaelligem Namen - wird sofort gespeichert. -> Pfad oder None"""
         from . import i18n
-        self._live_finish()
-        self._auto_flush()
+        if not self._wechsel_ok():
+            return None
         folder = self._proj_dir()
         p = project_path(folder, random_name(folder, i18n.LANG))
         self._hist_reset()
@@ -702,16 +705,25 @@ class ProjectMixin:
         self.hint('Neues Projekt „%s“ angelegt und gespeichert - jede Änderung wird automatisch gesichert' % self.project_name())
         return p
 
+    def _wechsel_ok(self):
+        """Vor dem Wechsel in ein anderes Projekt: Offenes sichern. Ist das automatische Speichern aus oder ging es nicht, wird der Nutzer gefragt
+        (bis 0.190.1 war die Arbeit dann ohne Rueckfrage weg). -> False: hier bleiben"""
+        self._live_finish()
+        return self._auto_flush() or not self._projects or self._confirm_discard()
+
     def project_open(self, p):
         """Projekt laden. -> True / False"""
-        from . import scene as sc
+        from . import busy
         from tkinter import messagebox
-        self._live_finish()
-        self._auto_flush()
+        if not self._wechsel_ok():
+            return False
         try:
             self.configure(cursor='watch')
             self.update_idletasks()
-            objs, plane = sc.load_scene(p)
+            objs, plane = self._szene_lesen(p)
+        except busy.Cancelled:
+            self.hint('Öffnen abgebrochen')
+            return False
         except Exception as ex:  # noqa
             messagebox.showerror('Öffnen', 'Datei konnte nicht gelesen werden:\n%s' % ex)
             return False
@@ -815,13 +827,14 @@ class ProjectMixin:
     # Grosse Entwuerfe werden nebenher gesichert (0.190.0): Bis 0.189.1 stand das Programm nach jeder Aenderung an einem Netz mit
     # 2.5 Millionen Dreiecken 2.8 s still. Der Stand wird als Kopie festgehalten (die Netze selbst werden nie veraendert, nur ersetzt).
     def _auto_big(self):
-        """Dauert das Speichern so lange, dass man es merkt?"""
+        """Dauert das Speichern so lange, dass man es merkt? (Jedes Teil zaehlt wie 100 Dreiecke: auch 1500 kleine brauchen 0.16 s.
+        Auf langsamen Festplatten merkt man auch kleine Entwuerfe: save_scene wartet, bis die Datei wirklich auf der Platte steht)"""
         n, todo = 0, list(self.objs)
         while todo:
             o = todo.pop()
-            n += len(o.base) if o.base else 0
+            n += 100 + (len(o.base) if o.base else 0)
             todo += o.children or ()
-        return n > 50000 or self._auto_last > 0.1
+        return n > 50000 or self._auto_last > 0.05
 
     def _auto_start(self):
         import sys
@@ -905,12 +918,26 @@ class ProjectMixin:
         """Ist ein Generator-Fenster offen, in dem schon etwas verstellt wurde? (nur ansehen haelt den Verlauf nicht auf)"""
         return any(getattr(self, w + '_win', None) is not None and getattr(self, w + '_changed', False) for w in ('_mech', '_sign', '_chain'))
 
+    def _gen_zu(self, teile=None):
+        """Offene Generator-Fenster (teile: nur das eines dieser Teile) wie mit „Fertig“ schliessen: eine wartende Aenderung oder eine laufende
+        Rechnung kommt noch in den Entwurf"""
+        for g in ('_mech', '_sign', '_chain'):
+            if getattr(self, g + '_win', None) is not None and (teile is None or getattr(self, g + '_id') in [o.id for o in teile]):
+                getattr(self, g + '_close')(keep=True)
+
+    def _gen_spaeter(self, job, uebernehmen):
+        """Zeitgeber eines Generator-Fensters (seine Nummer steht in self.<job>): das neue Teil kommt in den Entwurf. Mitten in einer Rechnung
+        laufen Zeitgeber weiter; dann erst danach - sonst steckte beim Gruppieren das alte Teil in der Gruppe und das neue lag daneben"""
+        from . import busy
+        if busy.active():
+            setattr(self, job, self.after(100, lambda: self._gen_spaeter(job, uebernehmen)))
+        else:
+            setattr(self, job, None)
+            uebernehmen()
+
     def _live_finish(self):
-        """Vor Beenden, neuem oder anderem Projekt: offene Generator-Fenster wie mit „Fertig“ schliessen (eine wartende Aenderung oder
-        eine laufende Rechnung kommt noch in den Entwurf), ein noch nicht abgelegtes Teil zuruecknehmen"""
-        for w, close in (('_mech_win', '_mech_close'), ('_sign_win', '_sign_close'), ('_chain_win', '_chain_close')):
-            if getattr(self, w, None) is not None:
-                getattr(self, close)(keep=True)
+        """Vor Beenden, neuem oder anderem Projekt: offene Generator-Fenster schliessen, ein noch nicht abgelegtes Teil zuruecknehmen"""
+        self._gen_zu()
         if getattr(self, 'place', None):
             self._place_cancel()
         if getattr(self, 'dupl', None) is not None:
@@ -1131,7 +1158,11 @@ class ProjectMixin:
             pass
 
     def chip_commit(self):
+        from . import busy
         if self._chip is None or not self._chip_editing:
+            return
+        if busy.active():                                        # mitten in einer Rechnung (Gruppieren ...): Umbenennen speichert, also erst danach
+            self.after(200, self.chip_commit)
             return
         new = self._chip_ent.get()
         self._chip_show()
@@ -1220,6 +1251,8 @@ class ProjectMixin:
                 except Exception:   # noqa
                     pass
         self._sm = None
+        if sm.get('vorab') is not None:
+            sm['vorab'].zu()
         if sm.get('theme_menu') is not None:
             try:
                 sm['theme_menu'].destroy()
@@ -1307,7 +1340,7 @@ class ProjectMixin:
         """HoneyCAD neu starten (offenes Projekt wird vorher gesichert) - z. B. damit eine neu gewaehlte Sprache ueberall gilt."""
         import subprocess
         self._auto_flush()
-        if self.dirty and self.objs and not self._confirm_discard():
+        if self.dirty and not self._confirm_discard():
             return False
         self._win_remember()
         cmd, cwd = self.restart_command()
@@ -1736,26 +1769,44 @@ class ProjectMixin:
         return ph
 
     def _sm_make_thumb(self):
-        """Ein fehlendes Vorschaubild erzeugen (eines je Aufruf, damit das Menue bedienbar bleibt)."""
-        from . import scene as sc
+        """Ein fehlendes Vorschaubild erzeugen (eines je Aufruf, damit das Menue bedienbar bleibt). Muss dafuer erst viel verschnitten werden,
+        rechnet das ein Hilfsprozess vor (hc.vorab, seit 0.191.0)"""
+        from . import scene as sc, vorab
         sm = self._sm
         if sm is None:
             return
         sm['job'] = None
+        a = sm.get('vorab')
+        if a is not None:
+            if a.laeuft():
+                sm['job'] = self.after(150, self._sm_make_thumb)
+                return
+            a.zu()
+            sm['vorab'] = None
         if not sm['queue']:
             return
         p = sm['queue'].pop(0)
+        zweimal = p == sm.get('vorab_p')
         for it in sm['items']:
             if it['path'] == p:
                 it['tried'] = True
+
+        def vorher(daten):
+            sm['vorab'], sm['vorab_p'] = None if zweimal else vorab.projekt(p, daten, vorab.AB_STILL), p
+            if sm['vorab'] is not None:
+                raise vorab.Spaeter()
         try:
-            objs, plane = sc.load_scene(p)
+            objs, plane = sc.load_scene(p, vorher)
             img = self.thumb_render(objs, plane)
             if img is not None and thumb_path(p) is not None:
                 tp = thumb_path(p)
                 os.makedirs(os.path.dirname(tp), exist_ok=True)
                 img.save(tp + '.tmp', 'PNG')
                 os.replace(tp + '.tmp', tp)
+        except vorab.Spaeter:
+            sm['queue'].insert(0, p)
+            sm['job'] = self.after(150, self._sm_make_thumb)
+            return
         except Exception:   # noqa
             pass
         if self._sm is not None:
@@ -2001,7 +2052,8 @@ class ProjectMixin:
             return False
         left = False
         if own:
-            for f in (PREVIEW, PREVIEW + '.tmp', os.path.basename(hist_path(p)), os.path.basename(hist_path(p)) + '.neu', os.path.basename(p) + '.tmp'):
+            for f in (PREVIEW, PREVIEW + '.tmp', os.path.basename(hist_path(p)), os.path.basename(hist_path(p)) + '.neu',
+                      os.path.basename(p) + '.tmp', os.path.basename(p) + '.tmp.tmp'):
                 try:
                     if os.path.isfile(os.path.join(d, f)):
                         os.remove(os.path.join(d, f))

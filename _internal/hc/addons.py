@@ -570,6 +570,12 @@ class AddonAPI:
         self._menu_items = []
 
     # ------------------------------------------------------------ Objekte
+    @property
+    def project(self):
+        """Nummer des offenen Projekts (seit 0.191.0): sie aendert sich, sobald ein anderes geoeffnet wird. Die Nummern der Teile (obj.id) koennen
+        in zwei Projekten gleich sein. Ein Fenster, das zu einem Teil gehoert, merkt sich darum beide und vergleicht sie vor dem Uebernehmen"""
+        return getattr(self.app, '_projekt', 0)
+
     def objects(self):
         return list(self.app.objs)
 

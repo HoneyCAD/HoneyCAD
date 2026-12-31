@@ -75,7 +75,10 @@ def box_items(objs):
         if not fd:
             # mit Toleranz (hc.offset): Huelle der Nennform; die Toleranz waechst beim Skalieren NICHT mit (live_box rechnet sie in mm
             # dazu) - sonst ergab z. B. 40,24 an der Maßzahl wirklich 40,12 und die Unterseite hob ab (Pruefung 2026-12-12)
-            H = np.asarray(npmesh.hull(o._base_unoffset() if tol else o.base_polys()), dtype=np.float64)
+            base = o._base_unoffset() if tol else o.base_polys()
+            if tol or len(base) <= sc.AABB_NP_MIN:
+                H = np.asarray(npmesh.hull(base), dtype=np.float64)
+            # sonst H = None: live_box rechnet ueber alle Ecken (0.191.0) - unter einer Millisekunde, ohne vorher die Huelle zu suchen
         out.append(dict(o=o, pos=tuple(o.pos), size=tuple(o.size), R=R, Rn=np.asarray(R, dtype=np.float64), fd=fd, H=H,
                         flip=np.asarray(o.flip, dtype=np.float64), quarter=quarter(R), p0=dict(o.params) if bent else None,
                         offs=tol))
@@ -95,6 +98,10 @@ def live_box(items):
             H = np.asarray(npmesh.tri_array(o.base_polys()), dtype=np.float64).reshape(-1, 3)
         else:
             H = it['H']
+            if H is None:
+                a, b = npmesh.world_aabb(o.base_polys(), it['R'], [o.size[i] * o.flip[i] for i in range(3)], o.pos)
+                mn, mx = np.minimum(mn, a), np.maximum(mx, b)
+                continue
         if not len(H):
             continue
         L = H * (np.asarray(o.size, dtype=np.float64) * it['flip'])

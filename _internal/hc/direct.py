@@ -22,6 +22,7 @@ _S = None                     # die Tk-Funktionen, einmal je Programm; False: ge
 _LIVE = {}                    # Nummer -> Direct
 _NR = itertools.count(1)
 _NEW = []                     # Direct, das gerade sein Tk-Bild anlegt
+_KEEP = []                    # Rueckrufe je Anmeldung, nie wieder frei: Tk kennt den Bildtyp bis zum Programmende und ruft sie noch beim Schliessen
 
 
 class _Type(ct.Structure):
@@ -77,8 +78,9 @@ def _setup(tk):
     lib.TkWinReleaseDrawableDC.restype, lib.TkWinReleaseDrawableDC.argtypes = None, [P, P, P]
     gdi = ct.WinDLL('gdi32')
     gdi.SetDIBitsToDevice.argtypes = [P, I, I, ct.c_uint32, ct.c_uint32, I, I, ct.c_uint, ct.c_uint, P, P, ct.c_uint]
+    _KEEP.append((keep, t))                                       # (bis 0.190.1 gab off() sie frei: Absturz beim Schliessen)
     lib.Tk_CreateImageType(ct.byref(t))
-    return dict(lib=lib, gdi=gdi, keep=(keep, t))
+    return dict(lib=lib, gdi=gdi)
 
 
 def ready(widget):

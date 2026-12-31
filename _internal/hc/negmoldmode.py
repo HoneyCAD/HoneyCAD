@@ -28,8 +28,9 @@ from . import i18n
 from . import negmold as nm
 from . import preview3d as p3
 from . import profiles as pr
+from . import rechner
 from . import scene as sc
-from .hollowmode import WRAP, _ToolWin, _num, gc_hold, gc_release
+from .hollowmode import WRAP, _ToolWin, _num
 from .moldmode import SILICONE_INFO, SILICONE_NOTE, SILICONE_TITLE
 
 TOLS = (('tol_base', 'Sockel in der Platte (Resin)'), ('tol_rim', 'Hälften im Rand der Platte'),
@@ -37,6 +38,7 @@ TOLS = (('tol_base', 'Sockel in der Platte (Resin)'), ('tol_rim', 'Hälften im R
         ('tol_cone', 'Passkegel der Hälften'), ('tol_seal', 'Dichtleiste (Feder in der Nut)'))
 TOL_KNOB = 'Noppen in den Löchern der Figur (Resin)'     # ohne Sockel steht hier das Spiel der Noppen
 WARN_COL = '#e0a030'
+BLEIBT = 180000           # ms: so lange bleibt der Hilfsprozess nach dem Schliessen noch da (die Form gleich noch einmal aendern)
 
 
 def _part_name(key, n):
@@ -294,14 +296,15 @@ class NegMoldMixin:
         self._nm_win = None
         self._nm_src = None                # Nummer der Figur
         self._nm_set = None                # beim Bearbeiten: Kennung der vorhandenen Teile
-        self._nm_mc = None                 # (Schluessel, Netz der Figur)
-        self._nm_memo = {}                 # Abstandsfeld und Hohlraum (fuer schnelle Vorschau bei kleinen Aenderungen)
+        self._nm_mc = None                 # (Schluessel, Netz der Figur) fuer den Noppen-Editor
+        self._nm_tri = None                # (Schluessel, Dreiecke der Figur), solange das Fenster offen ist
+        self._nm_rech = None               # Hilfsprozess: rechnet Form und Vorschau (hc.negmold.auftrag), das Fenster bleibt frei
+        self._nm_ende = None               # after-Nummer: dann geht er zu
         self._nm_ver = None
         self._nm_last = None
         self._nm_state = nm.norm({})
         self._nm_kgeo = None               # (Schluessel, Draufsicht fuer den Noppen-Editor)
         self._nm_kedit = None              # Noppen-Editor (nur ohne Sockel)
-        self._nm_bg = None                 # Faden einer Rechnung, die noch laeuft (Fenster schon zu / Gussform machen)
 
     def _nm_obj(self):
         return next((x for x in self.objs if x.id == self._nm_src), None)
@@ -310,16 +313,20 @@ class NegMoldMixin:
         """Draufsicht fuer den Noppen-Editor (Welt): Umriss der Figur von oben, Standflaeche in Noppenhoehe, Mitte."""
         o = self._nm_obj()
         st = self._nm_state
-        key = (o.id, o.version, st['knob_h'], st['fill'], st['fill_h'])
-        if self._nm_kgeo is None or self._nm_kgeo[0] != key:
+        fig, key = (o.id, o.version), (st['knob_h'], st['fill'], st['fill_h'])
+        g = self._nm_kgeo
+        if g is None or g[0] != fig:                             # einmal je Figur
             M = self._nm_manifold(o)
             cx, cy, _zf = nm.knob_ref(M)
-            self._nm_kgeo = (key, dict(cx=cx, cy=cy, sil=M.project(), stand=nm.stand_cs(M, st), M=M))
-        return self._nm_kgeo[1]
+            g = self._nm_kgeo = [fig, None, dict(cx=cx, cy=cy, sil=M.project(), M=M, figs=nm.figuren(M))]
+        if g[1] != key:
+            g[1], g[2]['stand'] = key, nm.stand_cs(g[2]['M'], st, g[2]['figs'])
+        return g[2]
 
     def _nm_knobs_world(self):
         """Noppen (Welt): gesetzte oder - bei 'Automatisch' - die von selbst gesetzten"""
-        return nm.knob_world(self._nm_knob_geo()['M'], self._nm_state)
+        g = self._nm_knob_geo()
+        return nm.knob_world(g['M'], self._nm_state, g['figs'])
 
     @staticmethod
     def _nm_info(o):
@@ -336,10 +343,15 @@ class NegMoldMixin:
     def _nm_manifold(self, o):
         key = (o.id, o.version)
         if self._nm_mc is None or self._nm_mc[0] != key:
-            self._nm_mc = (key, hw.manifold_of(o))
-            if getattr(self, '_nm_memo_key', None) != key:
-                self._nm_memo, self._nm_memo_key = {}, key
+            self._nm_mc = (key, hw.manifold_from_tris(self._nm_tris(o)[1]))
         return self._nm_mc[1]
+
+    def _nm_tris(self, o):
+        """-> (Schluessel, Dreiecke der Figur in mm), je Figur nur einmal gelesen"""
+        key = (o.id, o.version)
+        if self._nm_tri is None or self._nm_tri[0] != key:
+            self._nm_tri = (key, np.asarray(sc.world_tri_array(o)[0], dtype=np.float64).reshape(-1, 3, 3))
+        return self._nm_tri
 
     # ------------------------------------------------------------ oeffnen / schliessen
     def cmd_negmold(self):
@@ -363,6 +375,11 @@ class NegMoldMixin:
         for other, close in (('_mech_win', '_mech_close'), ('_sign_win', '_sign_close'), ('_chain_win', '_chain_close')):
             if getattr(self, other, None) is not None:
                 getattr(self, close)(keep=True)
+        if self._nm_ende is not None:
+            self.after_cancel(self._nm_ende)
+            self._nm_ende = None
+        if self._nm_rech is None:
+            self._nm_rech = rechner.Rechner('negmold')
         self._nm_src = o.id
         self._nm_set = info.get('set') if info else None
         d0 = dict(info.get('defn') or {}) if info else {}
@@ -378,18 +395,18 @@ class NegMoldMixin:
         t.profile_setup('Gussform_negativ', 'Negative Gussform', lambda: dict(self._nm_state), self._negmold_profile_apply,
                         lambda: nm.norm({}), pr.NEGMOLD_KEEP)    # Profile (seit 0.133.0); Schnitt und Noppen bleiben
         t.name.configure(text=o.name)
+        t.merker(_nm_mc=None, _nm_kgeo=None, _nm_last=None, _nm_boxc=None)
         self._nm_kgeo, self._nm_kedit = None, None
         for k in ('<Delete>', '<BackSpace>'):
             t.win.bind(k, self._nm_del_key)
         self.b_mold.set_active(True)
-        t.preview_setup([('xray', 'X-Ray'), ('cut', 'Schnitt'), ('print', 'Teile')], self._negmold_scene,
-                        job=self._negmold_job)                   # im Hintergrund (seit 0.145.0)
+        t.preview_setup([('xray', 'X-Ray'), ('cut', 'Schnitt'), ('print', 'Teile')], None, job=self._negmold_job)      # im Hintergrund
         t.preview_toggles([
             ('clips', 'Klemmen und Klammern', 'Klemmen (blau) und Klammern (orange) zeigen oder ausblenden - nur in der Vorschau',
              ('xray', 'cut'), (nm.COL_CLIP, nm.COL_CLIP_P, nm.COL_CLAMP)),
             ('plane', 'Trennebene', 'Zeigt, wo die Form geteilt wird: violette Fläche und Linie auf der Figur, gestrichelt = Mitte',
              ('xray',), ())])                                    # 0.165.0, Nutzer: Mitte im X-Ray schwer zu erkennen
-        self._nm_ext = self._nm_tri = self._nm_sec = None
+        self._nm_ext = self._nm_sec = None
         t.overlay = self._negmold_overlay
         self._nm_ver = o.version
         t.on_rebuild = self._negmold_build
@@ -429,106 +446,65 @@ class NegMoldMixin:
         self._nm_win = None
         self._nm_kedit = None
         self._nm_tri = self._nm_sec = None
-        self._nm_bg = t.preview_thread() or self._nm_bg          # rechnet die Vorschau noch: die naechste Rechnung wartet
+        self._nm_ende = self.after(BLEIBT, self._nm_schluss)
         self.b_mold.set_active(False)
         t.win.destroy()
 
+    def _nm_schluss(self):
+        self._nm_ende, rech, self._nm_rech = None, self._nm_rech, None
+        if rech is not None:
+            rech.zu()
+        nm.vergiss()
+
     # ------------------------------------------------------------ Vorschau
-    def _nm_inputs(self, o):
-        """Was eine Rechnung im Hintergrund braucht, im Hauptfaden eingesammelt: (Schluessel, Netz der Figur oder None,
-        Dreiecke der Figur, wenn das Netz erst noch gebaut werden muss - 2,6 s bei Groot, das macht der Hilfsfaden)."""
-        key = (o.id, o.version)
-        if self._nm_mc is not None and self._nm_mc[0] == key:
-            return key, self._nm_mc[1], None
-        if getattr(self, '_nm_memo_key', None) != key:           # andere Figur: neuer Zwischenspeicher (eine laufende
-            self._nm_memo, self._nm_memo_key = {}, key           # Rechnung behaelt ihren alten; dieselbe Figur: weiter nutzen)
-        return key, None, np.asarray(sc.world_tri_array(o)[0], dtype=np.float64)
-
-    def _nm_mesh(self, key, M0, A):
-        """Im Hilfsfaden: Netz der Figur - schon gebaut (auch von der vorigen Rechnung, auf die gewartet wurde) oder neu; gleich
-        gemerkt, auch wenn das Fenster inzwischen zu ist (Pruefer 0.145.0: Schliessen + Oeffnen rechnete alles doppelt)."""
-        if M0 is not None:
-            return M0
-        mc = self._nm_mc
-        if mc is not None and mc[0] == key:
-            return mc[1]
-        M = hw.manifold_from_tris(A)
-        self._nm_mc = (key, M)                                   # nur eine Zuweisung (kein Tk)
-        return M
-
-    def _negmold_scene(self):
-        """Vorschau ohne Hintergrund (gleicher Weg wie _negmold_job, nur am Stueck)"""
-        work, finish = self._negmold_job()
-        return finish(work())
+    def _nm_frage(self, t, was, key, A, st, bed, sicht=None):
+        """Im Faden: Auftrag an den Hilfsprozess (hc.negmold.auftrag) -> Antwort oder None, wenn das Fenster t inzwischen zu ist. Die Figur
+        geht nur hin, wenn er sie noch nicht hat (0.2 s bei 2 Mio. Dreiecken). Gibt es keinen, rechnet dieser Faden selbst."""
+        rech = self._nm_rech
+        for B in (None, A):
+            if self._nm_win is not t:
+                return None
+            try:
+                if rech is None:
+                    raise rechner.Keiner
+                q = rech.rechne(was, key, B, st, bed, sicht)
+            except rechner.Keiner:
+                if self._nm_win is not t:
+                    return None
+                q = nm.auftrag(was, key, B, st, bed, sicht)
+            if not q.get('fehlt'):
+                break
+        if 'fehler' in q:
+            raise hw.HollowError(q['fehler'])
+        return q
 
     def _negmold_job(self):
         """Vorschau im Hintergrund (seit 0.145.0, Nutzer an Groot mit 2 Mio. Dreiecken: nach „Dicke 2 mm“ lag das Fenster
         hinter dem Hauptfenster, mit Trennplatte war es weg - 9 s am Stueck gerechnet, Windows hielt es fuer haengend und
-        ersetzte es durch ein Geisterbild). Hier im Hauptfaden nur einsammeln; work() rechnet im eigenen Faden (Netz der Figur,
-        Plan, Teile, die Bild-Teile der gerade gezeigten Ansicht), finish() setzt danach im Hauptfaden Info und Hinweise.
+        ersetzte es durch ein Geisterbild). Seit 0.191.0 rechnet der Hilfsprozess: Manifold hielt auch aus einem Faden das Fenster an,
+        jeder Regler 0.3 bis 0.6 s. Zurueck kommen Zahlen und die Bild-Teile der gerade gezeigten Ansicht, andere holt hol nach.
         -> (work, finish) fuer _ToolWin.preview_setup"""
         o = self._nm_obj()
         if o is None:
             raise hw.HollowError('Die Figur der Gussform fehlt.')
-        key, M0, A = self._nm_inputs(o)
-        memo, st, bed = self._nm_memo, dict(self._nm_state), self.plane
-        t = self._nm_win
-        view = (t.pv['mode'], p3.camera_side(t.pv['yaw'])) if t is not None and t.pv is not None else None
-        prev = self._nm_bg                                       # Rechnung eines geschlossenen Fensters: erst sie zu Ende
+        t, (key, A), st, bed, szene = self._nm_win, self._nm_tris(o), dict(self._nm_state), self.plane, {}
 
-        def work():
-            if prev is not None and prev.is_alive():
-                prev.join()
-            if self._nm_win is not t:                            # Fenster schon zu: nicht mehr rechnen (das Ergebnis verfiele)
-                return None
-            M = self._nm_mesh(key, M0, A)
-            try:
-                P = nm.plan(M, st, memo)
-                if self._nm_win is not t:
-                    return None
-                r = nm.make(P, bed=bed, preview=True)            # gleich bauen: die Info nennt das Filament
-            except nm.NegMoldError as ex:
-                raise hw.HollowError(str(ex))
-            build = self._negmold_builder(P, r)
-            cache = {}
-            if view is not None:
-                mode, side = view
-                try:
-                    cache[(mode, side if mode == 'cut' else None)] = p3.items_of(build(mode, side), True)
-                except Exception:   # noqa - dann zeichnet die Vorschau sie selbst
-                    pass
-            return M, P, r, build, cache
+        def hole(sicht, fertig):
+            return (lambda: self._nm_frage(t, 'bild', key, A, st, bed, sicht)), fertig
 
-        def finish(res):
-            if res is None:
+        def dazu(q):                                             # andere Ansicht derselben Form
+            szene['cache'].update(q['bild'])
+            return szene
+
+        def neu(q):
+            if q is None:
                 raise hw.HollowError('Die Figur der Gussform fehlt.')
-            M, P, r, build, cache = res
-            self._nm_last = P
-            bb = np.array([np.asarray(m.bounding_box()) for _k, m, _c in nm.scene_parts(r)['halves']])
-            self._nm_ext = (bb[:, :3].min(0), bb[:, 3:].max(0))
-            warn = '\n'.join('⚠ ' + i18n.T(txt) % args for txt, args in P['warn'])
-            if self._nm_win is not None:
-                self.after_idle(lambda w=self._nm_win: w.error(warn) if w is self._nm_win else None)
-            return dict(build=build, info=self._negmold_text(P, r), edges=True, cache=cache)
-        return work, finish
-
-    def _negmold_builder(self, P, r):
-        """-> build(Modus, Blick-Seite) = [(Netz, Farbe)] fuer die Vorschau (ohne Tk - auch im Hilfsfaden)"""
-        def build(mode, side):
-            if mode == 'xray':
-                return nm.xray(P, r)
-            if mode == 'print':
-                return [(m, c) for _k, m, c in r['print']]
-            S = nm.scene_parts(r)                                 # mit Trennplatte in der Lage des Silikongusses (0.144.0)
-            solid = nm._union([q[0] for q in S['solids']])
-            pairs = [(m, c) for _k, m, c in S['halves']] + [(S['plate'], nm.COL_PLATE)] + \
-                [(q[0], q[1]) for q in S['solids']] + [(c - solid, nm.COL_SIL) for c in S['cav']] + \
-                [(c, nm.COL_CLIP_P if r.get('asm') else nm.COL_CLIP) for c in S['clips']] + \
-                [(c, nm.COL_CLAMP) for c in S['clamps']]
-            bbs = np.array([np.asarray(m.bounding_box()) for _k, m, _c in S['halves']])
-            lo, hi = bbs[:, :3].min(axis=0), bbs[:, 3:].max(axis=0)
-            return self._pv_cut(pairs, nm._box(lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]), side)
-        return build
+            self._nm_last, self._nm_ext = q['P'], q['r']['ext']
+            szene.update(info=self._negmold_text(q['P'], q['r']), cache=q['bild'], hol=lambda sicht: hole(sicht, dazu),
+                         warn='\n'.join('⚠ ' + i18n.T(txt) % args for txt, args in q['P']['warn']))
+            return szene
+        mode = t.pv['mode']
+        return hole((mode, p3.camera_side(t.pv['yaw']) if mode == 'cut' else None), neu)
 
     def _negmold_fill(self, P):
         """Text "Silikon: … ml ≈ … g" (1 ml = 1000 mm3)"""
@@ -565,7 +541,7 @@ class NegMoldMixin:
                                                           _num(st['wall'], 1))
         if r is not None:
             s += T(', Filament: Hälften %s cm³, Platte %s cm³') % (_num(r['v_print'] / 1000.0, 1),
-                                                                 _num(r['plate'].volume() / 1000.0, 1))
+                                                                 _num(r['v_plate'] / 1000.0, 1))
         if P['sk']['cs'] is not None:
             regs = P['sk']['regions']
             b = max(regs, key=lambda q: q['cs'].area())['cs'].bounds()
@@ -600,7 +576,7 @@ class NegMoldMixin:
             n1, n2 = P.get('n_open2') or (0, 0)
             s += '\n' + T('Trennplatte %s mm: zwei Kammern (%d + %d Öffnungen)') % (mm(P['tp']), n1, n2)
             if r is not None:
-                s += T(', %d Klemmen für den Silikonguss (dunkelblau)') % len(r['clips_p'])
+                s += T(', %d Klemmen für den Silikonguss (dunkelblau)') % r['n_clips_p']
                 if P['B'].get('sprues'):
                     s += T(', %d Eingüsse oben') % len(P['B']['sprues'])
                 if r.get('mid_loose'):
@@ -675,14 +651,12 @@ class NegMoldMixin:
         k = {'x': 0, 'y': 1}.get(st['axis'], 1 if hi[1] - lo[1] <= hi[0] - lo[0] else 0)      # wie nm.plan
         mid = float(lo[k] + hi[k]) / 2.0
         at = min(hi[k] - 1.0, max(lo[k] + 1.0, mid + st['cut']))
-        key = (o.id, o.version)
-        if self._nm_tri is None or self._nm_tri[0] != key:
-            self._nm_tri = (key, np.asarray(sc.world_tri_array(o)[0], dtype=np.float64).reshape(-1, 3, 3))
+        key, A = self._nm_tris(o)
         tp = float(st['plate_t']) if st['plate'] else 0.0
         sec = (key, k, at, tp, None if self._nm_ext is None else tuple(map(tuple, self._nm_ext)))
         if self._nm_sec is None or self._nm_sec[0] != sec:
             a, b = self._nm_ext if self._nm_ext is not None else (lo - st['skin'], hi + st['skin'])
-            over = p3.plane_over(k, at, a, b, self._nm_tri[1], mid, width=2.5 * t.ui.ui_factor(self))
+            over = p3.plane_over(k, at, a, b, A, mid, width=2.5 * t.ui.ui_factor(self))
             if tp:                                               # die Trennplatte liegt dazwischen: ihre andere Seite
                 d = np.zeros(3)
                 d[k] = tp
@@ -697,7 +671,7 @@ class NegMoldMixin:
         if bc is not None and bc[0] == key:                      # las sonst 2 Mio. Dreiecke - 0,4 s, neben dem Faden 1,2 s)
             return bc[1]
         try:
-            V = np.asarray(sc.world_tri_array(o)[0], dtype=np.float64).reshape(-1, 3)
+            V = self._nm_tris(o)[1].reshape(-1, 3)
             self._nm_boxc = (key, (V.min(0), V.max(0)))
             return self._nm_boxc[1]
         except Exception:   # noqa - Fenster trotzdem aufbauen (Meldung kommt von der Vorschau)
@@ -913,9 +887,9 @@ class NegMoldMixin:
         t.fit()
 
     # ------------------------------------------------------------ machen
-    def negmold_add(self, o, P, r):
-        """Alle Teile als Netz-Objekte einfuegen (ein Rueckgaengig-Schritt). Beim Bearbeiten ersetzen sie die alten, jedes an
-        der Stelle seines Vorgaengers. -> Liste der neuen Objekte"""
+    def negmold_add(self, o, defn, teile):
+        """Alle Teile [(Schluessel, (Ecken, Dreiecke), Farbe)] als Netz-Objekte einfuegen (ein Rueckgaengig-Schritt). Beim Bearbeiten
+        ersetzen sie die alten, jedes an der Stelle seines Vorgaengers. -> Liste der neuen Objekte"""
         old = {}
         if self._nm_set:
             for x in self.objs:
@@ -923,33 +897,16 @@ class NegMoldMixin:
                 if inf is not None and inf.get('set') == self._nm_set:
                     old[inf.get('part')] = x
         sid = uuid.uuid4().hex[:12]
-        defn = dict(P['d'])
-        if defn['layout'] == 'print':
-            items = list(r['print'])
-        else:                                                    # mit Trennplatte: in der Lage des Silikongusses (0.144.0)
-            S = nm.scene_parts(r)
-            pm = bool(r.get('asm'))
-            items = [('plate', S['plate'], nm.COL_PLATE)] + list(S['halves']) + \
-                    [('clipp' if pm else 'clip', c, nm.COL_CLIP_P if pm else nm.COL_CLIP) for c in S['clips']] + \
-                    [('clamp', c, nm.COL_CLAMP) for c in S['clamps']] + [('clip', c, nm.COL_CLIP) for c in S['spare']]
-            if r.get('mid') is not None:
-                items.append(('mid', r['mid'], nm.COL_MID))
-        if r.get('base') is not None:
-            items.append(('base', r['base'], nm.COL_BASE))
-        if r.get('fill') is not None:                            # Spaltfueller: bleibt an der Figur (mit ihr drucken)
-            items.append(('fill', r['fill'], nm.COL_BASE))
-        if r.get('holes') is not None:                           # ohne Sockel: Loecher fuer die Noppen (Loch-Objekt)
-            items.append(('holes', r['holes'], nm.COL_BASE))
         self.push_undo()
         made, count = [], {}
-        for key, Mp, col in items:
+        for key, (V, F), col in teile:
             count[key] = count.get(key, 0) + 1
             part = key if key not in ('clip', 'clamp', 'clipp') else '%s%d' % (key, count[key])
-            A = hw.arrays_of(Mp)
+            V = V.astype(np.float64)
             if part in old and part not in ('base', 'holes', 'fill'):   # an die Stelle des alten Teils (Sockel usw.: an der Figur)
                 Ao = np.asarray(sc.world_tri_array(old[part])[0], dtype=np.float64).reshape(-1, 3)
-                A = A + (Ao.min(0) - A.reshape(-1, 3).min(0))
-            x = sc.mesh_from_array(A, col, '%s %s' % (o.name, i18n.T(_part_name(key, count[key]))))
+                V = V + (Ao.min(0) - V.min(0))
+            x = sc.mesh_from_array((V, F), col, '%s %s' % (o.name, i18n.T(_part_name(key, count[key]))))
             if key == 'holes':
                 x.hole = True
             x.params = dict(getattr(x, 'params', None) or {})
@@ -966,40 +923,7 @@ class NegMoldMixin:
         """work() in einem eigenen Faden (seit 0.145.0: Groot mit Trennplatte rechnet 13 s - am Stueck hielt Windows das
         Programm fuer haengend). Unten links laufen Balken (box['frac']) und Sekunden; Klicks wirken waehrenddessen nicht
         (grab wie bei der Rundung), Tasten pruefen busy. -> Ergebnis von work; seine Ausnahmen kommen hier an"""
-        import threading
-        from . import busy
-        res = {}
-
-        def run():
-            try:
-                res['v'] = work()
-            except BaseException as ex:   # noqa - im Hauptfaden weiterreichen
-                res['e'] = ex
-        th = threading.Thread(target=run, name='HoneyCAD-Gussform', daemon=True)
-        self._nm_bg = th
-        busy.begin(self._busy_show, cancellable=False)
-        try:
-            self._prog_box.grab_set()
-        except (tk.TclError, AttributeError):
-            pass
-        gc_hold()                                                # keine Speicherbereinigung im Faden (Tk-Variablen)
-        try:
-            th.start()
-            busy.tick(box.get('frac'), text, force=True)
-            while th.is_alive():
-                th.join(0.05)
-                busy.tick(box.get('frac'), text)
-        finally:
-            gc_release()
-            busy.end()
-            try:
-                self._prog_box.grab_release()
-            except (tk.TclError, AttributeError):
-                pass
-            self.progress(None)
-        if 'e' in res:
-            raise res['e']
-        return res['v']
+        return self._im_faden(work, text, box, abbrechen=False, ab=0.0)
 
     def _negmold_apply(self):
         """Negative Gussform aus den Einstellungen machen; ein Rueckgaengig-Schritt. -> Liste der Teile oder None"""
@@ -1011,30 +935,21 @@ class NegMoldMixin:
         from . import busy
         if busy.active():                                        # rechnet schon (Doppelklick)
             return None
-        key, M0, A = self._nm_inputs(o)
-        memo, st, bed = self._nm_memo, dict(self._nm_state), self.plane
-        prev = (t.preview_thread() if t is not None else None) or self._nm_bg     # laufende Vorschau: erst sie zu Ende
+        (key, A), st, bed = self._nm_tris(o), dict(self._nm_state), self.plane
         self.configure(cursor='watch')
         self.hint('Negative Gussform entsteht …')
         self.update_idletasks()
         t0 = time.time()
         box = dict(frac=0.02)
 
-        def work():                                              # im Hilfsfaden (seit 0.145.0): das Programm bleibt bedienbar
-            if prev is not None and prev.is_alive():
-                prev.join()
-            M = self._nm_mesh(key, M0, A)
-            box['frac'] = 0.1
-            P_ = nm.plan(M, st, memo)
-            box['frac'] = 0.45
-            r_ = nm.make(P_, bed=bed)
-            box['frac'] = 1.0
-            return M, P_, r_
+        def work():                                              # im Faden (seit 0.145.0): das Programm bleibt bedienbar; eine laufende
+            box['frac'] = 0.1                                    # Vorschau rechnet der Hilfsprozess erst zu Ende
+            return self._nm_frage(t, 'teile', key, A, st, bed)
         self._nm_applying = True                                 # Esc/✕ schliessen das Fenster jetzt nicht (Pruefer 0.145.0)
         try:
-            M, P, r = self._nm_run(work, box, 'Negative Gussform entsteht …')
-            err = None
-        except (nm.NegMoldError, hw.HollowError) as ex:
+            q = self._nm_run(work, box, 'Negative Gussform entsteht …')
+            P, r, err = q['P'], q['r'], None
+        except hw.HollowError as ex:
             P, r, err = None, None, str(ex)
         except Exception as ex:   # noqa
             P, r, err = None, None, 'Die Gussform ließ sich nicht machen (%s).' % (repr(ex)[:120])
@@ -1049,15 +964,15 @@ class NegMoldMixin:
         if self._nm_obj() is not o:                              # waehrenddessen geloescht (Rueckgaengig)
             self.hint('Negative Gussform: ' + i18n.T('Die Figur der Gussform fehlt.'))
             return None
-        made = self.negmold_add(o, P, r)
+        made = self.negmold_add(o, P['d'], q['teile'])
         self._negmold_close()
         self.sel = list(made)
         self._selection_changed()
         self.request_redraw()
-        if P['d']['layout'] == 'print' and r.get('mid') is not None:     # Trennplatte (seit 0.144.0)
+        if P['d']['layout'] == 'print' and r['mid']:             # Trennplatte (seit 0.144.0)
             msg = i18n.T('Negative Gussform mit Trennplatte: %d Teile liegen druckfertig mitten auf der Druckplatte - das '
                          'Mittelstück (Figur + Platte) aus PETG drucken') % len(made)
-        elif P['d']['layout'] == 'print' and r.get('base') is not None:
+        elif P['d']['layout'] == 'print' and r['base']:
             msg = i18n.T('Negative Gussform: %d Teile liegen druckfertig mitten auf der Druckplatte, der Sockel unter „%s“') % (
                 len(made), o.name)
         elif P['d']['layout'] == 'print':

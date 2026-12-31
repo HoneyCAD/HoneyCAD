@@ -30,12 +30,15 @@ Hoehe gefuellt) und Trennplatte (zweiteiliges Silikon: Mittelstueck = Figur + Pl
 Trennebene um die Plattendicke auseinandergezogen, Haelfte 2 steht beim Silikonguss genauso weit versetzt - beim Abguss
 schliessen die Haelften, der Abguss hat die Masse der Figur)."""
 import math
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
 from . import hollow as hw
 from . import negseal as ns
+from . import preview3d as p3
 
 mf = hw.mf
 
@@ -623,12 +626,12 @@ def knob_ref(M):
     return float((b[0] + b[3]) / 2.0), float((b[1] + b[4]) / 2.0), float(b[2])
 
 
-def stand_cs(M, st):
+def stand_cs(M, st, figs=None):
     """Standflaeche: Querschnitt der Figur in Hoehe der Noppen-Oberkante (dort muss die Figur das Loch umschliessen) - mit
-    Spaltfueller (seit 0.144.0) auch das Fuellstueck: dort duerfen Noppen ebenso sitzen."""
+    Spaltfueller (seit 0.144.0) auch das Fuellstueck: dort duerfen Noppen ebenso sitzen. figs: einzelne Figuren (figuren), falls bekannt"""
     zf = knob_ref(M)[2]
     cs = M.slice(float(zf + st['knob_h']))
-    for h_ in _fill_hulls(M, st, zf):
+    for h_ in _fill_hulls(M, st, zf, figs):
         cs = cs + h_
     return cs
 
@@ -661,13 +664,18 @@ def knob_state(stand, x, y, st):
     return 'out' if (c0 ^ stand).area() < 1e-3 else 'part'
 
 
-def auto_knobs(M, st):
+def figuren(M):
+    """Die einzelnen Figuren von M (Welt) - aendert sich mit keiner Einstellung, also einmal je Figur"""
+    return _figures(M, knob_ref(M)[2])
+
+
+def auto_knobs(M, st, figs=None):
     """Noppen automatisch (Welt): auf der Standflaeche, so weit innen, dass das Loch mit Wand hineinpasst. Je Teilflaeche
     (Fuss) der Punkt mit dem groessten Abstand zum Rand; sind es mehr als KNOB_AUTO, die mit dem groessten Dreieck. Zwei
     Teilflaechen: ihre Mitten + ein dritter Punkt; eine (Figur mit eigenem Sockel): Dreieck wie die Stifte im Sockel. -> [(x, y)]"""
     zf = knob_ref(M)[2]
     out = []
-    for F in _figures(M, zf):                               # jede Figur ihre eigenen (seit 0.129.2: mehrere Figuren)
+    for F in figs or figuren(M):                            # jede Figur ihre eigenen (seit 0.129.2: mehrere Figuren)
         stand = F.slice(float(zf + st['knob_h']))
         for h_ in _fill_hulls(F, st, zf, [F]):              # mit Spaltfueller: die ganze Huelle (seit 0.144.0)
             stand = stand + h_
@@ -729,10 +737,10 @@ def _auto_knobs_one(stand, st):
     return pts
 
 
-def knob_world(M, st):
+def knob_world(M, st, figs=None):
     """Lage der Noppen (Welt): gesetzte (st['knobs'] ab der Mitte der Figur) oder automatische -> [(x, y)]"""
     if st['knobs'] is None:
-        return [tuple(p) for p in auto_knobs(M, st)]
+        return [tuple(p) for p in auto_knobs(M, st, figs)]
     cx, cy, _zf = knob_ref(M)
     return [(cx + dx, cy + dy) for dx, dy in st['knobs']]
 
@@ -786,17 +794,8 @@ def _sdf(T, sk, G):
     xs = org[0] + h * np.arange(nx)
     ys = org[1] + h * np.arange(ny)
     zs = org[2] + h * np.arange(nz)
-    F = deform.Field(T)
-    sd = np.empty((nx, ny, nz), dtype=np.float32)
     X, Y = np.meshgrid(xs, ys, indexing='ij')
-    XY = np.column_stack([X.ravel(), Y.ravel()])
-    step = max(1, int(400000 // max(1, nx * ny)))
-    for k0 in range(0, nz, step):
-        k1 = min(nz, k0 + step)
-        Q = np.concatenate([np.column_stack([XY, np.full(len(XY), z)]) for z in zs[k0:k1]])
-        d, _g, ok = F.query(Q, reach)
-        d = np.where(ok & np.isfinite(d), d, reach)
-        sd[:, :, k0:k1] = np.minimum(d, reach).reshape(k1 - k0, nx, ny).transpose(1, 2, 0)
+    sd = deform.Field(T).gitter(org, h, (nx, ny, nz), reach)
     if sk['cs'] is None:                                  # ohne Sockel: nur die Figur
         return sd
     # Sockel: je ein Prisma (2D-Abstand zum Umriss, mit z kombiniert) - mehrere Figuren: jede ihren eigenen
@@ -825,8 +824,8 @@ def _sign_fix(sd, h):
         lab, n = ndimage.label(msk)
         if n < 2:
             continue
-        near = ndimage.minimum(np.abs(out), lab, index=np.arange(1, n + 1))
-        bad = np.nonzero(np.asarray(near) > lim)[0] + 1
+        nah = np.bincount(lab[np.abs(out) <= lim], minlength=n + 1)     # je Insel: Zellen nahe der Flaeche
+        bad = np.nonzero(nah[1:] == 0)[0] + 1
         if not len(bad):
             continue
         if out is sd:
@@ -1326,11 +1325,11 @@ def _narrow(g, sd, G, st):
     return float(a[i]), float(org[2] + h * (k0 + i))
 
 
-def _close3(X, r, h):
-    """Zellmenge um r (mm) geschlossen: erst dicker, dann wieder duenner - fuellt Spalten und Loecher bis etwa 2 r"""
+def _close3(X, weg, r, h):
+    """Zellmenge um r (mm) geschlossen: erst dicker, dann wieder duenner - fuellt Spalten und Loecher bis etwa 2 r. weg = Abstand
+    jeder Zelle zur Menge"""
     from scipy import ndimage
-    dil = ndimage.distance_transform_edt(~X) * h <= r
-    return (ndimage.distance_transform_edt(dil) * h > r) | X
+    return (ndimage.distance_transform_edt(weg <= r) * h > r) | X
 
 
 def _b1(X):
@@ -1359,17 +1358,21 @@ def _locks(sd, G, st):
     darum je Zahl das Kleinere aus beiden Weiten. Den Ort zeigen wir nicht: Versuche (Stopfen durch Schliessen der Figur, Silikon unter
     Bruecken je Zugrichtung) trafen bei Groot nur grosse Bereiche - eine ungenaue rote Marke fuehrte eher in die Irre.
     -> dict(one=Anzahl einteilig, two=(Haelfte 1, Haelfte 2))"""
+    from scipy import ndimage
     h, kp, js = G['h'], G['kp'], G['js']
     F0 = sd <= 0.0
-    res = None
-    for k in (2.0, 3.0):                                    # zwei Weiten, je die kleinere Zahl: das Schliessen fuellt kleine
-        free = ~_close3(F0, max(LOCK_R0, k * h), h)         # Loecher, baut aber auch Bruecken zwischen eng stehenden Teilen
+    weg = ndimage.distance_transform_edt(~F0) * h
+
+    def frei(k):                                            # zwei Weiten, je die kleinere Zahl: das Schliessen fuellt kleine
+        free = ~_close3(F0, weg, max(LOCK_R0, k * h), h)    # Loecher, baut aber auch Bruecken zwischen eng stehenden Teilen
         h1, h2 = free.copy(), free.copy()                   # (kuenstliche Ringe) - beides haengt an der Lage des Rasters
         h1[:, js + 1:, kp:] = False                         # Haelfte 1: ihre Seite, die Fugenebene, unter der Platte alles
         h2[:, :js, kp:] = False
-        c = (_b1(free), _b1(h1), _b1(h2))
-        res = c if res is None else tuple(min(a, b) for a, b in zip(res, c))
-    return dict(one=res[0], two=(res[1], res[2]))
+        return free, h1, h2
+    with ThreadPoolExecutor(6) as ex:                       # scipy gibt die Sperre frei: auf mehreren Kernen
+        n = list(ex.map(_b1, [x for q in ex.map(frei, (2.0, 3.0)) for x in q]))
+    one, a, b = (min(q) for q in zip(n[:3], n[3:]))
+    return dict(one=one, two=(a, b))
 
 
 # ------------------------------------------------------------ Plan
@@ -1404,6 +1407,9 @@ def plan(M, st, memo=None):
         fr = _fill_regions(Mi, sk, st, figs)                # Spaltfueller (seit 0.144.0)
         sp = _sprue_pos(Mi, sk, G['ys'], st, figs)          # Eingüsse oben (nur mit Trennplatte)
         sd = _sdf_extra(sd, G, fr, sp)
+        neben = ThreadPoolExecutor(1)                       # Durchbrueche suchen: nur fuer eine Warnung, darum neben allem anderen
+        locks = neben.submit(_locks, sd, G, st)
+        neben.shutdown(wait=False)
         v_base, up = 0.0, None                              # Sockel ueber der Platte (ohne den Teil in der Figur)
         if sk['regions']:
             up = _union([_extr(reg['cs'], sk['zp'], reg['z1']) for reg in sk['regions']])   # ein Schnitt mit der Figur
@@ -1417,7 +1423,7 @@ def plan(M, st, memo=None):
             v_extra = (ex - up).volume() if up is not None else ex.volume()
         gap = _fig_gap(figs) if sk['n_fig'] > 1 else None
         base = (key, dict(Mi=Mi, lo=lo, hi=hi, sk=sk, G=G, sd=sd, v_base=v_base, gap=gap, t_sdf=time.time() - t0,
-                          fr=fr, sprues=sp, fill_solid=fill_s, sprue_solid=sprue_s, v_extra=v_extra))
+                          fr=fr, sprues=sp, fill_solid=fill_s, sprue_solid=sprue_s, v_extra=v_extra, locks=locks))
         memo['base'] = base
         memo.pop('cav', None)
     B = base[1]
@@ -1433,7 +1439,9 @@ def plan(M, st, memo=None):
         kk = (id(M), st['knob_h'], st['knob_d'], st['tol_base'], st['fill'], st['fill_h'], repr(st['knobs']))
         kc = memo.get('knob')                               # zwischengespeichert: Zerlegen der Figur kostet bei den Wichteln
         if kc is None or kc[0] != kk:                       # 1,4 s je Vorschau (Pruefer 0.144.0)
-            kc = memo['knob'] = (kk, knob_world(M, st), stand_cs(M, st))
+            if memo.get('figs', (None,))[0] != id(M):
+                memo['figs'] = id(M), figuren(M)
+            kc = memo['knob'] = (kk, knob_world(M, st, memo['figs'][1]), stand_cs(M, st, memo['figs'][1]))
         kw, stand = kc[1], kc[2]
         kst = [knob_state(stand, x, y, st) for x, y in kw]
         pins = [(-y, x) if deg else (x, y) for x, y in kw]
@@ -1459,11 +1467,9 @@ def plan(M, st, memo=None):
         air = _air(gdm, sd, G, wall)
         n_cav = sum(1 for c in Mc.decompose() if c.volume() > 1.0) if B['sk']['n_fig'] > 1 else 1
         n_open2 = (_openings(gdm[:, :G['js'], :], G), _openings(gdm[:, G['js'] + 1:, :], G)) if wall is not None else None
-        t_l = time.time()
-        locks = _locks(sd, G, st)
         cav = (ckey, dict(gdm=gdm, F=F, Mc=Mc, Mc_sub=Mc_sub, Mo=Mo, ext=_extents(F, G), air=air, n_necks=n_necks,
-                          n_open=_openings(gdm, G), n_open2=n_open2, n_cav=n_cav, mouth=mouths, chan=(n_ch, ml_ch), narrow=_narrow(gdm, sd, G, st), locks=locks,
-                          t_locks=time.time() - t_l, vents=vents))
+                          n_open=_openings(gdm, G), n_open2=n_open2, n_cav=n_cav, mouth=mouths, chan=(n_ch, ml_ch), narrow=_narrow(gdm, sd, G, st), vents=vents,
+                          merk={}))
         memo['cav'] = cav
     C = cav[1]
     t2 = time.time()
@@ -1483,7 +1489,7 @@ def plan(M, st, memo=None):
         bad = [str(i + 1) for i, s in enumerate(kst) if s == what]
         if bad:
             warn.append((one if len(bad) == 1 else many, (', '.join(bad),)))
-    lk = C['locks']
+    lk = B['locks'].result()
     n_lk, n_alt = (sum(lk['two']), lk['one']) if st['plate'] else (lk['one'], sum(lk['two']))
     small = [f for f in C['mouth'] if f['r'] < f['r_want'] - 0.25]
     if small:
@@ -1510,7 +1516,7 @@ def plan(M, st, memo=None):
              gdm=C['gdm'], ys=G['ys'], zp=zp, ztop=ztop, xe=xe, blk=blk, air=C['air'], warn=warn, notes=notes,
              n_open=C['n_open'], F=C['F'], knobs_w=kw, knob_st=kst, ye=ye, parts=st['parts'], n_open2=C['n_open2'],
              tp=max(st['plate_t'], CONE_H + st['tol_cone'] + PLATE_CONE) if st['plate'] else 0.0,
-             mouth=C['mouth'], chan=C['chan'], narrow=C['narrow'], locks=lk, vents=C['vents'])
+             mouth=C['mouth'], chan=C['chan'], narrow=C['narrow'], locks=lk, vents=C['vents'], merk=C['merk'])
     if st['plate'] and P['tp'] > st['plate_t'] + 1e-9:          # sonst trennte das Loch des Passkegels den Zapfen ab (Pruefer)
         notes.append(('Trennplatte %s mm dick (eingestellt %s): das Loch der Passkegel braucht so viel Platz',
                       ('%.2f' % P['tp'], '%.2f' % st['plate_t'])))
@@ -1539,7 +1545,7 @@ def plan(M, st, memo=None):
         P['clamp_pos_s'] = _clamp_pos(P)
         P['blk'] = bk
     P['vol'] = _volumes(P)
-    P['t'] = dict(sdf=B['t_sdf'], cav=t2 - t1, locks=C['t_locks'], all=time.time() - t0)
+    P['t'] = dict(sdf=B['t_sdf'], cav=t2 - t1, all=time.time() - t0)
     return P
 
 
@@ -2382,7 +2388,14 @@ def make(P, bed=None, preview=False):
         S = S - cu
     A = (S - P['Mc_sub'][0]).trim_by_plane((0.0, -1.0, 0.0), -ys)
     Bh = (S - P['Mc_sub'][1]).trim_by_plane((0.0, 1.0, 0.0), ys)
-    seal = _seals(P, PS, cols) if st['seal'] else {}          # Dichtleisten (seit 0.144.0)
+    seal = {}                                                  # Dichtleisten (seit 0.144.0)
+    if st['seal']:                                             # gemerkt, solange sich nichts aendert, was sie angeht (die halbe Rechnung)
+        merk = P.get('merk', {})
+        key = repr([st[k] for k in ('seal_w', 'seal_h', 'tol_seal', 'seal_d', 'seal_n', 'tol_cone', 'tol_clamp')] + [tp, P['xe'], P['ye'], P['cones'],
+                   P.get('cone_zs'), P.get('parts'), xs, PS['blk'], cols])
+        if merk.get('seal', (None,))[0] != key:
+            merk['seal'] = key, _seals(P, PS, cols)
+        seal = merk['seal'][1]
     if seal.get('T1') is not None:
         A = A + seal['T1']
     if seal.get('G1') is not None:
@@ -2550,3 +2563,99 @@ def xray(P, r):
     col = COL_CLIP_P if r.get('asm') else COL_CLIP
     items += [(c, col) for c in S['clips']] + [(c, COL_CLAMP) for c in S['clamps']]
     return items
+
+
+def ansicht(P, r, mode, side):
+    """Teile fuer die Vorschau -> [(Netz, Farbe[, Deckkraft])]. mode: 'xray', 'print' (wie zum Drucken abgelegt) oder 'cut' (aufgeschnitten;
+    side = Blick-Seite, siehe preview3d.camera_side)"""
+    if mode == 'xray':
+        return xray(P, r)
+    if mode == 'print':
+        return [(m, c) for _k, m, c in r['print']]
+    S = scene_parts(r)                                         # mit Trennplatte in der Lage des Silikongusses (0.144.0)
+    solid = _union([q[0] for q in S['solids']])
+    pairs = [(m, c) for _k, m, c in S['halves']] + [(S['plate'], COL_PLATE)] + [(q[0], q[1]) for q in S['solids']] + \
+        [(c - solid, COL_SIL) for c in S['cav']] + [(c, COL_CLIP_P if r.get('asm') else COL_CLIP) for c in S['clips']] + \
+        [(c, COL_CLAMP) for c in S['clamps']]
+    return p3.cut_pairs(pairs, _kasten(S['halves']), side)
+
+
+def _kasten(teile):
+    b = np.array([m.bounding_box() for _k, m, _c in teile])
+    return np.concatenate([b[:, :3].min(0), b[:, 3:].max(0)])
+
+
+def einfuegen(P, r):
+    """Was „Gussform machen“ ins Projekt legt -> [(Schluessel, Netz, Farbe)]"""
+    if P['d']['layout'] == 'print':
+        items = list(r['print'])
+    else:                                                      # mit Trennplatte: in der Lage des Silikongusses (0.144.0)
+        S = scene_parts(r)
+        pm = bool(r.get('asm'))
+        items = [('plate', S['plate'], COL_PLATE)] + list(S['halves']) + \
+            [('clipp' if pm else 'clip', c, COL_CLIP_P if pm else COL_CLIP) for c in S['clips']] + \
+            [('clamp', c, COL_CLAMP) for c in S['clamps']] + [('clip', c, COL_CLIP) for c in S['spare']]
+        if r.get('mid') is not None:
+            items.append(('mid', r['mid'], COL_MID))
+    # Sockel und Spaltfueller bleiben an der Figur (mit ihr drucken), ohne Sockel die Loecher fuer die Noppen (Loch-Objekt)
+    return items + [(k, r[k], COL_BASE) for k in ('base', 'fill', 'holes') if r.get(k) is not None]
+
+
+# ------------------------------------------------------------ Auftraege des Fensters (im Hilfsprozess, hc.rechner; seit 0.191.0)
+NETZE = ('M', 'B', 'Mc', 'Mc_sub', 'Mo', 'gdm', 'F', 'merk')     # bleiben hier: das Fenster braucht nur die Zahlen
+ZAHLEN = ('tp', 'seal', 'fits', 'n_cones', 'n_cones_x', 'n_top', 'n_top_small', 'fill_g', 'fill_ok', 'v_print', 'mid_loose')
+_HIER = {}                                                     # die Figur, ihr Zwischenspeicher und die letzte Rechnung
+_SCHLOSS = threading.Lock()
+
+
+def auftrag(was, key, A, st, bed, sicht=None):
+    """Eine Rechnung fuer das Fenster. key = Nummer der Figur, A = ihre Dreiecke (mm) oder None, wenn sie schon hier ist, st = Einstellungen,
+    bed = Druckplatte. was: 'bild' (Vorschau, sicht = (Modus, Seite)) oder 'teile' (Gussform machen).
+    -> dict(fehlt=True): bitte noch einmal mit A; dict(fehler=Text); sonst P und r (nur Zahlen und Flaechen, siehe _zahlen), dazu
+    bild = {sicht: Teile fuer preview3d.Preview} oder teile = [(Schluessel, (Ecken, Dreiecke), Farbe)]"""
+    with _SCHLOSS:
+        try:
+            H = _HIER
+            if H.get('key') != key:
+                if A is None:
+                    return dict(fehlt=True)
+                H.clear()
+                H.update(M=hw.manifold_from_tris(A), memo={}, letzte=None, key=key)
+            genau = was == 'teile' and bool(st['plate'])       # nur das Mittelstueck ist fuer die Vorschau nicht ganz fertig
+            frage = (st, bed, genau)
+            if H['letzte'] is None or H['letzte'][0] != frage:
+                H['letzte'] = None
+                P = plan(H['M'], st, H['memo'])
+                H['letzte'] = frage, P, make(P, bed=bed, preview=not genau)
+            _f, P, r = H['letzte']
+            aus = _zahlen(P, r)
+            if was == 'teile':
+                aus['teile'] = [(k, _netz(m), c) for k, m, c in einfuegen(P, r)]
+            else:
+                bild = p3.items_of(ansicht(P, r, *sicht), True)
+                big = sum(len(q[1]) for q in bild) >= p3.BIG     # dann zeichnet die Grafikkarte: gleich in ihrer Genauigkeit
+                aus['bild'] = {sicht: [(q[0].astype(np.float32) if big else q[0], q[1].astype(np.int32)) + q[2:] for q in bild]}
+            return aus
+        except (NegMoldError, hw.HollowError) as ex:
+            return dict(fehler=str(ex))
+
+
+def vergiss():
+    """Speicher frei, falls das Programm selbst gerechnet hat (ohne Hilfsprozess)"""
+    if _SCHLOSS.acquire(blocking=False):
+        _HIER.clear()
+        _SCHLOSS.release()
+
+
+def _netz(M):
+    m = M.to_mesh()
+    return np.array(m.vert_properties, np.float32)[:, :3], np.array(m.tri_verts, np.int32)
+
+
+def _zahlen(P, r):
+    """Plan und Teile ohne Netze und Felder: was Texte, Hinweise und Trennebene des Fensters brauchen"""
+    B = P['B']
+    kasten = _kasten(scene_parts(r)['halves'])
+    return dict(P=dict({k: v for k, v in P.items() if k not in NETZE}, B=dict(fr=bool(B.get('fr')), sprues=B.get('sprues'))),
+                r=dict({k: r.get(k) for k in ZAHLEN}, v_plate=r['plate'].volume(), n_clips_p=len(r['clips_p']), base=r['base'] is not None,
+                       mid=r['mid'] is not None, ext=(kasten[:3], kasten[3:])))

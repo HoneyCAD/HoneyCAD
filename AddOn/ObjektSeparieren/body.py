@@ -18,6 +18,7 @@ from scipy.spatial import cKDTree
 from hc import bigmesh
 
 from . import base, cavity, cut, inlay, near, review, seams, sheet, voxel
+from .mcplist import SHAPES          # noqa: F401
 
 COLORS = [(0.90, 0.27, 0.25), (0.20, 0.58, 0.95), (0.27, 0.75, 0.36), (0.98, 0.68, 0.13), (0.64, 0.37, 0.86), (0.10, 0.74, 0.75),
           (0.95, 0.46, 0.70), (0.62, 0.82, 0.24), (0.58, 0.44, 0.28), (0.36, 0.38, 0.84), (0.96, 0.52, 0.30), (0.42, 0.80, 0.64),
@@ -32,7 +33,6 @@ SPOT = 2.0                    # mm2: so grosse Stellen einer Markierung bleiben 
 LEFT = 0.35, 0.995              # so viel der Markierung muss uebrig bleiben, wenn Verdecktes wegfaellt; ist fast nichts verdeckt, hilft es nicht
 TINY = 0.3                    # mm: so duenn (2 x Rauminhalt / Oberflaeche) wird ein Detail mit einer 0.4er Duese unsicher
 KINDS = ('part', 'body', 'pin', 'fil', 'none')                    # Zapfen am Teil / am Koerper / loser Stift / Filamentstift / ohne
-SHAPES = ('square', 'round', 'hex')
 
 
 class SepError(ValueError):

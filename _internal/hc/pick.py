@@ -37,15 +37,14 @@ def raycast(o, d, objs, exclude=None, fast=False):
         mn, mx = obj.aabb()
         if not ray_box(o, d, mn, mx):
             continue
-        if obj.kind in ('mesh', 'group'):
-            from . import npmesh
-            base = obj.base_polys()
-            if len(base) > (npmesh.RAY_LIMIT if fast else npmesh.NP_LIMIT):      # grosse Netze: Strahlentest vektorisiert (numpy) oder mit Kaesten (Rust)
-                r = npmesh.raycast(base, obj.rot_mat(), [obj.size[i] * obj.flip[i] for i in range(3)], obj.pos, o, d)
-                if r is not None and 1e-6 < r[0] < bt:
-                    bt = r[0]
-                    best = ('np', obj, r[1])
-                continue
+        from . import biti, npmesh
+        base = obj.base_polys()
+        if len(base) > (npmesh.RAY_MIN if biti.dll() is not None else 1e9 if obj.kind not in ('mesh', 'group') else npmesh.RAY_LIMIT if fast else npmesh.NP_LIMIT):
+            r = npmesh.raycast(base, obj.rot_mat(), [obj.size[i] * obj.flip[i] for i in range(3)], obj.pos, o, d)
+            if r is not None and 1e-6 < r[0] < bt:
+                bt = r[0]
+                best = ('np', obj, r[1])
+            continue
         for a, b, c in obj.pick_tris(fast):
             e1x, e1y, e1z = b[0] - a[0], b[1] - a[1], b[2] - a[2]
             e2x, e2y, e2z = c[0] - a[0], c[1] - a[1], c[2] - a[2]

@@ -2143,7 +2143,8 @@ def weld(T, tol=1e-6):
     T = np.asarray(T, dtype=np.float64).reshape(-1, 3, 3)
     P = T.reshape(-1, 3)
     key = np.round(P / tol).astype(np.int64)
-    _u, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    from . import bigmesh
+    first, inv = bigmesh.uniq3(key)
     V = P[first]
     F = inv.reshape(-1, 3)
     ok = (F[:, 0] != F[:, 1]) & (F[:, 1] != F[:, 2]) & (F[:, 0] != F[:, 2])
@@ -2625,6 +2626,8 @@ def _poly_edges(shape, tol_deg=POLY_TOL_DEG):
     from OCP.TopExp import TopExp
     from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.GeomAbs import GeomAbs_Plane
+    from OCP.GeomLib import GeomLib_IsPlanarSurface
+    from OCP.BRep import BRep_Tool
     from OCP.TopAbs import TopAbs_REVERSED
     from OCP.TopoDS import TopoDS
     m = TopTools_IndexedDataMapOfShapeListOfShape()
@@ -2639,9 +2642,18 @@ def _poly_edges(shape, tol_deg=POLY_TOL_DEG):
         ns = []
         for f in fs:
             s = BRepAdaptor_Surface(f)
-            if s.GetType() != GeomAbs_Plane:
+            if s.GetType() == GeomAbs_Plane:
+                d = s.Plane().Axis().Direction()
+            elif GeomLib_IsPlanarSurface(BRep_Tool.Surface_s(f), 1e-6).IsPlanar():   # ungleich gestreckte Gruppe: ebene Freiformflaeche
+                um, vm = (s.FirstUParameter() + s.LastUParameter()) / 2.0, (s.FirstVParameter() + s.LastVParameter()) / 2.0
+                p, du, dv = N.gp_Pnt(), N.gp_Vec(), N.gp_Vec()
+                s.D1(um, vm, p, du, dv)
+                d = du.Crossed(dv)
+                if d.Magnitude() < 1e-12:
+                    break
+                d.Normalize()
+            else:
                 break
-            d = s.Plane().Axis().Direction()
             n = np.array([d.X(), d.Y(), d.Z()])
             ns.append(-n if f.Orientation() == TopAbs_REVERSED else n)
         if len(ns) != 2 or float(ns[0] @ ns[1]) < cmax:
@@ -3366,7 +3378,8 @@ def _side_wait(limit=240.0, sd=None):
 def _npz(path, **kw):
     """npz-Datei lesen und SOFORT schließen (0.143.0): np.load hält sie sonst offen, unter Windows scheitert dann das Löschen
     still und die Temp-Ordner der Hilfsprozesse bleiben liegen (beim Nutzer über 17 000 Ordner, 3,8 GB)."""
-    with np.load(path, **kw) as z:
+    from . import worker
+    with worker.geduldig(np.load, path, **kw) as z:
         return {k: z[k] for k in z.files}
 
 

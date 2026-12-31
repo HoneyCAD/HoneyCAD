@@ -57,46 +57,34 @@ def simplify(V, F, C=None, tol=0.01, tilt_deg=25.0, qmin=0.03, max_valence=32):
     bis die urspruengliche Oberflaeche hoechstens `tol` (mm) vom neuen Netz entfernt waere - Abdruecke, Kanten und Farbgrenzen bleiben.
     Alle Punkte des Ergebnisses sind Punkte des Ausgangsnetzes; ein geschlossenes Netz bleibt geschlossen.
     Verfahren und Bedingungen: rust/hc_rust/src/simplify.rs.
-    -> (V2, F2, C2, info) mit info = dict(tris0, tris, steps, bound) oder None (kein Rust-Modul / nichts zu vereinfachen)."""
+    -> (V2, F2, C2, info) mit info = dict(tris0, tris, steps, bound, keep = alte Nummern der Punkte, neu = Flaechen, die es vorher nicht genau
+    so gab) oder None (kein Rust-Modul / nichts zu vereinfachen)."""
     R = _rs()
     if R is None or not hasattr(R, 'simplify') or len(F) < 4:
         return None
     V = _c64(V)
     F = np.ascontiguousarray(F, dtype=np.int64)
     Cc = np.zeros(len(F), dtype=np.int64) if C is None else np.ascontiguousarray(C, dtype=np.int64)
-    keep, fo, co, bound, steps = R.simplify(V, F, Cc, float(tol), float(tilt_deg), float(qmin), int(max_valence), 1)
+    keep, fo, co, neu, bound, steps = R.simplify(V, F, Cc, float(tol), float(tilt_deg), float(qmin), int(max_valence), 1)
     if not steps:
         return None
     F2 = fo.reshape(-1, 3)
-    return V[keep], F2, co, dict(tris0=len(F), tris=len(F2), steps=int(steps), bound=float(bound), keep=keep)
+    return V[keep], F2, co, dict(tris0=len(F), tris=len(F2), steps=int(steps), bound=float(bound), keep=keep, neu=neu)
 
 
-def deviation(V0, F0, V1, F1, keep=None):
+def deviation(V0, F0, V1, F1, keep=None, neu=None):
     """Wie weit liegen zwei Netze derselben Form auseinander? Gemessen an Stichpunkten: alle Punkte des ersten Netzes (mit keep
-    nur die, die im zweiten fehlen) gegen die Oberflaeche des zweiten, und Flaechen- und Kantenmitten des zweiten gegen das erste.
+    nur die, die im zweiten fehlen) gegen die Oberflaeche des zweiten, und Flaechen- und Kantenmitten des zweiten (mit neu nur die der
+    neuen Flaechen, siehe simplify) gegen das erste.
     -> (groesster Abstand 1 -> 2, groesster Abstand 2 -> 1) in mm; braucht das Rust-Modul (sonst None)."""
     R = _rs()
     if R is None or not len(F0) or not len(F1):
         return None
-
-    def tf(V, F):
-        T = V[F]
-        n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
-        ln = np.linalg.norm(n, axis=1)
-        ok = ln > 1e-12
-        T, n = T[ok], n[ok] / ln[ok, None]
-        return R.TriField(_c64(T[:, 0]), _c64(T[:, 1]), _c64(T[:, 2]), _c64(n))
-    V0, V1 = _c64(V0), _c64(V1)
-    P0 = V0
+    weg = None
     if keep is not None:
-        gone = np.ones(len(V0), dtype=bool)
-        gone[np.asarray(keep)] = False
-        P0 = V0[gone]
-    a = float(tf(V1, F1).dist(_c64(P0), 1e30).max()) if len(P0) else 0.0
-    T1 = V1[F1]
-    P1 = np.concatenate([T1.mean(1), (T1[:, 0] + T1[:, 1]) / 2.0, (T1[:, 1] + T1[:, 2]) / 2.0, (T1[:, 2] + T1[:, 0]) / 2.0])
-    b = float(tf(V0, F0).dist(_c64(P1), 1e30).max())
-    return a, b
+        weg = np.ones(len(V0), dtype=bool)
+        weg[np.asarray(keep)] = False
+    return R.abweichung(_c64(V0), np.ascontiguousarray(F0, dtype=np.int64), _c64(V1), np.ascontiguousarray(F1, dtype=np.int64), weg, neu)
 
 
 CREASE_DEG = 35.0         # Knick ab dem eine Kante als harte Kante gilt (wie Blender "Auto Smooth")
@@ -743,6 +731,19 @@ class Field:
         inside = np.all((Q >= self.lo) & (Q <= self.hi), axis=1)     # im Former (bzw. seiner Box): ganz nah behandeln
         dd[inside] = 0.0
         return dd
+
+    def gitter(self, org, h, n, reach):
+        """Vorzeichenbehafteter Abstand (innen negativ, hoechstens reach) an allen Punkten org + h (i, j, k), n = (nx, ny, nz) Stueck
+        -> float32 (nx, ny, nz)"""
+        if self.rt is not None:                          # bis zur groessten Tiefe suchen: innen soll es innen bleiben
+            d = self.rt.gitter([float(x) for x in org], float(h), [int(x) for x in n], float(reach + self.depth + 2.0 * self.spacing)).reshape(n)
+            return np.minimum(d, np.float32(reach), out=d)
+        P = np.stack(np.meshgrid(*[org[i] + h * np.arange(n[i]) for i in range(2)], indexing='ij'), -1).reshape(-1, 2)
+        out = np.empty(n, dtype=np.float32)
+        for k in range(n[2]):
+            d, _g, ok = self.query(np.column_stack([P, np.full(len(P), org[2] + h * k)]), reach)
+            out[:, :, k] = np.minimum(np.where(ok, d, reach), reach).reshape(n[:2])
+        return out
 
     def query(self, Q, reach, knn=None):
         """Punkte Q (n,3) im System des Formers. -> (d (n,) vorzeichenbehafteter Abstand, g (n,3) Einheitsrichtung weg vom Former,

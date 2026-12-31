@@ -60,6 +60,9 @@ class TextModeMixin:
                     pass
 
     def _gpu_forget(self, base):
+        """Ein Netz, das nicht mehr gezeigt wird (alter Stand beim Aendern): Grafikspeicher und Netz-Zwischenspeicher sofort hergeben"""
+        from . import npmesh
+        npmesh.forget(base)
         g = getattr(self, 'gpu', None)
         if g is not None and base is not None:
             try:

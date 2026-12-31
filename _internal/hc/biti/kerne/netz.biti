@@ -1,0 +1,110 @@
+# HoneyCAD - Copyright (C) 2026 The HoneyCAD Authors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Licensed under the GNU GPL v3 or later with the HoneyCAD add-on exception (see LICENSE and ADDON-EXCEPTION.md).
+# Kerne fuer grosse Dreiecksnetze: ecken = drei Ecken je Dreieck, lage = Drehen, Strecken und Verschieben (3 x 4)
+
+kartusche stl_saetze
+    titel  Dreiecke in die Welt setzen und als STL-Saetze ablegen (Normale, drei Ecken, Merkmal)
+gegeben
+    ecken : ort f32 oder f64 [dreiecke, 3]
+    lage  : abbildung
+rechne in f64, je d aus dreiecke
+    a = lage(ecken[d, 0])
+    b = lage(ecken[d, 1])
+    c = lage(ecken[d, 2])
+    n = einheit(kreuz(b - a, c - a))
+liefert
+    satz[d] : gepackt f32 n, f32 a, f32 b, f32 c, u16 0
+    unten   = kleinstes a, b, c
+    oben    = groesstes a, b, c
+probe
+    ecken = [[[0, 0, 0], [1, 0, 0], [0, 1, 0]]]
+    lage  = [2, 0, 0, 1, 0, 2, 0, 1, 0, 0, 2, 1]
+    unten ist [1, 1, 1]
+    oben  ist [3, 3, 1]
+
+kartusche in_die_welt
+    titel  Dreiecke eines Netzes in Weltkoordinaten
+gegeben
+    ecken : ort f32 oder f64 [dreiecke, 3]
+    lage  : abbildung
+rechne in f64, je d aus dreiecke
+    a = lage(ecken[d, 0])
+    b = lage(ecken[d, 1])
+    c = lage(ecken[d, 2])
+liefert
+    welt[d] : gepackt f64 a, f64 b, f64 c
+    unten   = kleinstes a, b, c
+probe
+    ecken = [[[0, 0, 0], [1, 0, 0], [0, 1, 0]]]
+    lage  = [2, 0, 0, 1, 0, 2, 0, 1, 0, 0, 2, 1]
+    unten ist [1, 1, 1]
+
+kartusche netz_masse
+    titel  Oberflaeche, Rauminhalt und Grenzen eines Netzes
+gegeben
+    ecken : ort f32 oder f64 [dreiecke, 3]
+    lage  : abbildung
+rechne in f64, je d aus dreiecke
+    a = lage(ecken[d, 0])
+    b = lage(ecken[d, 1])
+    c = lage(ecken[d, 2])
+    n = kreuz(b - a, c - a)
+liefert
+    flaeche = summe laenge(n) * 0.5
+    raum    = summe punkt(a - ursprung, n) / 6
+    unten   = kleinstes a, b, c
+    oben    = groesstes a, b, c
+probe                                    # Dreieck in der Hoehe 6 ueber dem Ursprung: Pyramide mit 0.5 * 6 / 3
+    ecken = [[[0, 0, 6], [1, 0, 6], [0, 1, 6]]]
+    lage  = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]
+    flaeche ist 0.5
+    raum    ist 1
+    unten   ist [0, 0, 6]
+    oben    ist [1, 1, 6]
+
+kartusche netz_grenzen
+    titel  Kleinste und groesste Koordinaten eines Netzes in der Welt
+gegeben
+    ecken : ort f32 oder f64 [dreiecke, 3]
+    lage  : abbildung
+rechne in f64, je d aus dreiecke
+    a = lage(ecken[d, 0])
+    b = lage(ecken[d, 1])
+    c = lage(ecken[d, 2])
+liefert
+    unten = kleinstes a, b, c
+    oben  = groesstes a, b, c
+probe
+    ecken = [[[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 0, 5], [1, 0, 5], [0, -4, 5]]]
+    lage  = [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 10]
+    unten ist [-4, 0, 10]
+    oben  ist [1, 1, 15]
+
+kartusche strahl
+    titel  Naechster Treffer eines Strahls mit einem Netz (Moeller-Trumbore); Raender 0.0001 breiter, damit keiner zwischen zwei Dreiecken durchschluepft
+gegeben
+    ecken : ort f32 oder f64 [dreiecke, 3]
+    von   : ort
+    nach  : weg
+rechne in f32, je d aus dreiecke
+    a   = ecken[d, 0]
+    e1  = ecken[d, 1] - a
+    e2  = ecken[d, 2] - a
+    p   = kreuz(nach, e2)
+    det = punkt(e1, p)
+    inv = 1 / det
+    s   = von - a
+    u   = punkt(s, p) * inv
+    q   = kreuz(s, e1)
+    v   = punkt(q, nach) * inv
+    t   = punkt(q, e2) * inv
+    gilt betrag(det) > 1e-20 mm3 und u >= -1e-4 und u <= 1.0001 und v >= -1e-4 und u + v <= 1.0001 und t > 1e-6
+liefert
+    t = kleinstes t bei d
+probe
+    ecken = [[[0, 0, 9], [1, 0, 9], [0, 1, 9]], [[0, 0, 5], [1, 0, 5], [0, 1, 5]], [[5, 0, 1], [6, 0, 1], [5, 1, 1]]]
+    von   = [0.2, 0.2, 1]
+    nach  = [0, 0, 2]
+    t     ist 2
+    t_bei ist 1

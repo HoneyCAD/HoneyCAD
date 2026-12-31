@@ -379,7 +379,8 @@ class McpTools:
             los, his = zip(*(o.aabb() for o in sel))
             cam.fit([min(l[i] for l in los) for i in range(3)], [max(h[i] for h in his) for i in range(3)])
             cam.set_size(width, height)
-        vis = app._display_objs(app._deform_vis(list(objs)) if not only_ids else list(objs))    # Deformer-Modus: verformte Vorschau zeigen
+        teile = app._deform_vis(list(objs)) if not only_ids else list(objs)                      # Deformer-Modus: verformte Vorschau zeigen
+        vis = app._display_objs(teile)
         sel_ids = {o.id for o in app.sel} if highlight_selection else set()
         pm = max(app.plane)
         step = app.grid_step or (5 if pm <= 50 else 10 if pm <= 400 else 50)
@@ -394,7 +395,7 @@ class McpTools:
             g.interacting = False
             g.decals = []
             if app.shadow_var.get() and app.view_mode != 'wire':
-                d = app._shadow_decal(vis)
+                d = app._shadow_decal(teile)                 # (wie in der Ansicht: jedes Teil wirft seinen eigenen Schatten)
                 if d:
                     g.decals = [d]
             img = g.render(cam, vis, sel_ids, app.plane, step).convert('RGB')
@@ -630,7 +631,7 @@ class McpTools:
         app.cmd_group(merge=bool(merge))
         # (nicht an der Laenge des Rueckgaengig-Stapels pruefen: der ist auf 60 Schritte begrenzt)
         if len(app.sel) != 1 or app.sel[0] in objs:
-            raise ToolError('Gruppieren hat kein Ergebnis geliefert (Loch entfernt alles?)')
+            raise ToolError('Gruppieren hat kein Ergebnis geliefert (ein Loch entfernt alles, oder der Nutzer hat abgebrochen)')
         return self._info(app.sel[0], True)
 
     @tool('ungroup_object', 'Trennt eine Gruppe / ein zusammengefügtes Objekt wieder in seine Teile.', S({'id': {'type': 'integer'}}, ['id']),
@@ -753,6 +754,7 @@ class McpTools:
             o.rot = list(euler_from_matrix(tuple(tuple(float(x) for x in row) for row in R)))
             o.touch()
         self._after()
+        app._dock_vergessen()
         return {'docked': [o.id for o in objs], 'target': tgt.id if tgt is not None else 'plate', 'contact_point': self._r(info['foot']),
                 'normal': self._r(n), 'u': self._r(axes[0]), 'v': self._r(axes[1]), 'sink': bool(sink) and tgt is not None,
                 'objects': [self._info(o) for o in objs[:50]]}
@@ -917,7 +919,7 @@ class McpTools:
                 raise ToolError('%s: "%s" gibt es nicht' % (k, v))
         app._flatbox_close()
         try:
-            r = app._fb_calc(app._fb_inputs(figs), d, app.plane)
+            r = fb.make(fb.figuren([q[:4] for q in app._fb_inputs(figs, alle=True)], {}), d, None, app.plane)
         except (fb.FlatError, hw.HollowError) as ex:
             raise ToolError(str(ex))
         app._fb_set = info.get('set') if info else None
@@ -1406,12 +1408,25 @@ class McpTools:
             raise ToolError('Datei nicht gefunden: %s (list_files zeigt die vorhandenen Dateien)' % file)
         return p
 
+    def _entwurf_frei(self, discard):
+        """Vor new_scene und open_scene: ist der Entwurf gespeichert? Offene Generator-Fenster gehoeren zu ihm und schliessen wie mit „Fertig“
+        (sonst traf das Fenster danach ein fremdes Teil mit derselben Nummer); ihre letzte Aenderung kann ihn dabei noch aendern"""
+        app = self.app
+
+        def pruefen():
+            if app.dirty and app.objs and not discard:
+                raise ToolError('Es gibt ungespeicherte Änderungen - erst save_scene aufrufen oder discard_unsaved=true setzen')
+        pruefen()
+        app._live_finish()
+        if not discard:
+            app._auto_flush()
+        pruefen()
+
     @tool('new_scene', 'Leert die Szene. Bei ungespeicherten Änderungen nur mit discard_unsaved=true.',
           S({'discard_unsaved': {'type': 'boolean'}}), title='Neue Szene')
     def t_new_scene(self, discard_unsaved=False):
         app = self.app
-        if app.dirty and app.objs and not discard_unsaved:
-            raise ToolError('Es gibt ungespeicherte Änderungen - erst save_scene aufrufen oder discard_unsaved=true setzen')
+        self._entwurf_frei(discard_unsaved)
         app._hist_reset()
         app.objs, app.sel, app.path = [], [], None
         app.undo_stack.clear()
@@ -1426,8 +1441,7 @@ class McpTools:
     def t_open_scene(self, file, discard_unsaved=False):
         app = self.app
         p = self._path(file, ('.honeycad',), True)
-        if app.dirty and app.objs and not discard_unsaved:
-            raise ToolError('Es gibt ungespeicherte Änderungen - erst save_scene aufrufen oder discard_unsaved=true setzen')
+        self._entwurf_frei(discard_unsaved)
         app._auto_wait()
         try:
             objs, plane = sc.load_scene(p)
@@ -1493,7 +1507,7 @@ class McpTools:
           'Schriftfeld; Teile mit Bohrungen oder Zahnrädern im Schnitt A–A / B–B (sections = false: ohne Schnitte). Exakt für eigene '
           'Grundformen und Gruppen daraus, auch mit selektiv gerundeten / gefasten Kanten ("4× R2", "Fase 1 × 45°"); Generator-Teile '
           'als Vielflächner mit Verzahnungsdaten-Tabelle (Zahnräder, Schnecke, Zahnstange, Zahnscheibe ...); verformte und importierte '
-          'Netze als Netz (sehr feine aus dem Tiefenbild, ohne Schnitte). Bis zu drei Zusatzblätter im selben PDF (pages, extra): '
+          'Netze als Netz (feine aus dem Tiefenbild, auch im Schnitt). Bis zu drei Zusatzblätter im selben PDF (pages, extra): '
           'Einzelteile, gedrehte Teile ungedreht, Rückseite / Unterseite. legacy = true erzwingt den alten '
           'Zeichnungssatz (Maßblätter, Bauplan im PDF). '
           'Ohne object_ids alle sichtbaren Objekte. Die Antwort enthält die Maße auch als Daten (chains: Ketten-Koordinaten je Ansicht/Seite, '

@@ -16,6 +16,7 @@ Wanne: Die Figuren haben hinten eine quadratische Tasche, in der Wanne steht der
 import hashlib
 import json
 import math
+import threading
 
 import numpy as np
 
@@ -24,16 +25,13 @@ try:
 except Exception:   # noqa
     mf = None
 
+from . import bigmesh
 from . import hollow as hw
+from . import i18n
+from . import preview3d as p3
 from . import reliefcalc as rc
 from .gearcalc import MechError, _num
 from .i18n import T
-
-try:
-    from numba import njit
-    HAVE_NUMBA = True
-except Exception:   # noqa
-    HAVE_NUMBA = False
 
 SIDES = [('front', 'Vorn'), ('back', 'Hinten'), ('left', 'Links'), ('right', 'Rechts'), ('top', 'Oben'), ('bottom', 'Unten')]
 # Zeilen = Bild nach rechts, Bild nach oben, zum Betrachter
@@ -52,6 +50,7 @@ STEP_MM = 0.8                                    # so deutlich steht Vorderes vo
 GRIP = (30.0, 16.0, 9.0)                         # Griff: Laenge, Breite, Hoehe
 WALL_DEG = 1.5                                   # so schraeg oeffnet sich die Wanne: das Silikon geht leichter heraus
 MAX_TRIS = 1500000                               # mehr Dreiecke braucht niemand: dann wird das Netz (unsichtbar fein) ausgeduennt
+MERK_TRIS = 2000000                              # so viele Dreiecke haelt der Merker (rund 0.5 GB); was gerade gezeigt wird, bleibt immer
 SINK = 0.5                                       # so tief stecken die Figuren im Boden der Wanne (aus einem Stueck)
 DUST = 0.5                                       # (mm3) kleinere lose Stuecke fallen weg
 
@@ -121,41 +120,18 @@ def norm(d):
 
 
 # ------------------------------------------------------------------ Hoehenraster
-if HAVE_NUMBA:
-    @njit(cache=True)
-    def _zbuf(P, x0, y0, c, nx, ny, H):
-        """hoechste Flaeche ueber jedem Rasterpunkt (nur Dreiecke, die nach oben zeigen)"""
-        for t in range(P.shape[0]):
-            ax, ay, az = (P[t, 0, 0] - x0) / c, (P[t, 0, 1] - y0) / c, P[t, 0, 2]
-            bx, by, bz = (P[t, 1, 0] - x0) / c, (P[t, 1, 1] - y0) / c, P[t, 1, 2]
-            qx, qy, qz = (P[t, 2, 0] - x0) / c, (P[t, 2, 1] - y0) / c, P[t, 2, 2]
-            d = (bx - ax) * (qy - ay) - (qx - ax) * (by - ay)
-            if d <= 1e-12:
-                continue
-            i0, i1 = max(0, int(np.ceil(min(ax, bx, qx) - 1e-9))), min(nx - 1, int(np.floor(max(ax, bx, qx) + 1e-9)))
-            j0, j1 = max(0, int(np.ceil(min(ay, by, qy) - 1e-9))), min(ny - 1, int(np.floor(max(ay, by, qy) + 1e-9)))
-            for j in range(j0, j1 + 1):
-                for i in range(i0, i1 + 1):
-                    u = ((bx - i) * (qy - j) - (qx - i) * (by - j)) / d
-                    v = ((qx - i) * (ay - j) - (ax - i) * (qy - j)) / d
-                    w = 1.0 - u - v
-                    if u >= -1e-6 and v >= -1e-6 and w >= -1e-6:
-                        z = u * az + v * bz + w * qz
-                        if z > H[j, i]:
-                            H[j, i] = z
-
-
 def heights(A, c, pad=6):
-    """Dreiecke (n, 3, 3) von oben gesehen -> (H (ny, nx), -1e9 = nichts da; x0, y0)"""
-    if not HAVE_NUMBA:
-        raise FlatError(T('%s fehlt') % 'numba')
+    """Dreiecke (n, 3, 3) von oben gesehen -> (H (ny, nx), -1e9 = nichts da; x0, y0). Nur Flaechen, die nach oben zeigen, zaehlen."""
     q = A.reshape(-1, 3)
     lo, hi = q.min(0), q.max(0)
     x0, y0 = float(lo[0]) - pad * c, float(lo[1]) - pad * c
     nx, ny = int((hi[0] - x0) / c) + pad + 1, int((hi[1] - y0) / c) + pad + 1
-    H = np.full((ny, nx), -1e9)
-    _zbuf(np.ascontiguousarray(A, dtype=np.float64), x0, y0, c, nx, ny, H)
-    return H, x0, y0
+    X = np.column_stack(((q[:, 0] - x0) / c + 0.5, (q[:, 1] - y0) / c + 0.5, q[:, 2]))       # top_map misst in der Mitte der Felder
+    e = X.reshape(-1, 3, 3)
+    u, v = e[:, 1] - e[:, 0], e[:, 2] - e[:, 0]
+    up = np.nonzero(u[:, 0] * v[:, 1] - v[:, 0] * u[:, 1] > 1e-12)[0]
+    H = bigmesh.top_map(X, 3 * up[:, None] + np.arange(3), nx, ny).T
+    return np.where(np.isfinite(H), H, -1e9), x0, y0
 
 
 def _under(H, front, base, x0, y0, c, low):
@@ -298,15 +274,38 @@ def rotation(d):
     return np.array([[math.cos(a), -math.sin(a), 0.0], [math.sin(a), math.cos(a), 0.0], [0.0, 0.0, 1.0]]) @ R
 
 
-_FKEYS = ('side', 'rot', 'turn', 'fit', 'size', 'auto', 'keep', 'back', 'thick', 'depth', 'fill')
+_LAGE = ('side', 'rot', 'turn', 'fit', 'size')
+_FKEYS = _LAGE + ('auto', 'keep', 'back', 'thick', 'depth', 'fill')
 
 
-def figure(M, d, memo=None, key=None, tris=MAX_TRIS):
-    """Figur (Manifold in mm, wie im Entwurf) -> dict(X = Hochrelief mit flacher Rueckseite auf z = 0, X0 = dasselbe, das um SINK tiefer reicht, H, x0, y0, c,
-    top = Hoehe, kept = Anteil der Tiefe in %, pieces = Zahl der Stuecke, flat = war schon flach)"""
-    k = None if memo is None else (key, json.dumps([d[q] for q in _FKEYS]), tris)
-    if k is not None and k in memo:
-        return memo[k]
+def _hol(memo, k):
+    """Gemerktes zum Schluessel k oder None. Was gebraucht wird, rueckt ans Ende (vorne steht das Aelteste)"""
+    c = memo.pop(k, None) if memo is not None else None
+    if c is None:
+        return None
+    memo[k] = c
+    return c[0]
+
+
+def _kuerzen(memo, figs):
+    """Merker kurz halten (0.191.0: an einer Figur mit 1 Mio. Dreiecken wuchs er beim Ziehen auf mehrere GB): Fassungen, die es nicht mehr gibt
+    (Figur verschoben), fallen weg, dann die aeltesten Einstellungen. figs = Schluessel der gezeigten Figuren; deren letzte Eintraege bleiben."""
+    for k in [k for k in memo if k[0] not in figs]:
+        del memo[k]
+    summe = sum(n for _w, n in memo.values())
+    for k in list(memo)[:-2 * len(figs)]:
+        if summe <= MERK_TRIS:
+            break
+        summe -= memo.pop(k)[1]
+
+
+def _lage(M, d, memo, key, tris):
+    """Figur in Lage und Groesse der Einstellungen, unsichtbar fein vereinfacht -> dict(M, lang = laengste Seite in mm, zc = breiteste Stelle).
+    Gemerkt: Die meisten Regler (Mindestdicke, Tiefe, Schnitt) aendern daran nichts."""
+    k = (key, 'lage', json.dumps([d[q] for q in _LAGE]), tris)
+    e = _hol(memo, k)
+    if e is not None:
+        return e
     R = rotation(d)
     M = M.transform(np.column_stack([R, np.zeros(3)]))
     b = M.bounding_box()
@@ -321,13 +320,30 @@ def figure(M, d, memo=None, key=None, tris=MAX_TRIS):
         M = M.simplify(tol)
         if M.num_tri() < 1.6 * tris:
             break
+    e = dict(M=M, lang=long * s, zc=None)
+    if memo is not None:
+        memo[k] = (e, M.num_tri())
+    return e
+
+
+def figure(M, d, memo=None, key=None, tris=MAX_TRIS):
+    """Figur (Manifold in mm, wie im Entwurf) -> dict(X = Hochrelief mit flacher Rueckseite auf z = 0, X0 = dasselbe, das um SINK tiefer reicht, H, x0, y0, c,
+    top = Hoehe, kept = Anteil der Tiefe in %, pieces = Zahl der Stuecke, flat = war schon flach)"""
+    k = (key, json.dumps([d[q] for q in _FKEYS]), tris)
+    out = _hol(memo, k)
+    if out is not None:
+        return out
+    L = _lage(M, d, memo, key, tris)
+    M, lang = L['M'], L['lang']
     zmax = float(M.bounding_box()[5])
-    zc = best_cut(M) if d['auto'] else zmax * (1.0 - d['keep'] / 100.0)
+    if d['auto'] and L['zc'] is None:
+        L['zc'] = best_cut(M)
+    zc = L['zc'] if d['auto'] else zmax * (1.0 - d['keep'] / 100.0)
     flat = zc < 0.02 * zmax                                      # hinten ist nichts wegzuschneiden
     if flat:
         zc = 0.0
-    q = min(1.0, d['depth'] / 100.0 * long * s / max(zmax - zc, 1e-6))      # tiefer als erlaubt: gleichmaessig stauchen
-    back, thick = (0.0, 0.0) if flat else (d['back'] / 100.0 * long * s if d['fill'] else 0.0, d['thick'])
+    q = min(1.0, d['depth'] / 100.0 * lang / max(zmax - zc, 1e-6))          # tiefer als erlaubt: gleichmaessig stauchen
+    back, thick = (0.0, 0.0) if flat else (d['back'] / 100.0 * lang if d['fill'] else 0.0, d['thick'])
     if zc * q < 0.5:                                             # dahinter liegt so gut wie nichts
         back = 0.0
     base = back + thick
@@ -338,7 +354,7 @@ def figure(M, d, memo=None, key=None, tris=MAX_TRIS):
     F = squeeze(M.trim_by_plane((0.0, 0.0, 1.0), zc - over / q) if zc > 0.0 else M, q, base - zc * q)
     if F.is_empty():
         raise FlatError(T('Von der Figur bleibt mit diesen Einstellungen nichts übrig.'))
-    c = min(0.3, max(0.1, long * s / 700.0))
+    c = min(0.3, max(0.1, lang / 700.0))
     H, x0, y0 = heights(hw.arrays_of(squeeze(M, q, base - zc * q) if back > 0.0 else F), c)
     front = H >= (base if back > 0.0 else -1e8)
     H = _rear(H, c, base, thick) if back > 0.0 else H
@@ -362,10 +378,8 @@ def figure(M, d, memo=None, key=None, tris=MAX_TRIS):
         raise FlatError(T('Von der Figur bleibt mit diesen Einstellungen nichts übrig.'))
     out = dict(X=X, X0=X0, H=H, x0=x0, y0=y0, c=c, top=float(X.bounding_box()[5]), kept=100.0 * (zmax - zc) / zmax, pieces=len(pcs), flat=flat,
                ring=_outline(H, x0, y0, c))
-    if k is not None:
-        if len(memo) > 40:
-            memo.clear()
-        memo[k] = out
+    if memo is not None:
+        memo[k] = (out, X.num_tri() + X0.num_tri())
     return out
 
 
@@ -470,6 +484,8 @@ def make(figs, d, memo=None, bed=None):
         raise FlatError(T('Es ist keine Figur gewählt.'))
     n = len(figs) * d['count']
     each = [figure(M, d, memo, key, int(MAX_TRIS / n)) for _n, M, key, _c in figs]
+    if memo is not None:
+        _kuerzen(memo, {key for _n, _M, key, _c in figs})
     items = [(i, each[i]) for i in range(len(figs)) for _ in range(d['count'])]
     notes, facts = [], []
     bb = [e['X'].bounding_box() for e in each]
@@ -582,6 +598,83 @@ def _bed(parts, bed, notes):
     if not ((x <= w and y <= h) or (x <= h and y <= w)):
         notes.append(T('Mit %s × %s mm passt das nicht auf die Druckplatte (%s × %s mm). Kleinere Figuren oder weniger davon wählen.') % (
             _num(x, 0), _num(y, 0), _num(w, 0), _num(h, 0)))
+
+
+# ------------------------------------------------------------------ fuer das Fenster: rechnet im Hilfsprozess (hc.rechner)
+C_CAST, C_SIL = '#ece7dc', '#8fc3e0'
+XRAY = 0.3
+_HIER = dict(M={}, memo={}, letzte=None)                         # Netze der Figuren, Merker von make und die letzte Rechnung
+_SCHLOSS = threading.Lock()
+
+
+def figuren(figs, netze):
+    """[(Name, Schluessel, Farbe, Dreiecke (mm) oder None, wenn ihr Netz schon da ist)] -> Figuren fuer make. netze = {Schluessel: Netz} bleibt
+    gemerkt; was es nicht mehr gibt (verschobene Figur), faellt heraus: 0.2 GB bei 1 Mio. Dreiecken"""
+    for key in set(netze) - {q[1] for q in figs}:
+        del netze[key]
+    for name, key, _c, A in figs:
+        if key not in netze:
+            try:
+                netze[key] = hw.manifold_from_tris(A)
+            except hw.HollowError:
+                raise FlatError(T('„%s“ ist nicht geschlossen. Schließe oder repariere die Figur zuerst.') % name)
+    return [(name, netze[key], key, col) for name, key, col, _A in figs]
+
+
+def ansicht(r, mode):
+    """Was die Vorschau in der Ansicht mode zeigt -> [(Netz, Farbe[, Deckkraft])]"""
+    parts = [(m, c) for _k, m, c, _n in r['parts']]
+    z = r['d']['floor'] if r['d']['what'] == 'mold' else 0.0
+    up = [(m.translate((0.0, 0.0, z)), c) for m, c in r['cast']]
+    if mode == 'back':                                           # umgedreht: Rueckseite mit der Tasche
+        return [(m.rotate((0.0, 180.0, 0.0)), c) for m, c in (parts[1:] or up)]
+    if r['sil'] is None or mode == 'print':
+        return parts
+    if mode == 'cast':
+        return [(m, C_CAST) for m, _c in up]
+    if mode == 'sil':
+        return [(r['sil']().rotate((0.0, 180.0, 0.0)), C_SIL)]   # die offene Seite nach oben
+    own = r['d']['join'] == 'pins'
+    if mode == 'xray':
+        return [(parts[0][0], parts[0][1], XRAY)] + (up if own else [])
+    return [parts[0]] + (up if own else [])
+
+
+def auftrag(was, figs, st, bed, sprache, mode='set'):
+    """Eine Rechnung fuer das Fenster. figs wie bei figuren, st = Einstellungen, bed = Druckplatte. was: 'bild' (Vorschau, Ansicht mode) oder
+    'teile' (Gussform machen) -> dict(fehlt=[Schluessel]): bitte noch einmal, mit den Dreiecken dieser Figuren; dict(fehler=Text); sonst d,
+    facts, notes und bild = {(mode, None): Teile fuer preview3d.Preview} oder parts = [(Art, None, Farbe, Name)] mit arrays = [Dreiecke]"""
+    with _SCHLOSS:
+        if i18n.LANG != sprache:
+            i18n.setze(sprache)
+        H = _HIER
+        fehlt = [q[1] for q in figs if q[3] is None and q[1] not in H['M']]
+        if fehlt:
+            return dict(fehlt=fehlt)
+        try:
+            frage = ([q[:3] for q in figs], st, bed, sprache)
+            if H['letzte'] is None or H['letzte'][0] != frage:
+                H['letzte'] = None
+                H['letzte'] = frage, make(figuren(figs, H['M']), st, H['memo'], bed)
+            r = H['letzte'][1]
+            aus = dict(d=r['d'], facts=r['facts'], notes=r['notes'])
+            if was == 'teile':
+                from .mechgen import tri_array
+                aus.update(parts=[(k, None, c, nm) for k, _m, c, nm in r['parts']], arrays=[tri_array(m) for _k, m, _c, _n in r['parts']])
+            else:
+                bild = p3.items_of(ansicht(r, mode), False)
+                big = sum(len(q[1]) for q in bild) >= p3.BIG     # dann zeichnet die Grafikkarte: gleich in ihrer Genauigkeit
+                aus['bild'] = {(mode, None): [(q[0].astype(np.float32) if big else q[0], q[1].astype(np.int32)) + q[2:] for q in bild]}
+            return aus
+        except (FlatError, hw.HollowError) as ex:
+            return dict(fehler=str(ex))
+
+
+def vergiss():
+    """Speicher frei, falls das Programm selbst gerechnet hat (ohne Hilfsprozess)"""
+    if _SCHLOSS.acquire(blocking=False):
+        _HIER.update(M={}, memo={}, letzte=None)
+        _SCHLOSS.release()
 
 
 def suggest_side(M):

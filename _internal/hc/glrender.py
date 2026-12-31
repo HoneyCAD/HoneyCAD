@@ -19,17 +19,20 @@ except Exception:   # pragma: no cover
     HAVE_GL = False
 
 from . import render as R
+from . import stapel
 
 VS_TRI = """
 #version 330
 uniform mat4 vp;
 uniform mat4 model;
-in vec3 in_pos; in vec3 in_nrm; in vec3 in_col;
-out vec3 v_col; out float v_nz; out vec3 v_n;
+uniform vec3 nskal; uniform vec3 eye;     // nskal: 1 / Groesse^2, wenn die Groesse in der Matrix steckt
+in vec3 in_pos; in vec3 in_nrm; in vec4 in_col;
+out vec4 v_col; out vec3 v_n; out vec3 v_p;
 void main() {
     vec4 w = model * vec4(in_pos, 1.0);
     gl_Position = vp * w;
-    v_n = mat3(model) * in_nrm;
+    v_p = w.xyz - eye;
+    v_n = mat3(model) * (in_nrm * nskal);
     v_col = in_col;
 }
 """
@@ -37,21 +40,23 @@ FS_TRI = """
 #version 330
 uniform vec3 light; uniform float sel; uniform float alpha; uniform vec3 hole_col; uniform float is_hole;
 uniform float vmode;      // 0 normal, 1 einfarbig (Ton), 2 Ueberhang-Analyse, 3 Rueckseiten rot
-in vec3 v_col; in vec3 v_n;
+uniform float eben;       // 1: Flaechennormale aus der Lage der Nachbarbildpunkte (grosse Netze bringen keine Normalen mit)
+uniform vec4 farbe;       // Objektfarbe: a = 1 ueberall, a = 0 nur wo das Netz keine eigene mitbringt (v_col.a = 0)
+in vec4 v_col; in vec3 v_n; in vec3 v_p;
 out vec4 f;
 void main() {
-    vec3 n = normalize(v_n);
+    vec3 n = normalize(eben > 0.5 ? cross(dFdx(v_p), dFdy(v_p)) * (gl_FrontFacing ? 1.0 : -1.0) : v_n);
     float diff = max(dot(n, light), 0.0);
     float inten = 0.34 + 0.56 * diff + 0.12 * (0.5 + 0.5 * n.z);
-    vec3 base = (is_hole > 0.5 ? hole_col : v_col);
+    vec3 base = is_hole > 0.5 ? hole_col : (farbe.a < 0.5 && v_col.a > 0.5 ? v_col.rgb : farbe.rgb);
     if (is_hole < 0.5) {
         if (vmode > 0.5 && vmode < 1.5) {
             base = vec3(0.80, 0.82, 0.86);
         } else if (vmode > 1.5 && vmode < 2.5) {
             base = vec3(0.80, 0.82, 0.86);
             float dn = -n.z;
-            if (dn > 0.7071) base = mix(vec3(0.98, 0.45, 0.12), vec3(0.90, 0.10, 0.10), clamp((dn - 0.7071) / 0.2929, 0.0, 1.0));
-            else if (dn > 0.5) base = vec3(0.98, 0.85, 0.25);
+            if (dn > 0.7065) base = mix(vec3(0.98, 0.45, 0.12), vec3(0.90, 0.10, 0.10), clamp((dn - 0.7071) / 0.2929, 0.0, 1.0));
+            else if (dn > 0.5005) base = vec3(0.98, 0.85, 0.25);
         }
     }
     vec3 c = base * inten;
@@ -160,10 +165,18 @@ def _rgb(c):
     return tuple(v / 255.0 for v in R._hex(c))
 
 
+def _linien(r):
+    """Kanten von fastedges (oder None) als Linienpunkte (2m, 3)"""
+    P = np.empty((0 if r is None else 2 * len(r[0]), 3), dtype='f4')
+    if r is not None:
+        P[0::2], P[1::2] = r[0], r[1]
+    return P
+
+
 SMOOTH_DEG = 35.0          # glatte Schattierung: Flaechen, die weniger als so viel abknicken, teilen sich die Normale (Blender: Auto Smooth)
 SMOOTH_MAX = 1500000       # darueber flach schattieren (Rechenzeit)
-GEO_REUSE_MIN = 1500       # ab so vielen Dreiecken: beim Ziehen an den Groessen-Griffen die Geometrie nicht je Bild neu aufbauen
-EDGE_SLOW_MAX = 6000       # bis hierher sucht scene.feature_edges die Kanten (kennt Vielecke und T-Stoesse), darueber fastedges
+GEO_NP_MIN = 1500          # ab so vielen Flaechen: ein Puffer je Netz, Groesse und Farbe erst beim Zeichnen
+EDGE_SLOW_MAX = 6000       # bis hierher sucht scene.feature_edges die Kanten bei offenen Raendern (T-Stoesse) und Vielecken mit Buchten
 EDGE_MAX_TRIS = 800000     # darueber keine Kantenlinien (Rechenzeit)
 EDGE_MAX_LINES = 250000    # mehr Striche als das: nichts zeichnen (Reliefs, verrauschte Netze - nur Gewirr)
 
@@ -197,6 +210,21 @@ def _scaled_normals(NU, sz):
     return n / np.where(ln > 1e-30, ln, 1.0)
 
 
+def drop_fbo(f):
+    """Bildspeicher samt seinen Flaechen freigeben (0.191.0). moderngl gibt mit dem Framebuffer nur die Huelle frei: die Farb- und
+    Tiefenflaechen eines simple_framebuffer blieben im Grafiktreiber liegen - 165 MB je Vorschaubild, ebenso je Fenstergroesse."""
+    if f is None:
+        return
+    teile = [*f.color_attachments, f.depth_attachment]
+    f.release()
+    for t in teile:
+        if t is not None:
+            t.release()
+
+
+KLEIN_PX = 600000          # Bilder bis hierher (Vorschaubild, Kacheln) haben ihren eigenen Bildspeicher neben dem der Ansicht
+
+
 class GPURenderer:
     def __init__(self):
         self.ctx = moderngl.create_standalone_context(require=330)
@@ -225,7 +253,10 @@ class GPURenderer:
         self._wires = {}
         self.auto_hide_minor = True
         self._size = None
-        self._geo = {}       # (id(base), farbe, size, flip) -> (base, vao, vbo, n)
+        self._fbos = {}      # klein? -> (Groesse, fbo_ms, fbo)
+        self._art = None     # zuletzt gesetzte Werte (eben, farbe) im Dreiecksprogramm
+        self.stapel = stapel.Stapel(self)      # viele kleine Teile in einem Puffer
+        self._geo = {}       # (id(base), farbe, size, flip) -> (base, vao, vbo, n); grosse Netze: (id(base), 'np') -> (..., (1, 1, 1), eben, eine Farbe)
         self._edges = {}     # (id(base), size, flip) -> (base, vao, vbo, n) | None
         self._tri_src = {}   # (id(base), farbe) -> (base, P, C)
         self._grid = None
@@ -233,9 +264,9 @@ class GPURenderer:
         self.vmode = 0          # 0 normal, 1 einfarbig, 2 Ueberhang, 3 Rueckseiten
         self.smooth = False     # glatte Schattierung (Menue Ansicht); Standard flach: Facetten/Kanten bleiben sichtbar
         self.xray = False
-        self._geo_last = {}
         self._seen = {}         # id(base) -> Nummer des Bilds, in dem das Netz zuletzt gezeichnet wurde (fuer trim)
         self._frame = 0
+        self._viele = 0         # die meisten Teile in einem Bild seit dem letzten Aufraeumen
         ident = np.eye(4, dtype='f4')
         self._ident = ident.tobytes()
         # Hintergrundbild (nur die Hauptansicht im Design Frutiger Aero): ui._redraw_main setzt es unmittelbar vor render() und
@@ -251,18 +282,19 @@ class GPURenderer:
     def _ensure_fbo(self, w, h):
         if self._size == (w, h):
             return
-        c = self.ctx
-        for a in ('fbo_ms', 'fbo'):
-            f = getattr(self, a, None)
-            if f is not None:
-                f.release()
-        # 8-fache Kantenglaettung; ab 3 Mio. Bildpunkten (4K) 4-fach - kaum zu sehen, aber deutlich weniger Arbeit fuer aeltere Grafikkarten
-        self.fbo_ms = c.simple_framebuffer((w, h), samples=8 if w * h <= 3000000 else 4)
-        self.fbo = c.simple_framebuffer((w, h))
-        self._size = (w, h)
+        c, k = self.ctx, w * h <= KLEIN_PX
+        e = self._fbos.get(k)
+        if e is None or e[0] != (w, h):
+            for f in (e or ())[1:]:
+                drop_fbo(f)
+            # 8-fache Kantenglaettung; ab 3 Mio. Bildpunkten (4K) 4-fach - kaum zu sehen, aber deutlich weniger Arbeit fuer aeltere Grafikkarten
+            e = self._fbos[k] = ((w, h), c.simple_framebuffer((w, h), samples=8 if w * h <= 3000000 else 4), c.simple_framebuffer((w, h)))
+        self._size, self.fbo_ms, self.fbo = e
 
-    @staticmethod
-    def _evict(d, limit):
+    def _evict(self, d):
+        """Hoechstens 3000 Puffer, bei mehr Teilen im Bild dreimal so viele wie Teile (0.191.0; vorher fest: ab 3001 verschiedenen Teilen
+        entstanden in jedem Bild alle neu). Was niemand mehr zeigt, gibt trim kurz darauf ohnehin frei"""
+        limit = max(3000, 3 * self._viele)
         while len(d) > limit:
             k = next(iter(d))
             e = d.pop(k)
@@ -338,6 +370,7 @@ class GPURenderer:
                 self._raw[name] = e
             pt = self.p_tri
             pt['model'].write(self._ident)
+            self._look()
             pt['sel'].value = 1.0 if rm.get('sel') else 0.0
             pt['alpha'].value = alpha
             pt['is_hole'].value = 0.0
@@ -364,14 +397,13 @@ class GPURenderer:
                     except Exception:   # noqa
                         pass
             d.clear()
-        self._geo_last.clear()
         self._mask_sweep()
 
-    def trim(self, keep=(), frames=1):
+    def trim(self, keep=(), frames=1, teile=None):
         """Puffer und Felder aller Netze freigeben, die in den letzten `frames` Bildern nicht gezeichnet wurden und nicht in keep
         (Menge von id(base)) stehen - alte Fassungen (Verlauf, Rueckgaengig), geloeschte Objekte. Bis 0.130.1 blieben sie, bis 400
         bis 3000 andere Netze dazukamen: gemessen je Netz mit 300 000 Dreiecken rund 100 MB Arbeitsspeicher und Grafikspeicher,
-        der nie frei wurde (auch nicht beim Leeren des Verlaufs). -> Menge der behaltenen id(base)"""
+        der nie frei wurde (auch nicht beim Leeren des Verlaufs). teile: so viele zeigt die Ansicht. -> Menge der behaltenen id(base)"""
         live = set(keep) | {k for k, f in self._seen.items() if f > self._frame - frames}
         for d in (self._geo, self._edges, self._wires):
             for k in [k for k in d if k[0] not in live]:
@@ -387,12 +419,24 @@ class GPURenderer:
         nrm = self.__dict__.get('_nrm')
         for k in [k for k in (nrm or {}) if k not in live]:
             del nrm[k]
-        for k in [k for k in self._geo_last if k not in live]:
-            del self._geo_last[k]
         for k in [k for k in self._seen if k not in live]:
             del self._seen[k]
+        self._viele = 0
+        if frames:
+            self.stapel.trim(teile)
+            self._itex_weg([k for k, t in self._itex.items() if t[5] <= self._frame - frames])
         self._mask_sweep()
         return live
+
+    def _itex_weg(self, namen):
+        """Texturen dieser Bild-Ebenen freigeben"""
+        for k in namen:
+            e = self._itex.pop(k)
+            for r in e[1:2] + e[3:5]:
+                try:
+                    r.release()
+                except Exception:   # noqa
+                    pass
 
     def _mask_sweep(self):
         """Schatten-Masken (top_mask) zu freigegebenen Netz-Puffern loeschen. Ein Vertex-Array haelt nach den OpenGL-Regeln die
@@ -425,18 +469,23 @@ class GPURenderer:
         frei, was fuer das Zwischenbild dazukam; alles, was die Ansicht vorher hielt, bleibt."""
         s = {k[0] for d in (self._geo, self._edges, self._wires, self._tri_src) for k in d}
         s.update(self.__dict__.get('_nrm') or ())
-        s.update(self._geo_last)
         s.update(self._seen)
         return s
 
     # ------------------------------------------------------------ Geometrie
+    @staticmethod
+    def _face_cols(base, n):
+        """Farben eines Netzes -> (Nummer je Dreieck (n,), Farben) oder None: alle in der Objektfarbe"""
+        from . import npmesh
+        fc = npmesh.face_colors(base)
+        return fc if fc is not None and len(fc[0]) == n else None
+
     def _tri_source(self, o):
         base = o.base_polys()
         key = (id(base), o.color)
         e = self._tri_src.get(key)
         if e is not None and e[0] is base:
             return e
-        from . import npmesh
         memo = {}
 
         def rgb(c):
@@ -444,34 +493,14 @@ class GPURenderer:
             if v is None:
                 v = memo[c] = _rgb(c or o.color)
             return v
-        if len(base) > npmesh.NP_LIMIT:
-            # grosse Netze/Gruppen: Dreiecke aus dem numpy-Feld, Farben je Flaeche per Index (keine Python-Schleife je Dreieck)
-            P = npmesh.tri_array(base).astype('f8')
-            names = {}
-            tc = npmesh.tri_colors(base)
-            if tc is None:
-                idx, cnt = np.zeros(len(P), dtype=np.int64), np.ones(len(P), dtype=np.int64)
-                names[None] = 0
-            elif npmesh.is_lazy(base):
-                idx = np.fromiter((names.setdefault(col, len(names)) for col in tc), dtype=np.int64, count=len(tc))
-                cnt = np.ones(len(tc), dtype=np.int64)
-            else:
-                idx = np.fromiter((names.setdefault(col, len(names)) for _v, col in base), dtype=np.int64, count=len(base))
-                cnt = np.fromiter((len(v) - 2 for v, _c in base), dtype=np.int64, count=len(base))
-            pal = np.asarray([rgb(c) for c in sorted(names, key=names.get)], dtype='f4').reshape(-1, 3)
-            C = pal[np.repeat(idx, cnt)]
-            if len(C) != len(P):
-                C = np.repeat(pal[:1], len(P), axis=0)
-            e = (base, P, C)
-        else:
-            P, C = [], []
-            for verts, col in base:
-                cc = rgb(col)
-                a = verts[0]
-                for i in range(1, len(verts) - 1):
-                    P.append((a, verts[i], verts[i + 1]))
-                    C.append(cc)
-            e = (base, np.asarray(P, dtype='f8').reshape(-1, 3, 3), np.asarray(C, dtype='f4').reshape(-1, 3))
+        P, C = [], []
+        for verts, col in base:
+            cc = rgb(col)
+            a = verts[0]
+            for i in range(1, len(verts) - 1):
+                P.append((a, verts[i], verts[i + 1]))
+                C.append(cc)
+        e = (base, np.asarray(P, dtype='f8').reshape(-1, 3, 3), np.asarray(C, dtype='f4').reshape(-1, 3))
         if len(self._tri_src) > 400:
             self._tri_src.pop(next(iter(self._tri_src)))
         self._tri_src[key] = e
@@ -503,88 +532,58 @@ class GPURenderer:
         return c[id(base)][1]
 
     def _geometry_np(self, o, base, sz):
-        """Grosse Netze: Geometrie aus dem numpy-Feld (schnell). Waehrend des Ziehens (Skalieren) wird die vorhandene Geometrie
-        weiterbenutzt und nur ueber die Modellmatrix skaliert (kein Neuaufbau je Schritt); danach exakt neu aufgebaut."""
-        from . import kerne, npmesh
-        key = (id(base), o.color, sz, 'np')
+        """Grosse Netze (0.191.0): EIN Puffer je Netz, in Einheitskoordinaten, so wie das Feld im Speicher liegt. Groesse, Drehung,
+        Spiegeln und Farbe kommen erst beim Zeichnen dazu (Modellmatrix, Farbwert), die Flaechennormale rechnet die Grafikkarte. Umfaerben
+        und Strecken laden darum nichts mehr hoch, Duplikate teilen sich den Puffer, und er braucht ein Drittel des Platzes (36 statt 108
+        Byte je Dreieck). Bis 0.190.1 lag je Groesse und Farbe ein eigener Puffer da; zwei Duplikate verdraengten sich in jedem Bild."""
+        from . import npmesh
+        key = (id(base), 'np')
         e = self._geo.get(key)
         if e is not None and e[0] is base:
             return e
-        last = self._geo_last.get(id(base))
-        if self.interacting and last is not None and last[0][0] is base:
-            ent = last[0]
-            return (ent[0], ent[1], ent[2], ent[3], last[1])           # veraltete Groesse -> Matrix skaliert
         A = npmesh.tri_array(base)
         T = len(A)
         if T == 0:
             return None
-        cc = np.asarray(_rgb(o.color), dtype='f4')
-        s32 = np.asarray(sz, dtype='f4')
-        mirrored = sz[0] * sz[1] * sz[2] < 0
-        NU = self._unit_normals(base, A, sz, o)
-        vbo = self.ctx.buffer(reserve=T * 3 * 36)
-        step = 60000
-
-        def part(a):
-            b = min(T, a + step)
-            P = A[a:b] * s32
-            Nn = _scaled_normals(NU[a:b], sz) if NU is not None else None
-            if mirrored:
-                P = P[:, [0, 2, 1], :]
-                Nn = Nn[:, [0, 2, 1], :] if Nn is not None else None
-            data = np.empty((b - a, 3, 9), dtype='f4')
-            data[:, :, 0:3] = P
-            if Nn is not None:
-                data[:, :, 3:6] = Nn
-            else:
-                n = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
-                ln = np.linalg.norm(n, axis=1)
-                keep = ln > 1e-12
-                n[keep] /= ln[keep, None]
-                data[:, :, 3:6] = n[:, None, :]
-            data[:, :, 6:9] = cc
-            return data
-        starts = list(range(0, T, step))
-        for i in range(0, len(starts), 32):                       # auf allen Kernen rechnen, hier der Reihe nach hochladen (0.190.0)
-            for a, data in zip(starts[i:i + 32], kerne.map_ordered(part, starts[i:i + 32])):
-                vbo.write(data, offset=a * 3 * 36)
-        vao = self.ctx.vertex_array(self.p_tri, [(vbo, '3f 3f 3f', 'in_pos', 'in_nrm', 'in_col')])
-        e = (base, vao, vbo, T * 3)
-        for k in [k for k in self._geo if k[0] == id(base) and k != key]:       # alte Groessen freigeben (GPU-Speicher)
-            old = self._geo.pop(k)
-            for r in (old[1], old[2]):
-                try:
-                    r.release()
-                except Exception:   # noqa
-                    pass
-        self._geo[key] = e
-        self._geo_last[id(base)] = (e, sz)
-        if self._mask_vaos:
-            self._mask_sweep()                                   # Schatten-Masken der alten Groessen mit freigeben
+        NU, fc = self._unit_normals(base, A, sz, o), self._face_cols(base, T)
+        teile = [(A, ('p', 'f4', 3), '3f', 'in_pos')]
+        if NU is not None:                                          # glatte Schattierung, parametrischer Import
+            teile.append((np.pad(np.asarray(NU, dtype='f4'), ((0, 0), (0, 0), (0, 1))), ('n', 'f2', 4), '3f2 2x', 'in_nrm'))
+        if fc is not None:                                          # eigene Farbe je Flaeche; Deckkraft 0 = Objektfarbe
+            pal = np.asarray([(*R._hex(c), 255) if c else (0, 0, 0, 0) for c in fc[1]], dtype='u1')
+            teile.append((pal[fc[0]][:, None], ('c', 'u1', 4), '4f1', 'in_col'))
+        D = A
+        if len(teile) > 1:
+            D = np.empty((T, 3), dtype=[t[1] for t in teile])
+            for t in teile:
+                D[t[1][0]] = t[0]
+        vbo = self.ctx.buffer(np.ascontiguousarray(D))
+        vao = self.ctx.vertex_array(self.p_tri, [(vbo, ' '.join(t[2] for t in teile), *(t[3] for t in teile))])
+        e = self._geo[key] = (base, vao, vbo, T * 3, (1.0, 1.0, 1.0), float(NU is None), float(fc is None))
         return e
 
     def _geometry(self, o):
         base = o.base_polys()
         self._seen[id(base)] = self._frame
         sz = tuple(o.size[i] * o.flip[i] for i in range(3))
-        if o.kind == 'mesh':
-            from . import npmesh
-            # schneller numpy-Weg nur fuer einfarbige Netze (Importe); Netze mit Farbe je Flaeche (z. B. die fuer die Anzeige
-            # vereinigten, ueberlappenden Koerper) behalten ihre Farben ueber den normalen Weg
-            if len(base) > npmesh.NP_LIMIT and npmesh.first_color(base) is None and npmesh.tri_colors(base) is None:
-                return self._geometry_np(o, base, sz)
+        if len(base) > GEO_NP_MIN:
+            return self._geometry_np(o, base, sz)
         key = (id(base), o.color, sz)
         e = self._geo.get(key)
         if e is not None and e[0] is base:
             return e
-        last = self._geo_last.get(id(base))
-        if (self.interacting and last is not None and len(last) > 3 and last[0][0] is base and last[2] == o.color
-                and last[0][3] >= 3 * GEO_REUSE_MIN and self._geo.get(last[3]) is last[0]):
-            # Groesse wird gerade gezogen (Griffe): die vorhandene Geometrie weiterbenutzen und nur ueber die Modellmatrix
-            # skalieren - wie bei grossen Netzen (_geometry_np). Sonst wuerde ein Teil mit 40 000 Dreiecken je Bild neu
-            # aufgebaut (gemessen 13 ms). Nach dem Loslassen wird exakt neu aufgebaut.
-            ent = last[0]
-            return (ent[0], ent[1], ent[2], ent[3], last[1])
+        data = self.flaechen_feld(o, base, sz)
+        if data is None:
+            return None
+        vbo = self.ctx.buffer(data.tobytes())
+        vao = self.ctx.vertex_array(self.p_tri, [(vbo, '3f 3f 3f', 'in_pos', 'in_nrm', 'in_col')])
+        e = (base, vao, vbo, len(data) * 3)
+        self._geo[key] = e
+        self._evict(self._geo)
+        return e
+
+    def flaechen_feld(self, o, base, sz):
+        """Kleines Netz als Dreiecke (T, 3, 9) in seiner Groesse, nicht gedreht: Ort, Normale, Farbe; None: leer"""
         _, P, C = self._tri_source(o)
         if len(P) == 0:
             return None
@@ -606,15 +605,16 @@ class GPURenderer:
             n[keep] /= ln[keep, None]
             data[:, :, 3:6] = n[:, None, :]
         data[:, :, 6:9] = C[:, None, :]
-        vbo = self.ctx.buffer(data.tobytes())
-        vao = self.ctx.vertex_array(self.p_tri, [(vbo, '3f 3f 3f', 'in_pos', 'in_nrm', 'in_col')])
-        e = (base, vao, vbo, T * 3)
-        self._geo[key] = e
-        self._evict(self._geo, 3000)
-        self._geo_last[id(base)] = (e, sz, o.color, key)
-        if len(self._geo_last) > 4000:
-            self._geo_last.pop(next(iter(self._geo_last)))
-        return e
+        return data
+
+    def vorbereiten(self, o):
+        """Puffer fuer Flaechen und Kanten eines Teils schon vor dem naechsten Bild anlegen (App._union_weiter)"""
+        if self.stapel.plaene:
+            self.stapel.vorbereiten(o)
+            return
+        self._geometry(o)
+        if self.draw_edges:
+            self._edge_geo(o)
 
     def _wire_geo(self, o):
         base = o.base_polys()
@@ -644,17 +644,38 @@ class GPURenderer:
         vao = self.ctx.vertex_array(self.p_flat, [(vbo, '3f 3f', 'in_pos', 'in_col')])
         e = (base, vao, vbo, len(arr))
         self._wires[key] = e
-        self._evict(self._wires, 3000)
+        self._evict(self._wires)
         return e
+
+    def _gleiche_linien(self, base, sz):
+        """Nur umgefaerbt? Dann sind die Linien schon da: Punkte (2m, 3) oder None"""
+        for k, e in self._edges.items():
+            if e is not None and e[0] is base and k[1] == sz:
+                return np.frombuffer(e[2].read(), dtype='f4').reshape(-1, 6)[:, :3]
+        return None
+
+    @staticmethod
+    def _kanten_suchen(o, base, sz):
+        """Scharfe Kanten eines Netzes -> Linienpunkte (2m, 3). Netze mit offenen Raendern (T-Stoesse) oder Vielecken mit Buchten sucht
+        scene.feature_edges ab, alles andere fastedges (seit 0.191.0 auch Teile bis 6000 Flaechen: 1 statt 20 bis 100 ms)"""
+        from . import fastedges, npmesh
+        klein = len(base) <= EDGE_SLOW_MAX
+        if not klein or npmesh.faecherbar(base):
+            r = fastedges.feature_edges(npmesh.tri_array(base), max_edges=EDGE_MAX_LINES, size=sz, dicht=klein)
+            if r is not None or not klein:
+                return _linien(r)
+        tmp = o.clone()
+        tmp.pos = [0.0, 0.0, 0.0]
+        tmp.rot = [0.0, 0.0, 0.0]
+        tmp.touch()
+        return np.asarray([p for e in tmp.feature_edges() for p in e[:2]], dtype='f4').reshape(-1, 3)
 
     def _edge_geo(self, o):
         """Dezente Umrisslinien eines Objekts (scharfe Kanten). Die Linienfarbe richtet sich nach der Flaeche: auf dunklen
         Farben hell, sonst dunkel - ein schwarzes Teil bleibt so auch unausgewaehlt lesbar."""
-        from . import fastedges
         base = o.base_polys()
         self._seen[id(base)] = self._frame
-        nb = len(base)
-        if nb > EDGE_MAX_TRIS or (o.params or {}).get('no_edges'):
+        if len(base) > EDGE_MAX_TRIS or (o.params or {}).get('no_edges'):
             return None                    # Kantenlinien bei Millionen Dreiecken nutzlos und sehr langsam
         sz = tuple(o.size[i] * o.flip[i] for i in range(3))
         key = (id(base), sz, o.color, R.EDGE)
@@ -664,46 +685,49 @@ class GPURenderer:
                 return e
         if self.interacting:
             return None            # waehrend des Ziehens keine neue (teure) Kantensuche
-        ecol = _rgb(R.EDGE)
-        arr = None
-        if nb > EDGE_SLOW_MAX:
-            # grosse Netze (Generatoren, Importe): Kanten als Felder; Farbe je Kante aus den angrenzenden Flaechen
-            src = self._tri_source(o)
-            r = fastedges.feature_edges(np.asarray(src[1], dtype='f8') * np.asarray(sz, dtype='f8'), src[2], max_edges=EDGE_MAX_LINES)
-            if r is not None and len(r[0]):
-                arr = np.empty((len(r[0]) * 2, 6), dtype='f4')
-                arr[0::2, :3] = r[0]
-                arr[1::2, :3] = r[1]
-                arr[0::2, 3:] = arr[1::2, 3:] = fastedges.edge_colors(r[2], r[3], ecol)
-        else:
-            teil = getattr(o, 'kanten', None)               # vereinigte Teile (App._union_display): Kanten haengen nicht von der Auswahl ab
-            fe = teil.get('fe') if teil is not None else None
-            if fe is None:
-                tmp = o.clone()
-                tmp.pos = [0.0, 0.0, 0.0]
-                tmp.rot = [0.0, 0.0, 0.0]
-                tmp.touch()
-                fe = tmp.feature_edges()
-                if teil is not None:
-                    teil['fe'] = fe
-            if fe:
-                try:
-                    lum = [float(fastedges.luminance(_rgb(c or o.color))) for c in {c for _v, c in base}] or [float(fastedges.luminance(_rgb(o.color)))]
-                except Exception:   # noqa
-                    lum = [0.5]
-                arr = np.empty((len(fe) * 2, 6), dtype='f4')
-                for i, (p0, p1, _n1, _n2) in enumerate(fe):
-                    arr[2 * i, :3] = p0
-                    arr[2 * i + 1, :3] = p1
-                arr[:, 3:] = fastedges.edge_colors([min(lum)], [max(lum)], ecol)[0]
-        e = None
+        arr, e = self.kanten_feld(o, base, sz), None
         if arr is not None:
             vbo = self.ctx.buffer(arr.tobytes())
             vao = self.ctx.vertex_array(self.p_flat, [(vbo, '3f 3f', 'in_pos', 'in_col')])
             e = (base, vao, vbo, len(arr))
         self._edges[key] = e
-        self._evict(self._edges, 3000)
+        self._evict(self._edges)
         return e
+
+    def kanten_feld(self, o, base, sz, linien=None):
+        """Kantenlinien eines Netzes in seiner Groesse, nicht gedreht: Punkte (2m, 6) mit Ort und Farbe oder None. linien: Punkte
+        (2m, 3), wenn sie schon bekannt sind (nur umgefaerbt)"""
+        from . import fastedges, npmesh
+        nb = len(base)
+        if (o.params or {}).get('no_edges'):
+            return None
+        ecol = _rgb(R.EDGE)
+        P = lum = None                     # Linienpunkte (2m, 3), Helligkeit der dunkelsten und hellsten Flaeche daneben
+        fc = self._face_cols(base, len(npmesh.tri_array(base))) if nb > EDGE_SLOW_MAX else None
+        if fc is not None and len(fc[1]) > 1:
+            # grosses Netz mit eigenen Farben: je Kante aus den angrenzenden Flaechen, auch an Farbgrenzen eine Linie
+            C = np.asarray([_rgb(c or o.color) for c in fc[1]], dtype='f4')[fc[0]]
+            r = fastedges.feature_edges(npmesh.tri_array(base), C, max_edges=EDGE_MAX_LINES, size=sz)
+            if r is not None:
+                P, lum = _linien(r), np.repeat(np.asarray(r[2:]), 2, axis=1)
+        else:                                               # eine Linienfarbe fuer das ganze Teil
+            teil = getattr(o, 'kanten', None)               # vereinigte Teile (App._union_display): Kanten haengen nicht von der Auswahl ab
+            P = linien if linien is not None else teil.get('fe') if teil is not None else self._gleiche_linien(base, sz)
+            if P is None:
+                P = self._kanten_suchen(o, base, sz)
+                if teil is not None:
+                    teil['fe'] = P
+            try:
+                farben = fc[1] if fc is not None else [None] if nb > EDGE_SLOW_MAX else {c for _v, c in base}
+                lum = [float(fastedges.luminance(_rgb(c or o.color))) for c in farben]
+                lum = np.asarray([[min(lum)], [max(lum)]])
+            except Exception:   # noqa
+                lum = np.asarray([[0.5], [0.5]])
+        arr = None
+        if P is not None and len(P):
+            arr = np.empty((len(P), 6), dtype='f4')
+            arr[:, :3], arr[:, 3:] = P, fastedges.edge_colors(lum[0], lum[1], ecol)
+        return arr
 
     # ------------------------------------------------------------ Kamera
     @staticmethod
@@ -764,6 +788,7 @@ class GPURenderer:
         raw = direct.Direct: das Bild liegt danach in dessen Speicher."""
         ctx = self.ctx
         self._frame += 1
+        self._viele = max(self._viele, len(objs))
         W, H = cam.w, cam.h
         self._ensure_fbo(W, H)
         self.fbo_ms.use()
@@ -812,6 +837,7 @@ class GPURenderer:
         pt = self.p_tri
         pt['vmode'].value = float(self.vmode)
         pt['light'].value = tuple(cam.light)
+        pt['eye'].value = tuple(cam.eye)
         pt['hole_col'].value = _rgb(R.HOLE_COL)
         solids = [o for o in objs if not o.hole]
         holes = [o for o in objs if o.hole]
@@ -822,8 +848,15 @@ class GPURenderer:
             ctx.depth_mask = False
             ctx.disable(moderngl.DEPTH_TEST)
         images = []
-        for o in solids:
-            edge_objs.append(o)
+        plan = None if self.xray else self.stapel.plan(solids, sel_ids, bool(self.draw_edges), self.interacting)      # viele kleine Teile
+        if plan is not None:
+            edge_objs = plan.kanten
+        for o in solids if plan is None else plan.flaechen:
+            if type(o) is tuple:
+                self._draw_stapel(*o)
+                continue
+            if plan is None:
+                edge_objs.append(o)
             if o.kind == 'image':                      # Bild-Ebene: statt des Quaders das Bild (unten, nach den Koerpern)
                 images.append(o)
                 continue
@@ -868,6 +901,10 @@ class GPURenderer:
             pf = self.p_flat
             pf['bias'].value = 2.5e-5 if not cam.ortho else 1e-4
             for o in edge_objs:
+                if type(o) is tuple:
+                    pf['model'].write(self._verschoben(o[3]))
+                    self.stapel.kanten.vao.render(moderngl.LINES, vertices=o[1], first=o[0])
+                    continue
                 e = self._edge_geo(o)
                 if e is None:
                     continue
@@ -983,7 +1020,8 @@ class GPURenderer:
         vbo = g[2]
         e = self._mask_vaos.get(id(vbo))
         if e is None or e[0] is not vbo:
-            e = (vbo, ctx.vertex_array(self.p_mask, [(vbo, '3f 24x', 'in_pos')]))
+            x = vbo.size // g[3] - 12                                # was je Ecke noch dahinter liegt (Normale, Farbe)
+            e = (vbo, ctx.vertex_array(self.p_mask, [(vbo, '3f %dx' % x if x else '3f', 'in_pos')]))
             for k in [k for k, v in self._mask_vaos.items() if v[0] is vbo or len(self._mask_vaos) > 200]:
                 try:
                     self._mask_vaos.pop(k)[1].release()
@@ -1073,18 +1111,11 @@ class GPURenderer:
                 tex.anisotropy = 8.0
             except Exception:   # noqa
                 tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
-            te = [tkey, tex, None, None, None]
+            te = [tkey, tex, None, None, None, self._frame]
             self._itex[id(o)] = te
-            while len(self._itex) > 24:                 # alte (geloeschte) Ebenen freigeben
-                k0 = next(iter(self._itex))
-                if k0 == id(o):
-                    break
-                old = self._itex.pop(k0)
-                for r in old[1:2] + old[3:5]:
-                    try:
-                        r.release()
-                    except Exception:   # noqa
-                        pass
+            # alte (geloeschte) Ebenen freigeben, gezeigte nie (0.191.0; vorher war bei 24 Schluss: ab 25 Bildern lud jedes Bild alle neu)
+            self._itex_weg([k for k, t in self._itex.items() if t[5] < self._frame - 1][:-4])
+        te[5] = self._frame
         gkey = (tuple(o.pos), tuple(o.size), tuple(o.rot), tuple(o.flip))
         if te[2] != gkey:
             for r in te[3:5]:
@@ -1300,6 +1331,14 @@ class GPURenderer:
         return b
 
     def _model_scaled(self, o, sz_geo):
+        key = (sz_geo, *o.pos, *o.rot, *o.size, *o.flip)
+        c = o._cache.get('glmodel_s')                            # (je Bild und Teil gefragt)
+        if c is None or c[0] != key:
+            c = o._cache['glmodel_s'] = key, self._model_neu(o, sz_geo)
+        return c[1]
+
+    @staticmethod
+    def _model_neu(o, sz_geo):
         Rm = o.rot_mat()
         cur = [o.size[i] * o.flip[i] for i in range(3)]
         M = np.eye(4, dtype='f4')
@@ -1310,13 +1349,49 @@ class GPURenderer:
             M[i, 3] = o.pos[i]
         return M.T.tobytes()
 
+    def _verschoben(self, weg):
+        """Modellmatrix, die nur verschiebt (None: gar nicht)"""
+        if not weg:
+            return self._ident
+        M = np.eye(4, dtype='f4')
+        M[3, :3] = weg
+        return M.tobytes()
+
+    def _draw_stapel(self, erste, anzahl, sel, weg):
+        """Lauf im Sammelpuffer (hc.stapel): viele kleine Teile auf einmal"""
+        pt = self.p_tri
+        pt['model'].write(self._verschoben(weg))
+        self._look()
+        pt['sel'].value = 1.0 if sel else 0.0
+        pt['alpha'].value = 1.0
+        pt['is_hole'].value = 0.0
+        self.stapel.flaechen.vao.render(moderngl.TRIANGLES, vertices=anzahl, first=erste)
+
+    def _look(self, eben=0.0, farbe=(0.0, 0.0, 0.0, 0.0), nskal=(1.0, 1.0, 1.0)):
+        """Woher das Dreiecksprogramm Normale und Farbe nimmt (nur setzen, wenn es sich aendert)"""
+        if self._art != (eben, farbe, nskal):
+            self._art = (eben, farbe, nskal)
+            for k, v in zip(('eben', 'farbe', 'nskal'), self._art):
+                self.p_tri[k].value = v
+
     def _draw_obj(self, o, sel, alpha, is_hole):
         g = self._geometry(o)
         if g is None:
             return
         pt = self.p_tri
-        pt['model'].write(self._model_scaled(o, g[4]) if len(g) > 4 else self._model(o))
+        cw = False
+        if len(g) > 4:                                       # Netz in Einheitskoordinaten: Groesse und Farbe von hier
+            pt['model'].write(self._model_scaled(o, g[4]))
+            self._look(g[5], (*_rgb(o.color), g[6]), (1.0, 1.0, 1.0) if g[5] else tuple(1.0 / max(v * v, 1e-18) for v in o.size))
+            cw = o.flip[0] * o.flip[1] * o.flip[2] < 0        # gespiegelt: Umlaufsinn dreht sich um
+        else:
+            pt['model'].write(self._model(o))
+            self._look()
+        if cw:
+            self.ctx.front_face = 'cw'
         pt['sel'].value = 1.0 if sel else 0.0
         pt['alpha'].value = alpha
         pt['is_hole'].value = is_hole
         g[1].render(moderngl.TRIANGLES, vertices=g[3])
+        if cw:
+            self.ctx.front_face = 'ccw'

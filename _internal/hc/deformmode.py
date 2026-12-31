@@ -156,7 +156,7 @@ class DeformModeMixin:
             res = df.simplify(V, F, C, tol)
             if res is None or res[3]['tris'] > 0.9 * len(F):
                 return None
-            dev = df.deviation(V, F, res[0], res[1], keep=res[3]['keep'])
+            dev = df.deviation(V, F, res[0], res[1], keep=res[3]['keep'], neu=res[3]['neu'])
         except Exception:   # noqa
             return None
         if dev is None or max(dev) > SIMPLIFY_FAIL * tol:

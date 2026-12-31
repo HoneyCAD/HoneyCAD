@@ -136,6 +136,8 @@ register(api) receives an object "api" – this is how your add-on talks to Hone
     api.addon('FolderName')     module of another add-on if it is on, else None (then go on without its functions and tell the
                                 user what is missing - example: Colorierer and CYMK Mischer)
     api.on_quit(function)       asked before HoneyCAD closes; return False to stay (e.g. unsaved work in your window)
+    api.project                 number of the open project, changes when another one is opened. If your window stays open, remember
+                                obj.id AND api.project: in another project a different part can have the same number (obj.id)
 
   Language
     api.add_translations({'German text': 'English text', ...})   register your translations

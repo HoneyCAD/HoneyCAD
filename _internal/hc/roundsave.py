@@ -20,6 +20,8 @@ import zlib
 
 import numpy as np
 
+from . import bigmesh
+
 VERSION = 1
 RASTER = 1e-6             # mm: so genau stehen die Punkte in der Datei
 MAX_ZEICHEN = 4000000     # groesser wird es nicht mitgespeichert (Netze an der Obergrenze von 80000 Flaechen liegen weit darunter)
@@ -55,8 +57,8 @@ def _netz_packen(polys):
     pts = np.asarray([p for pl in polys for p in pl.v], dtype=np.float64).reshape(-1, 3)
     q = np.rint(pts / RASTER).astype(np.int64)
     mitte = q.min(0) if len(q) else np.zeros(3, dtype=np.int64)
-    u, inv = np.unique(q - mitte, axis=0, return_inverse=True)
-    d = dict(m=[int(x) for x in mitte], p=_pack(u), i=_pack(np.asarray(inv).reshape(-1, 1)))
+    first, inv = bigmesh.uniq3(q - mitte)
+    d = dict(m=[int(x) for x in mitte], p=_pack((q - mitte)[first]), i=_pack(inv.reshape(-1, 1)))
     ne = np.asarray([len(pl.v) for pl in polys], dtype=np.int64)
     if len(ne) and (ne != 3).any():
         d['n'] = _pack(ne.reshape(-1, 1))

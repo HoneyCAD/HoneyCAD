@@ -6,7 +6,9 @@
 
 Aufruf:  honeycad --hc-worker <Aufgabe> <Eingabedatei> <Ausgabedatei>     (als Skript: python honeycad.py --hc-worker ...)
 Aufgaben: addon (Hilfsprozess eines Add-ons), ballround (Kantenabrundung zusammengefuegter Koerper, siehe hc.ballround), rollball (Rollkugel fuer einzelne Koerper, siehe
-hc.rollball), netzrund / netzkette / netzalt (Kantenabrundung eines ganzen Netzes, siehe hc.netzrund), brep / brepd (exakte Rundung, siehe hc.brep).
+hc.rollball), netzrund / netzkette / netzalt (Kantenabrundung eines ganzen Netzes, siehe hc.netzrund), brep / brepd (exakte Rundung, siehe hc.brep), kacheln (Formen fuer
+die Kachelbilder der Bibliothek, siehe hc.kachelbau), vorab (grosse Gruppen verschneiden, siehe hc.vorab), rechner (rechnet fuer ein offenes Fenster,
+siehe hc.rechner).
 Wer einen Hilfsprozess startet, ruft gleich danach binde(proc): Er endet dann mit dem Programm, auch wenn das abstuerzt. Zwischendateien: hc.tmpdir."""
 import os
 import sys
@@ -40,6 +42,20 @@ def _job():
     if not job or not k32.SetInformationJobObject(job, 9, ctypes.byref(inf), ctypes.sizeof(inf)):
         return 0
     return k32, job
+
+
+def geduldig(f, *a, **k):
+    """f(...) auf eine Datei, die eben ein anderer Prozess geschrieben hat. Ein Virenscanner haelt sie manchmal noch einen Augenblick fest,
+    Windows meldet dann „Zugriff verweigert“ (gemessen: 4 von 597 Auftraegen, bis 10 ms): bis zu 3 s lang noch einmal versuchen"""
+    import time
+    ende = time.monotonic() + 3.0
+    while True:
+        try:
+            return f(*a, **k)
+        except PermissionError:
+            if time.monotonic() > ende:
+                raise
+            time.sleep(0.004)
 
 
 def binde(proc):
@@ -97,6 +113,17 @@ def main(args):
             from . import netzrund
             netzrund._cli_alt(fin, fout)
             return 0
+        if job == 'kacheln':                                # Formen fuer die Kachelbilder (seit 0.191.0)
+            from . import kachelbau
+            kachelbau._cli(fin, fout)
+            return 0
+        if job == 'vorab':                                  # grosse Gruppen verschneiden, das Fenster wartet bedienbar (seit 0.191.0)
+            from . import vorab
+            vorab._cli(fin, fout)
+            return 0
+        if job == 'rechner':                                # rechnet fuer ein offenes Fenster, Auftraege von der Standardeingabe (seit 0.191.0)
+            from . import rechner
+            return rechner.serve(fin)
         if job == 'recon':                                  # parametrischer Import (seit 0.177.0)
             from . import reconstruct
             reconstruct._cli(fin, fout)

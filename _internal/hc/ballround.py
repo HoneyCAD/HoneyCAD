@@ -22,6 +22,9 @@ import time
 
 import numpy as np
 
+from . import bigmesh, rustcore
+
+KERN = True               # Kugelmitten in Rust suchen (False: Python-Fassung, fuer Tests)
 MIN_DEG = 22.0            # ab diesem Knick gilt eine Kante als scharf
 SOFT_CAP = 0.025          # groesste Zugabe (x r); deckt weiche Knicke bis zur Grenze MIN_DEG
 SOFT_MIN = 0.0005         # kleinste Zugabe (x r)
@@ -170,6 +173,17 @@ def thin_walls(tris, r):
     return float(wall.min()) if thin.any() else 2.0 * r, float(a[thin].sum() / max(a.sum(), 1e-30))
 
 
+def _einzeln(k):
+    """np.unique(k) fuer ganze Zahlen, bei grossen Feldern auf allen Kernen (hc.bigmesh)"""
+    return np.asarray(bigmesh.uniq(k)[0])
+
+
+def _paare(e, nv):
+    """np.unique(e, axis=0) fuer Zeilen (a, b) aus Punktnummern unter nv"""
+    k = _einzeln(e[:, 0] * nv + e[:, 1])
+    return np.stack([k // nv, k % nv], 1)
+
+
 def round_faults(v, f, cls, r, steps=8, verts=False):
     """Guete der Rundungsflaechen (seit 0.105.1): Laenge (mm) der Falten und der Knicke an Kanten, an denen mindestens ein
     Rundungsdreieck (cls != 0) liegt. Ueber Splitter-Dreiecke (Hoehe < FAULT_H r) hinweg zaehlt der Knick zwischen den beiden
@@ -186,10 +200,10 @@ def round_faults(v, f, cls, r, steps=8, verts=False):
     nt = len(f)
     ha, hb = f.ravel(), f[:, [1, 2, 0]].ravel()
     key = np.minimum(ha, hb) * (len(v) + 1) + np.maximum(ha, hb)
-    o = np.argsort(key, kind='stable')
+    o = np.asarray(bigmesh.argsort(key))
     ks = key[o]
-    _u, inv, cnt = np.unique(ks, return_inverse=True, return_counts=True)
-    same = np.flatnonzero((ks[1:] == ks[:-1]) & (cnt[inv[1:]] == 2))
+    neu = np.r_[True, ks[1:] != ks[:-1], True]              # hier beginnt die naechste Kante; genau zwei gleiche hintereinander = Paar
+    same = np.flatnonzero(neu[:-2] & ~neu[1:-1] & neu[2:])
     mate = np.full(3 * nt, -1, dtype=np.int64)
     mate[o[same]], mate[o[same + 1]] = o[same + 1], o[same]
     k = np.arange(3 * nt) % 3
@@ -270,6 +284,8 @@ FORM = 'sdf'              # 'sdf' = Form aus dem Abstandsfeld (Rueckfall: Minkow
 SDF_FINE = 4.0            # Rasterweite h = r / SDF_FINE ...
 SDF_MAX_PTS = 5e6         # ... solange das Raster nicht mehr Punkte bekommt
 SDF_COARSEST = 0.45       # (x r) ein groeberes Raster loest die Rundung nicht mehr auf -> Minkowski
+#                           (0.191.0 versucht und verworfen: als letzter Versuch ein Raster mit 26 Mio. Punkten - 0.3 mm an 56 mm gibt dann
+#                           zwar ein Ergebnis, aus der Naehe aber Saegezaehne; dann lieber nur die Teile runden)
 
 
 ISO_SNAP = 0.1            # (x h) siehe _iso_solid
@@ -451,11 +467,11 @@ def _round_grid(man, r, steps=8, min_deg=MIN_DEG, convex=True, concave=True):
         # Nachbarpunkte auf verschiedene Lagen - das gaebe Zacken. Die Raster-Flaeche ist dort glatt: ein Punkt, dessen
         # Versatz (entlang der Flaechenrichtung) vom mittleren seiner Nachbarn abweicht, bekommt deren Versatz.
         vn_ = np.zeros((len(v), 3))
-        np.add.at(vn_, f.ravel(), np.repeat(n_old, 3, axis=0))
+        vn_ += bigmesh.tri_sum(f, n_old, len(v))
         vn_ = _unit(vn_)
         sh = ((xn - v) * vn_).sum(1)
         e_ = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]], f[:, [1, 0]], f[:, [2, 1]], f[:, [0, 2]]])
-        e_ = np.unique(e_, axis=0)
+        e_ = _paare(e_, len(v))
         cnt_ = np.bincount(e_[:, 0], minlength=len(v))
         st_ = np.cumsum(cnt_) - cnt_
         nout = 0
@@ -516,7 +532,7 @@ def _round_grid(man, r, steps=8, min_deg=MIN_DEG, convex=True, concave=True):
             nv = len(v)
             e = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
             e.sort(axis=1)
-            uk = np.unique(e[:, 0] * nv + e[:, 1])
+            uk = _einzeln(e[:, 0] * nv + e[:, 1])
             ea, eb = uk // nv, uk % nv
             ra, rb = vt[ea] != 0, vt[eb] != 0
             cand = np.flatnonzero((ra | rb) & (((v[ea] - v[eb]) ** 2).sum(1) > lmin * lmin))
@@ -529,7 +545,7 @@ def _round_grid(man, r, steps=8, min_deg=MIN_DEG, convex=True, concave=True):
             if not (ra & rb).all():                         # Endpunkt auf bleibender Flaeche: Kugel, die die Flaeche dort beruehrt
                 fn_ = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
                 vnn = np.zeros((nv, 3))
-                np.add.at(vnn, f.ravel(), np.repeat(fn_, 3, axis=0))
+                vnn += bigmesh.tri_sum(f, fn_, nv)
                 vnn = _unit(vnn)
                 ia, ib = np.flatnonzero(~ra), np.flatnonzero(~rb)
                 ca[ia] = flat_center(v[ea[ia]], vnn[ea[ia]], km[ia])
@@ -649,7 +665,7 @@ def _round_grid(man, r, steps=8, min_deg=MIN_DEG, convex=True, concave=True):
         sie war - auch die Facetten einer Woelbung, die die Rollkugel sonst hauchduenn anschleifen wuerde."""
         if tube_tree is None or not len(x):
             return np.ones(len(x), dtype=bool)
-        dd, ii = tube_tree.query(x, k=min(4, len(tube_rad)))
+        dd, ii = tube_tree.query(x, k=min(4, len(tube_rad)), workers=-1)
         if dd.ndim == 1:
             dd, ii = dd[:, None], ii[:, None]
         return (dd < tube_rad[ii]).any(1)
@@ -952,7 +968,13 @@ def _closest(oracle, x, sgn, r, guide=None):
     sgn +1: Mitte im Koerper (abgetragene Kante), -1: Mitte ausserhalb (gefuellte Kante).
     An nach innen gewoelbten Waenden gibt es mehrere gueltige Lagen (je Facette eine); _solve findet die zur Startfacette.
     Darum wird fuer jede anliegende Ebene geprueft, ob es OHNE sie eine naehere gueltige Lage gibt (an der Nachbarfacette).
+    Rechnet in Rust auf allen Kernen (0.191.0, kugel.rs: derselbe Ablauf); der Rest hier ist die Vergleichsfassung.
     -> (c, ok, N, B, cnt): Mitten, gefunden, die anliegenden Ebenen (N.c <= B)."""
+    if KERN and hasattr(rustcore.R, 'kugelmitten'):
+        x = np.ascontiguousarray(x, dtype=np.float64)
+        w, ball = (guide[0].rt, guide[1]) if guide is not None else (None, 0.0)
+        c, ok, N, B, cnt = rustcore.R.kugelmitten(oracle.rt, x, np.ascontiguousarray(sgn, dtype=np.float64), r, w, ball, SAME_COS, CLOSE_ITERS)
+        return c.reshape(-1, 3), ok, N.reshape(-1, PLANES, 3), B.reshape(-1, PLANES), cnt
     c, ok, N, B, Q, cnt = _solve(oracle, x, sgn, r)
     K = PLANES
     sc = max(1.0, r)
@@ -1262,7 +1284,7 @@ def _clean(v, f, cls, eps_len, eps_h, vref, extra=None):
 
     e = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
     e.sort(axis=1)
-    e = np.unique(e, axis=0)
+    e = _paare(e, nv)
     ea, eb = e[:, 0], e[:, 1]
     length = np.sqrt(((v[ea] - v[eb]) ** 2).sum(1))
     cand = np.flatnonzero((length < eps_len) & fv[ea] & fv[eb])
@@ -1340,7 +1362,7 @@ def _fair(v, f, cls, vn, gain=1.0):
         opp = np.concatenate([f[:, 2], f[:, 0], f[:, 1]])
         fi = np.tile(np.arange(nf), 3)
         key = np.minimum(e[:, 0], e[:, 1]) * nv + np.maximum(e[:, 0], e[:, 1])
-        o = np.argsort(key, kind='stable')
+        o = np.asarray(bigmesh.argsort(key))
         ks = key[o]
         pair = np.flatnonzero(ks[1:] == ks[:-1])
         h1, h2 = o[pair], o[pair + 1]
@@ -1552,7 +1574,7 @@ def _exact(v, f, cls, orc_fill, orc_cut, r, steps, info, rounds=REFINE_ROUNDS, g
         e = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
         e.sort(axis=1)
         key = e[:, 0] * nv + e[:, 1]
-        uk, inv = np.unique(key, return_inverse=True)
+        uk, _erst, inv = bigmesh.uniq(key)
         cl3 = np.tile(cls, 3)
         hp = np.bincount(inv, weights=(cl3 == 1), minlength=len(uk)) > 0
         hm = np.bincount(inv, weights=(cl3 == -1), minlength=len(uk)) > 0
@@ -1677,8 +1699,8 @@ def _snap(v, f, cls, tiny):
     keep = (f2[:, 0] != f2[:, 1]) & (f2[:, 1] != f2[:, 2]) & (f2[:, 2] != f2[:, 0])
     f2, c2 = f2[keep], cls[keep]
     srt = np.sort(f2, axis=1)                               # deckungsgleiche Dreiecke (Hin- und Rueckseite) fallen beide weg
-    _u, inv, cnt = np.unique(srt, axis=0, return_inverse=True, return_counts=True)
-    one = cnt[inv.ravel()] == 1
+    inv = bigmesh.uniq3(srt)[1]
+    one = np.bincount(inv)[inv] == 1
     f2, c2 = f2[one], c2[one]
     if not len(f2) or not _closed(f2, nv):
         return None

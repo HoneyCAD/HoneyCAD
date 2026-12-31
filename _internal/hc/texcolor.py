@@ -9,6 +9,7 @@ sind (gemeinsame Kanten werden auf beiden Seiten gleich geteilt - das Netz bleib
 hoechstens K zusammen (CIELAB); clean() entfernt Farb-Sprenkel. Ohne Tk, nur numpy/scipy."""
 import numpy as np
 
+from . import bigmesh, kerne
 from .colorplate import lab
 
 DIFF = 30.0              # Farbunterschied (groesster Kanal, 0..255) innerhalb eines Dreiecks, ab dem es geteilt wird
@@ -17,6 +18,7 @@ BARY4 = BARY4 / BARY4.sum(1, keepdims=True)
 BARY7 = np.array([[1, 1, 1], [8, 1, 1], [1, 8, 1], [1, 1, 8], [1, 1, 0.1], [0.1, 1, 1], [1, 0.1, 1]], dtype=np.float64)
 BARY7 = BARY7 / BARY7.sum(1, keepdims=True)
 BARYN = np.array([[i, j, 12 - i - j] for i in range(13) for j in range(13 - i)], dtype=np.float64) / 12.0     # grosse Dreiecke: 91 Stellen
+PORTION = 30000          # so viele Dreiecke auf einmal beim Ablesen der Textur (passt in den schnellen Speicher eines Kerns)
 LINE = 0.35              # mm: so fein werden Farbgrenzen geteilt (eine Druckbahn mit 0,4-mm-Duese ist 0,42 mm breit)
 
 
@@ -101,16 +103,38 @@ def sample(mats, M, UV, VC, bary=BARY4):
     return out
 
 
+def _teile(fn, n):
+    """fn(a, b) fuer alle n Zeilen in Stuecken von PORTION, auf allen Kernen -> Ergebnisse der Reihe nach"""
+    return kerne.map_ordered(lambda a: fn(a, min(n, a + PORTION)), range(0, n, PORTION))
+
+
+def mitte(mats, M, UV, VC):
+    """Farbe je Dreieck (n, 3) 0..255: die mittigste seiner vier Stellen, kein Mittelwert (saubere Farbkanten)"""
+    rgb = np.empty((len(M), 3), dtype=np.float32)
+
+    def stueck(a, b):
+        q = slice(a, b)
+        S = sample(mats, M[q], None if UV is None else UV[q], None if VC is None else VC[q])
+        d = np.stack([np.abs(S - S[:, k:k + 1]).sum((1, 2)) for k in range(S.shape[1])], 1)
+        rgb[q] = S[np.arange(len(S)), np.argmin(d, 1)] * 255.0
+    _teile(stueck, len(M))
+    return rgb
+
+
 def weld_ids(A):
     """Nummer je Ecke (n, 3) - gleiche Lage (Raster 1e-6 der Groesse) = gleiche Nummer; -> (ids, Anzahl)"""
     V = np.asarray(A, dtype=np.float64).reshape(-1, 3)
-    mn = V.min(0)
-    span = max(float((V.max(0) - mn).max()), 1e-12)
-    q = ((V - mn) / span * 1048575.0).round().astype(np.int64)
-    key = (q[:, 0] << 42) | (q[:, 1] << 21) | q[:, 2]
-    _u, inv = np.unique(key, return_inverse=True)
-    inv = inv.reshape(-1, 3)
-    return inv, (int(inv.max()) + 1 if len(inv) else 0)
+    lo, hi = zip(*_teile(lambda a, b: (V[a:b].min(0), V[a:b].max(0)), len(V)))
+    mn = np.min(lo, axis=0)
+    span = max(float((np.max(hi, axis=0) - mn).max()), 1e-12)
+    key = np.empty(len(V), np.int64)
+
+    def stueck(a, b):
+        q = ((V[a:b] - mn) / span * 1048575.0).round().astype(np.int64)
+        key[a:b] = (q[:, 0] << 42) | (q[:, 1] << 21) | q[:, 2]
+    _teile(stueck, len(V))
+    u, _first, inv = bigmesh.uniq(key)
+    return inv.reshape(-1, 3), len(u)
 
 
 def refine(A, mats, M, UV, VC, lmin, max_tris=1500000, rounds=14):
@@ -172,7 +196,7 @@ def _split(A, M, UV, VC, sp):
 
 
 def areas(A):
-    return np.linalg.norm(np.cross(A[:, 1] - A[:, 0], A[:, 2] - A[:, 0]), axis=1) * 0.5
+    return np.concatenate(_teile(lambda a, b: np.linalg.norm(np.cross(A[a:b, 1] - A[a:b, 0], A[a:b, 2] - A[a:b, 0]), axis=1) * 0.5, len(A)) or [np.zeros(0)])
 
 
 def quantize(rgb, w, k=96, iters=14):
@@ -212,9 +236,14 @@ def quantize(rgb, w, k=96, iters=14):
 def neighbours(A):
     """Nachbar-Dreiecke ueber gemeinsame Kanten -> (t1, t2, Laenge der Kante); nur Kanten mit genau zwei Dreiecken"""
     ids, nv = weld_ids(A)
-    a, b = ids.ravel(), ids[:, [1, 2, 0]].ravel()
-    key = np.minimum(a, b).astype(np.int64) * nv + np.maximum(a, b)
-    o = np.argsort(key, kind='stable')
+    key = np.empty(ids.shape, np.int64)
+
+    def stueck(i, j):
+        a, b = ids[i:j], ids[i:j][:, [1, 2, 0]]
+        key[i:j] = np.minimum(a, b).astype(np.int64) * nv + np.maximum(a, b)
+    _teile(stueck, len(ids))
+    key = key.ravel()
+    o = bigmesh.argsort(key)
     ks = key[o]
     same = np.nonzero(ks[1:] == ks[:-1])[0]
     ok = np.ones(len(same), bool)
@@ -222,57 +251,60 @@ def neighbours(A):
     ok &= (same + 2 >= len(ks)) | (ks[np.minimum(same + 2, len(ks) - 1)] != ks[same])
     same = same[ok]
     e1, e2 = o[same], o[same + 1]
-    P = A.reshape(-1, 3)
-    nx = np.arange(len(P)).reshape(-1, 3)[:, [1, 2, 0]].ravel()
-    ln = np.linalg.norm(P[nx[e1]] - P[e1], axis=1)
-    return e1 // 3, e2 // 3, ln
+    P, t1 = A.reshape(-1, 3), e1 // 3
+    ln = np.empty(len(e1))
+
+    def lang(i, j):
+        e, t = e1[i:j], t1[i:j]
+        ln[i:j] = np.linalg.norm(P[np.where(e == 3 * t + 2, e - 2, e + 1)] - P[e], axis=1)
+    _teile(lang, len(e1))
+    return t1, e2 // 3, ln
 
 
 def clean(lb, nb, ar, min_area, rounds=8):
     """Farb-Sprenkel entfernen: zusammenhaengende Flecken unter min_area gehen an den Nachbarn mit der laengsten gemeinsamen
     Grenze. lb = Nummer je Dreieck, nb = neighbours(A), ar = areas(A). -> neue Nummern"""
-    from scipy.sparse import coo_matrix
-    from scipy.sparse.csgraph import connected_components
-    lb = np.asarray(lb, dtype=np.int64).copy()
-    t1, t2, ln = nb
-    n = len(lb)
-    if min_area <= 0 or not len(t1):
-        return lb
+    lb = np.asarray(lb, dtype=np.int64)
+    a, b, ln = nb
+    if min_area <= 0 or not len(a):
+        return lb.copy()
+    fleck, first = None, lb                                               # Fleck je Dreieck, Farbnummer je Fleck
     for _ in range(rounds):
-        s = lb[t1] == lb[t2]
-        g = coo_matrix((np.ones(int(s.sum()), np.int8), (t1[s], t2[s])), shape=(n, n))
-        nc, comp = connected_components(g, directed=False)
-        ca = np.bincount(comp, weights=ar, minlength=nc)
-        c1, c2 = comp[t1[~s]], comp[t2[~s]]
-        w = ln[~s]
-        x, y, w = np.concatenate([c1, c2]), np.concatenate([c2, c1]), np.concatenate([w, w])
+        # Jede Runde arbeitet nur noch mit den Flecken der vorigen und den Kanten zwischen ihnen: was zusammengehoert, bleibt zusammen
+        same = first[a] == first[b]
+        nc, comp = bigmesh.comps(len(first), a[same], b[same])
+        fleck = comp if fleck is None else comp[fleck]
+        alt, first = first, np.zeros(nc, np.int64)
+        first[comp] = alt
+        ca = np.bincount(fleck, weights=ar, minlength=nc)
+        d = ~same
+        a, b, ln = comp[a[d]], comp[b[d]], ln[d]
+        x, y, w = np.concatenate([a, b]), np.concatenate([b, a]), np.concatenate([ln, ln])
         m = (ca[x] < min_area) & ((ca[y] > ca[x]) | ((ca[y] == ca[x]) & (y > x)))
         if not m.any():
             break
-        first = np.zeros(nc, np.int64)
-        first[comp] = lb                                                 # Nummer je Fleck
-        K = int(lb.max()) + 1
-        key = x[m] * K + first[y[m]]
-        uk, ui = np.unique(key, return_inverse=True)
+        K = int(first.max()) + 1
+        uk, _first, ui = bigmesh.uniq(x[m].astype(np.int64) * K + first[y[m]])
         sw = np.bincount(ui.ravel(), weights=w[m])
-        o = np.lexsort((sw, uk // K))
-        src, dst = uk[o] // K, uk[o] % K
-        last = np.r_[src[1:] != src[:-1], True]
+        src, dst = np.divmod(uk, K)                                       # aufsteigend: je Fleck stehen seine Nachbarfarben beisammen
+        ab = np.flatnonzero(np.r_[True, src[1:] != src[:-1]])
+        gr = np.repeat(np.arange(len(ab)), np.diff(np.r_[ab, len(src)]))
+        top = np.flatnonzero(sw == np.maximum.reduceat(sw, ab)[gr])      # laengste Grenze; bei Gleichstand gilt die letzte
+        last = np.empty(len(ab), np.int64)
+        last[gr[top]] = top
         new = first.copy()
         new[src[last]] = dst[last]
         if (new == first).all():
             break
-        lb = new[comp]
-    return lb
+        first = new
+    return first[fleck]
 
 
 def bake(A, mats, M, UV, VC, k=96, lmin=None, min_area=None):
     """Alles zusammen -> (A, Nummer je Dreieck, Farben (m, 3) uint8)"""
     lmin = lmin or LINE
     A, M, UV, VC = refine(A, mats, M, UV, VC, lmin)
-    S = sample(mats, M, UV, VC)                                          # die mittigste der Stellen, kein Mittelwert (saubere Farbkanten)
-    d = np.stack([np.abs(S - S[:, k:k + 1]).sum((1, 2)) for k in range(S.shape[1])], 1)
-    rgb = S[np.arange(len(S)), np.argmin(d, 1)] * 255.0
+    rgb = mitte(mats, M, UV, VC)
     ar = areas(A)
     lb, pal = quantize(rgb, ar, k)
     if len(pal) > 1:

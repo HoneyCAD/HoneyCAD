@@ -11,7 +11,7 @@ import os
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from . import drawing, i18n, techdraw
+from . import busy, drawing, i18n, techdraw
 
 AUTO = 'Automatisch'
 BAD = '\\/:*?"<>|'
@@ -147,17 +147,17 @@ class DrawingMixin:
                                          filetypes=[('PDF-Datei', '*.pdf')], initialfile=base + '_Zeichnung.pdf')
         if not p:
             return
-        try:
-            self.configure(cursor='watch')
-            self.hint('Zeichnung wird gerechnet ...')
-            self.update_idletasks()
-            sh = self.drawing_export(p, objs, opt['sheet'], opt['scale'], opt['hidden'], plan=False, title=opt['title'],
-                                     material=opt['material'], iso=opt['iso'], section=opt.get('section', True))
+        self.hint('Zeichnung wird gerechnet ...')
+        try:                                                     # neben dem Fenster (0.191.0): eine Figur mit 1 Mio. Dreiecken braucht rund 9 s
+            sh = self._im_faden(lambda: self.drawing_export(p, objs, opt['sheet'], opt['scale'], opt['hidden'], plan=False, title=opt['title'],
+                                                            material=opt['material'], iso=opt['iso'], section=opt.get('section', True)),
+                                'Zeichnung wird gerechnet ...')
+        except busy.Cancelled:
+            self.hint('Zeichnung abgebrochen')
+            return
         except Exception as ex:  # noqa
             messagebox.showerror('Technische Zeichnung', str(ex))
             return
-        finally:
-            self.configure(cursor='')
         info = sh.info
         note = ''
         if opt['scale'] and abs(info['scale'] - opt['scale']) > 1e-9:

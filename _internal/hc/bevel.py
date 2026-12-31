@@ -22,7 +22,7 @@ import time
 
 import numpy as np
 
-from . import csg
+from . import bigmesh, csg
 
 if csg.HAVE_MANIFOLD:
     mf = csg._mf
@@ -82,8 +82,7 @@ class _Mesh:
         tv = np.asarray(m.tri_verts, dtype=np.int64)
         pos = vp[:, :3]
         key = np.round(pos / 1e-5).astype(np.int64)
-        _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
-        inv = np.asarray(inv).reshape(-1)
+        first, inv = bigmesh.uniq3(key)
         self.V = pos[first].copy()
         T = inv[tv]
         col = vp[tv[:, 0], 3]

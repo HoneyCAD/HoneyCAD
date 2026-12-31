@@ -4,7 +4,7 @@
 
 schema_version = 1
 name = "Wandlöcher"
-version = "0.2.1"
+version = "0.2.2"
 author = "HoneyCAD"
 honeycad_min = "0.139.1"
 

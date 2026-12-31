@@ -18,6 +18,7 @@ bis sie die Nabe erreichen. Geschlossene runde Boegen, weil sie die Kraft auf zw
 allein stehen. Alles aus runden Rohren, deren MITTELLINIEN sich treffen (kein duenner Hals). Der kleinste Abstand zwischen zwei
 Gliedern wird am gebauten Glied gemessen (min_gap).
 """
+import contextlib
 import json
 import math
 
@@ -610,46 +611,77 @@ def _scale(d, lift=0.0):
     return _union([col, R.trim_by_plane((-ca, 0.0, sa), rear)])
 
 
-_LIFT = {}
-_KEEP = {}
+# ---------------------------------------------------------------- Merken (seit 0.191.0 an einer Stelle)
+class Fehlt(Exception):
+    """nur_gemerktes: dafuer muesste gerechnet werden"""
 
 
-def _ring_keep(d, ring):
-    """Der Ring, ringsum um die Toleranz dicker (teuer, haengt aber nicht von der Schuppe ab: gemerkt)."""
-    key = tuple(d[k] for k in ('size', 'tol', 'bar'))
-    if key not in _KEEP:
-        if len(_KEEP) > 60:
-            _KEEP.clear()
-        q = ring_dims(d)
-        top = ring.trim_by_plane((0.0, 0.0, 1.0), 0.4 * q['t1'])      # tiefer kommt keine Schuppe
-        _KEEP[key] = top.minkowski_sum(mf.Manifold.sphere(d['tol'] * 1.1, 12))
-    return _KEEP[key]
+_MERK = {}                          # Art -> {Schluessel: Wert}, zuletzt Gebrauchtes hinten
+_LAGE = dict(nur=False, spur=None)  # nur: nichts rechnen, lieber Fehlt; spur: alles Gebrauchte mitschreiben (Hilfsprozess)
+
+
+def _merke(art, key, rechne, platz=300):
+    m = _MERK.setdefault(art, {})
+    if key in m:
+        v = m.pop(key)
+    elif _LAGE['nur']:
+        raise Fehlt(art)
+    else:
+        v = rechne()
+        while len(m) >= platz:
+            m.pop(next(iter(m)))
+    m[key] = v
+    if _LAGE['spur'] is not None:
+        _LAGE['spur'][art, key] = v
+    return v
+
+
+@contextlib.contextmanager
+def nur_gemerktes():
+    """Darin gilt nur, was schon gerechnet ist; fehlt etwas, kommt sofort die Ausnahme Fehlt"""
+    _LAGE['nur'], vor = True, _LAGE['nur']
+    try:
+        yield
+    finally:
+        _LAGE['nur'] = vor
+
+
+def _lift_key(d):
+    return tuple(d[k] for k in ('size', 'tol', 'bar', 'plate', 'tilt'))
+
+
+def _ring_keep(d, ring, offs):
+    """Die Ringe der Nachbarn, ringsum um die Toleranz dicker (teuer, haengt aber nicht von der Schuppe ab: gemerkt). Ein Ring ist laengs
+    und quer gleich: Ein Viertel wird dicker gemacht und dann gespiegelt (0.20 statt 0.66 s)."""
+    def rechne():
+        q = ring.trim_by_plane((0.0, 0.0, 1.0), 0.4 * ring_dims(d)['t1'])        # tiefer kommt keine Schuppe
+        q = q.trim_by_plane((1.0, 0.0, 0.0), 0.0).trim_by_plane((0.0, 1.0, 0.0), 0.0)
+        q = q.minkowski_sum(mf.Manifold.sphere(d['tol'] * 1.1, 12))
+        q = q + q.mirror((1.0, 0.0, 0.0))
+        q = q + q.mirror((0.0, 1.0, 0.0))
+        return _union([q.translate((x, y, 0.0)) for x, y in offs])
+    return _merke('keep', tuple(d[k] for k in ('size', 'tol', 'bar')), rechne, 60)
 
 
 def _dragon_element(d):
     """Ring + Schuppe; die Schuppe wird so weit angehoben, dass sie von den Ringen der Nachbarn frei bleibt."""
-    key = tuple(d[k] for k in ('size', 'tol', 'bar', 'plate', 'tilt'))
+    key, gem = _lift_key(d), _MERK.get('lift', {})
     base = _ring_element(d)
     P = ring_dims(d)['P']
     offs = [(P, P), (P, -P), (-P, P), (-P, -P), (2 * P, 0.0), (-2 * P, 0.0), (0.0, 2 * P), (0.0, -2 * P)]
     # An der Unterseite wird weggenommen, was dem Ring eines Nachbarn naeher als die Toleranz kaeme (statt die ganze Schuppe
     # anzuheben). Angehoben wird nur noch, wenn danach etwas fehlt.
-    keep = _ring_keep(d, base)
-    keep_out = _union([keep.translate((o[0], o[1], 0.0)) for o in offs[:4]])
-    lift = _LIFT.get(key, 0.0)
+    keep_out = _ring_keep(d, base, offs[:4])
+    lift = gem.get(key, 0.0)
     for _ in range(8):
         E = _union([base, _scale(d, lift) - keep_out])
-        if key in _LIFT:
+        if key in gem:
             break
         g = min(E.min_gap(E.translate((o[0], o[1], 0.0)), d['tol'] * 2.0 + 0.5) for o in offs)
         if g >= d['tol'] * 0.985:
-            _LIFT[key] = lift
             break
         lift += (d['tol'] - g) * 1.15 + 0.03
-    else:
-        _LIFT[key] = lift
-    if len(_LIFT) > 300:
-        _LIFT.pop(next(iter(_LIFT)))
+    _merke('lift', key, lambda: lift)
     return E
 
 
@@ -800,64 +832,109 @@ def element(d, kind=0, poly=None, cs=None):
     return _arc_element(d, poly, cs)
 
 
-_GAP = {}
-
-
 def _key(d):
     return tuple(d[k] for k in ('style', 'size', 'tol', 'bar', 'plate', 'tilt', 'chamfer'))
+
+
+def _glied(d, kind=0, poly=None, augen=()):
+    """element, gemerkt; augen: Kanten mit Oesen"""
+    def rechne():
+        cs = None
+        if augen:
+            base = _hex_plate2d(d) if d['style'] == 'hex' else _arc_plate2d(d, poly)
+            cs = _with_eyes(d, base, poly, augen)
+        return element(d, kind, poly, cs)
+    return _merke('glied', _key(d) + (d['fine'], kind, augen) + ((d['conn_d'],) if augen else ()), rechne, 60)
+
+
+def _paare(d):
+    """Ein Glied und alle Glieder in seiner Naehe -> [(Glied, Nachbar an seinem Platz)]"""
+    st, S = d['style'], d['size']
+    if st == 'tri':
+        E = (_glied(d, 0), _glied(d, 1))
+        c0 = _cell(st, d, 0, 0)[1]
+        out = []
+        for j in range(-2, 3):
+            for i in range(-4, 5):
+                kd, c, _p = _cell(st, d, i, j)
+                dx, dy = c[0] - c0[0], c[1] - c0[1]
+                if (i, j) != (0, 0) and math.hypot(dx, dy) < 1.25 * S:
+                    out.append((E[0], E[kd].translate((dx, dy, 0.0))))
+        return out
+    E = _glied(d)
+    if st in RINGLIKE:
+        offs = [(S, 0.0), (0.0, S), (S, S), (S, -S), (2 * S, 0.0), (0.0, 2 * S)]
+    else:
+        offs = [(S, 0.0), (S / 2.0, S * math.sqrt(3.0) / 2.0), (-S / 2.0, S * math.sqrt(3.0) / 2.0)]
+    return [(E, E.translate((x, y, 0.0))) for x, y in offs]
 
 
 def measured_gap(d, fine=2):
     """Kleinster Abstand zwischen einem Glied und allen Gliedern in seiner Naehe (gemessen). None, wenn es sich nicht bauen laesst."""
     d = norm(d)
     d['fine'] = fine                                            # gemessen wird immer in derselben Feinheit (0 = nur zum schnellen Suchen)
-    key = _key(d) + (fine,)
-    if key in _GAP:
-        return _GAP[key]
-    st, S = d['style'], d['size']
-    try:
-        if st == 'tri':
-            E = {0: element(d, 0), 1: element(d, 1)}
-            c0 = _cell(st, d, 0, 0)[1]
-            near = []
-            for j in range(-2, 3):
-                for i in range(-4, 5):
-                    kd, c, _p = _cell(st, d, i, j)
-                    dx, dy = c[0] - c0[0], c[1] - c0[1]
-                    if (i, j) != (0, 0) and math.hypot(dx, dy) < 1.25 * S:
-                        near.append((kd, dx, dy))
-            g = min(E[0].min_gap(E[kd].translate((dx, dy, 0.0)), d['tol'] * 3.0 + 1.0) for kd, dx, dy in near)
-        else:
-            E = element(d)
-            if st in RINGLIKE:
-                offs = [(S, 0.0), (0.0, S), (S, S), (S, -S), (2 * S, 0.0), (0.0, 2 * S)]
-            else:
-                offs = [(S, 0.0), (S / 2.0, S * math.sqrt(3.0) / 2.0), (-S / 2.0, S * math.sqrt(3.0) / 2.0)]
-            g = min(E.min_gap(E.translate((o[0], o[1], 0.0)), d['tol'] * 3.0 + 1.0) for o in offs)
-    except ChainError:
-        g = None
-    if len(_GAP) > 400:
-        _GAP.pop(next(iter(_GAP)))
-    _GAP[key] = g
-    return g
+
+    def rechne():
+        try:
+            P = _paare(d)
+        except ChainError:
+            return None
+        w, weit = d['tol'] * 1.2, d['tol'] * 3.0 + 1.0
+        while True:                                             # erst ganz nah suchen, sonst doppelt so weit: die Suchweite kostet
+            g = min(a.min_gap(b, w) for a, b in P)              # am meisten (Dreieck-Gewebe 14 statt 183 ms)
+            if g < w or w >= weit:
+                return g
+            w = min(weit, 2.0 * w)
+    return _merke('gap', _key(d) + (fine,), rechne, 400)
 
 
 def fits(d, quick=False):
     """Bleibt ueberall die Toleranz? quick: schnelle Naeherung zum Suchen (grobe Rohre; Schuppen und Ringe nur je unter sich)."""
     d = norm(d)
-    if quick and d['style'] == 'dragon':
+    d['fine'] = 0 if quick else 2
+    eng = lambda P: any(a.min_gap(b, d['tol']) < d['tol'] * 0.97 for a, b in P)   # noqa
+
+    def rechne():
         try:
-            R, S, P = _ring_element(d), _scale(d), ring_dims(d)['P']
+            if d['style'] == 'dragon':
+                p = ring_dims(d)['P']
+                for E in (_ring_element(d), _scale(d)) if quick else (_ring_element(d),):      # (genau: schon die Ringe allein zu nah?)
+                    if eng([(E, E.translate((x * p, y * p, 0.0))) for x, y in ((1, 1), (1, -1), (2, 0), (0, 2))]):
+                        return False
+                if quick:
+                    return True
+            return not eng(_paare(d))
         except ChainError:
             return False
-        g = min(E.min_gap(E.translate((x * P, y * P, 0.0)), d['tol'] + 0.5) for E in (R, S) for x, y in ((1, 1), (1, -1), (2, 0), (0, 2)))
-    else:
-        g = measured_gap(d, 0 if quick else 2)
-    return g is not None and g >= d['tol'] * 0.97
+    return _merke('passt', _key(d) + (quick,), rechne, 400)
 
 
-_MIN = {}
 SIZE_STEP = 0.25
+# Faustregel fuer die Suche nach dem kleinsten Rastermass, in Schritten: a + b * Toleranz + c * Rohrdicke. Nur ein Startwert, gemessen wird immer
+RASTER = {'hex': (5, 30, 26), 'tri': (12, 25, 24), 'bogen': (7, 24, 26), 'rings': (1, 17, 19), 'dragon': (8, 15, 16)}
+
+
+def _schwelle(at, n, lo, hi, schritt=1):
+    """Das kleinste n aus lo..hi mit at(n) (keins: hi + 1). at wechselt einmal von nein auf ja; gesucht wird von n aus in wachsenden
+    Schritten, dann durch Halbieren. Stimmt die Vermutung n, sind es zwei Messungen."""
+    a, b, s = lo - 1, hi + 1, schritt                            # at(a) gilt nicht, at(b) gilt
+    n = max(lo, min(hi, n))
+    while b - a > 1:
+        if at(n):
+            b = n
+        else:
+            a = n
+        n = max(lo, b - s) if a < lo else min(hi, a + s) if b > hi else (a + b) // 2
+        s *= 2
+    return b
+
+
+def _nachbar(art, key, gewicht, weit):
+    """Gemerktes Ergebnis der aehnlichsten Einstellungen (am Regler: die vorige Stellung) -> (Schluessel, Wert) oder None"""
+    def ab(k):
+        return sum(g * abs(x - y) for g, x, y in zip(gewicht, k[2:], key[2:]))
+    nah = min(((ab(k), k, v) for k, v in _MERK.get(art, {}).items() if k[:2] == key[:2] and v is not None), key=lambda q: q[0], default=None)
+    return nah[1:] if nah is not None and nah[0] <= weit else None
 
 
 def min_size(d):
@@ -865,27 +942,20 @@ def min_size(d):
     d = norm(d)
     if d['style'] in PLATED:                                     # die Plattendicke aendert nur die Hoehe (_on_plate), nie das Raster
         d['plate'] = plate_ref(d)
-    key = tuple(d[k] for k in ('style', 'tol', 'bar', 'plate', 'tilt', 'chamfer'))
-    if key in _MIN:
-        return _MIN[key]
-    lo, hi = int(round(SIZE_MIN / SIZE_STEP)), int(round(SIZE_MAX / SIZE_STEP))
-    at = lambda n, quick: fits(dict(d, size=n * SIZE_STEP), quick)   # noqa
-    a, b = lo - 1, hi                                            # schnell suchen (der Abstand waechst mit der Groesse: halbieren) ...
-    while b - a > 1:
-        m = (a + b) // 2
-        if at(m, True):
-            b = m
-        else:
-            a = m
-    while b <= hi and not at(b, False):                          # ... und am genauen Glied nachmessen
-        b += 1
-    while b - 1 >= lo and at(b - 1, False):
-        b -= 1
-    res = b * SIZE_STEP if b <= hi else None
-    if len(_MIN) > 300:
-        _MIN.clear()
-    _MIN[key] = res
-    return res
+    key = tuple(d[k] for k in ('style', 'chamfer', 'tol', 'bar', 'plate', 'tilt'))
+
+    def rechne():
+        lo, hi = int(round(SIZE_MIN / SIZE_STEP)), int(round(SIZE_MAX / SIZE_STEP))
+        at = lambda n, quick: fits(dict(d, size=n * SIZE_STEP), quick)   # noqa
+        a, b, c = RASTER[d['style']]
+        nah = _nachbar('min', key, (b, c, 4.0, 1.0), 12.0)
+        if nah is not None:                                      # um den Unterschied verschoben, gleich am genauen Glied
+            n = int(round(nah[1] / SIZE_STEP + b * (d['tol'] - nah[0][2]) + c * (d['bar'] - nah[0][3])))
+        else:                                                    # der Abstand waechst mit der Groesse: erst mit groben Rohren suchen
+            n = _schwelle(lambda n: at(n, True), int(a + b * d['tol'] + c * d['bar']), lo, hi)
+        n = _schwelle(lambda n: at(n, False), n, lo, hi)
+        return n * SIZE_STEP if n <= hi else None
+    return _merke('min', key, rechne)
 
 
 def max_plate(d):
@@ -894,16 +964,15 @@ def max_plate(d):
     d = norm(d)
     if d['style'] != 'dragon':
         return PLATE_MAX
-    a, b = int(round(PLATE_MIN * 20)), int(round(PLATE_MAX * 20)) + 1            # in Schritten von 0,05 mm
-    while b - a > 1:
-        m = (a + b) // 2
-        if fits(dict(d, plate=m / 20.0), True):
-            a = m
-        else:
-            b = m
-    while a > PLATE_MIN * 20 and not fits(dict(d, plate=a / 20.0)):
-        a -= 1
-    return a / 20.0
+    key = tuple(d[k] for k in ('style', 'chamfer', 'tol', 'bar', 'size', 'tilt'))
+
+    def rechne():
+        lo, hi = int(round(PLATE_MIN * 20)), int(round(PLATE_MAX * 20))          # in Schritten von 0,05 mm
+        eng = lambda n, genau: not fits(dict(d, plate=n / 20.0), True) or (genau and not fits(dict(d, plate=n / 20.0)))   # noqa
+        nah = _nachbar('max', key, (10.0, 5.0, 4.0, 1.0), 6.0)
+        n = int(round(nah[1] * 20)) + 1 if nah is not None else _schwelle(lambda n: eng(n, False), hi, lo + 1, hi, 56)
+        return (_schwelle(lambda n: eng(n, True), n - 1, lo + 1, hi) - 1) / 20.0
+    return _merke('max', key, rechne)
 
 
 # ---------------------------------------------------------------- Oesen
@@ -999,26 +1068,29 @@ def _with_eyes(d, cs, poly, edges):
 _LAST = {}
 
 
+def _stufen(d, baue):
+    """baue(d) in der gewaehlten Feinheit; waere es zu gross (MAX_TRIS), eine Stufe groeber. -> (Feinheit, Ergebnis)"""
+    for fine in range(d['fine'], -1, -1):
+        try:
+            return fine, baue(dict(d, fine=fine))
+        except _TooBig:
+            pass
+    raise ChainError(T('Das Geflecht hätte über %d Dreiecke. Bitte die Anzahl der Glieder kleiner wählen.') % MAX_TRIS)
+
+
 def build(defn=None, check=True):
-    """Das Geflecht aufbauen. -> dict(mesh, bodies, count, links, size, notes, defn, dropped, eyes, gap, height, fine_used)
+    """Das Geflecht aufbauen. -> dict(netz (Ecken, Dreiecke), mesh, bodies, count, links, size, notes, defn, dropped, eyes, gap, height, fine_used)
     Waere es in der gewaehlten Feinheit zu gross (MAX_TRIS), wird die Feinheit von selbst gesenkt (Hinweis)."""
     d = norm(defn)
     key = (json.dumps(d, sort_keys=True), bool(check))
     if _LAST.get('key') == key:                                  # Vorschau und Entwurf fragen dasselbe nacheinander ab
         return _LAST['res']
-    res = None
-    for fine in range(d['fine'], -1, -1):
-        try:
-            res = _build(dict(d, fine=fine), check)
-            break
-        except _TooBig:
-            if fine == 0:
-                raise ChainError(T('Das Geflecht hätte über %d Dreiecke. Bitte die Anzahl der Glieder kleiner wählen.') % MAX_TRIS)
+    fine, res = _stufen(d, lambda q: _build(q, check))
     res['defn'] = d
     res['fine_used'] = fine
     if fine < d['fine']:
         res['notes'].append(T('Für so viele Glieder wurde die Feinheit auf „%s“ gesenkt (%s Dreiecke).')
-                            % (T(dict(FINES)[fine]), '{:,}'.format(res['mesh'].num_tri()).replace(',', '\u00a0')))
+                            % (T(dict(FINES)[fine]), '{:,}'.format(len(res['netz'][1])).replace(',', '\u00a0')))
     _LAST.clear()
     _LAST.update(key=key, res=res)
     return res
@@ -1028,7 +1100,8 @@ class _TooBig(Exception):
     pass
 
 
-def _build(d, check):
+def _teile(d, check):
+    """Zellen und ihre Glieder -> dict(cells, bau {Zelle: Glied}, links, dropped, eyes, gap, lift, notes)"""
     st = d['style']
     if check:
         if not fits(d):
@@ -1046,30 +1119,106 @@ def _build(d, check):
     links = sum(1 for row in nb for v in row if v >= 0) // 2
     eye_at = _eyes(d, cells, nb) if (d['conn'] == 'eye' and st in PLATED) else {}
     eyes = sum(len(v) for v in eye_at.values())
-    cache, bodies = {}, []
+    bau, arten = [], {}
     for i, c in enumerate(cells):
         key = (c['kind'], tuple(sorted(eye_at.get(i, ()))))
-        M = cache.get(key)
+        M = arten.get(key)
         if M is None:
-            cs = None
-            if key[1]:
-                base = _hex_plate2d(d) if st == 'hex' else _arc_plate2d(d, c['poly'])
-                cs = _with_eyes(d, base, c['poly'], key[1])
-            M = cache[key] = element(d, c['kind'], c['poly'], cs)
+            M = arten[key] = _glied(d, c['kind'], c['poly'], key[1])
             if M.num_tri() * len(cells) > MAX_TRIS:
                 raise _TooBig()
-        bodies.append(M.translate((c['c'][0], c['c'][1], 0.0)))
-    M = mf.Manifold.compose(bodies)
-    bb = M.bounding_box()
-    M = M.translate((-(bb[0] + bb[3]) / 2.0, -(bb[1] + bb[4]) / 2.0, -bb[2]))
-    size = (bb[3] - bb[0], bb[4] - bb[1], bb[5] - bb[2])
+        bau.append(M)
     gap = measured_gap(d) if check else None
     if st == 'dragon' and check:
-        lift = _LIFT.get(tuple(d[k] for k in ('size', 'tol', 'bar', 'plate', 'tilt')), 0.0)
+        lift = _merke('lift', _lift_key(d), lambda: 0.0)         # (steht fest, sobald es das Glied gibt)
         if lift > 0.05:
             notes.append(T('Schuppen um %s mm angehoben, damit sie von den Ringen der Nachbarn frei bleiben.') % ('%.1f' % lift))
-    return dict(mesh=M, count=len(cells), links=links, size=size, notes=notes, defn=d, dropped=dropped, eyes=eyes, gap=gap,
-                height=size[2], bodies=bodies)
+    return dict(cells=cells, bau=bau, links=links, dropped=dropped, eyes=eyes, gap=gap, notes=notes)
+
+
+class _Geflecht(dict):
+    """Ergebnis von build. Fenster und Entwurf nehmen die Felder (netz); die Koerper (bodies: jedes Glied an seinem Platz, mesh: alle in
+    einem) entstehen erst, wenn jemand danach fragt - bei 240 Gliedern dauert das 1 s."""
+
+    def __missing__(self, k):
+        if k == 'bodies':
+            self[k] = [M.translate((x, y, 0.0)) for M, (x, y) in self['bau']]
+        elif k == 'mesh':
+            self[k] = mf.Manifold.compose(self['bodies']).translate(self['weg'])
+        else:
+            raise KeyError(k)
+        return self[k]
+
+
+def _build(d, check):
+    t = _teile(d, check)
+    N, V, F, n = {}, [], [], 0
+    for M, c in zip(t['bau'], t['cells']):                       # jedes Glied einmal als Felder, dann an jeden Platz
+        if id(M) not in N:
+            m = M.to_mesh64()
+            N[id(M)] = np.asarray(m.vert_properties)[:, :3], np.asarray(m.tri_verts).astype(np.int32)
+        v, f = N[id(M)]
+        V.append(v + (c['c'][0], c['c'][1], 0.0))
+        F.append(f + n)
+        n += len(v)
+    V, F = np.concatenate(V), np.concatenate(F)
+    lo, hi = V.min(0), V.max(0)
+    weg = (-(lo[0] + hi[0]) / 2.0, -(lo[1] + hi[1]) / 2.0, -lo[2])
+    V += weg
+    size = tuple(float(x) for x in hi - lo)
+    return _Geflecht(netz=(V, F), bau=[(M, c['c']) for M, c in zip(t['bau'], t['cells'])], weg=weg, count=len(t['bau']), links=t['links'], size=size,
+                     notes=t['notes'], defn=d, dropped=t['dropped'], eyes=t['eyes'], gap=t['gap'], height=size[2])
+
+
+# ---------------------------------------------------------------- fuer das Fenster (hc.chainmode)
+FORM = ('style', 'size', 'tol', 'bar', 'plate', 'tilt', 'chamfer')      # davon haengt ab, ob die Glieder ineinander passen
+
+
+def aendern(d, key, value):
+    """Eine Einstellung aendern, noch ohne die Folgen fuer das Rastermass"""
+    d = dict(d)
+    if key == 'style' and value != d['style'] and value in STYLE_DEF:
+        eigen = d['color'] if d['color'] != STYLE_DEF[d['style']]['color'] else None      # eine selbst gewaehlte Farbe bleibt
+        d.update(STYLE_DEF[value], tilt=DEFAULT['tilt'])         # Mass, Dicken und Toleranz der neuen Art
+        d['color'] = eigen or d['color']
+    d[key] = value
+    return norm(d)
+
+
+def folgen(d, want, schritte=()):
+    """Aenderungen [(Schluessel, Wert)] der Reihe nach, mit den Folgen. -> dict(d, want, need, top): Einstellungen, gewuenschtes und
+    kleinstes Rastermass, dickste Platte.
+    Rastermass (seit 0.166.1): es bleibt, was eingestellt ist. Nur wenn Rohr, Toleranz oder Neigung sonst nicht hineinpassen, waechst es
+    so weit wie noetig - und geht beim Zurueckstellen wieder auf den Wunsch zurueck."""
+    for key, value in schritte:
+        vor, d = d, aendern(d, key, value)
+        if key in ('style', 'size'):
+            want = d['size']
+        if key in FORM:
+            if key == 'plate':                                   # eine dickere Platte aendert das Raster nie; Schuppen haben eine Grenze
+                d['size'] = vor['size']
+                d['plate'] = min(d['plate'], max_plate(d))
+            need = min_size(d)
+            if need is not None:
+                d['size'] = max(want, need)
+    return dict(d=d, want=want, need=min_size(d), top=max_plate(d))
+
+
+def auftrag(d, want, schritte):
+    """Im Hilfsprozess (hc.rechner): alles rechnen, was folgen und build danach brauchen -> Liste fuer uebernimm"""
+    _LAGE['spur'] = spur = {}
+    try:
+        _stufen(folgen(d, want, schritte)['d'], lambda q: _teile(q, True))
+    except ChainError:                                           # (die Meldung entsteht im Fenster noch einmal)
+        pass
+    finally:
+        _LAGE['spur'] = None
+    return [(art, key, v) for (art, key), v in spur.items() if art != 'keep']      # (den dicken Ring braucht nur, wer Glieder baut)
+
+
+def uebernimm(liste):
+    for art, key, v in liste:
+        _merke(art, key, lambda: v)
 
 
 def gap_of(bodies, search):
@@ -1089,10 +1238,9 @@ def gap_of(bodies, search):
 def make_obj(defn=None, name='Kettengeflecht', check=True):
     """Das Geflecht als EIN Netz-Objekt (alle Glieder lose darin), Unterseite auf z = 0, Mitte bei x = y = 0.
     check=False (nur fuer das Kachelbild): ohne die Messung der Mindestgroesse - dieselbe Form, aber viel schneller."""
-    from . import hollow as hw
     from . import scene as sc
     res = build(defn or DEFAULT, check)
-    o = sc.mesh_from_array(hw.arrays_of(res['mesh']), res['defn']['color'], name)
+    o = sc.mesh_from_array(res['netz'], res['defn']['color'], name)
     o.params = dict(o.params or {}, chain=json.dumps(res['defn']))   # als Text: Parameter muessen als Schluessel taugen
     o.pos = [0.0, 0.0, o.size[2] / 2.0]
     o.touch()

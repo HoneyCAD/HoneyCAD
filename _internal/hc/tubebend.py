@@ -20,7 +20,7 @@ import math
 BEND_MAX = 360.0
 TWIST_MAX = 720.0
 _CACHE = {}
-_CACHE_MAX = 400
+_CACHE_MAX = 4000
 
 IDENT = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
 
@@ -288,8 +288,8 @@ def bbox(p):
                     if q[i] > mx[i]:
                         mx[i] = q[i]
         r = (tuple(mn), tuple(mx))
-        if len(_CACHE) > _CACHE_MAX:
-            _CACHE.clear()
+        while len(_CACHE) >= _CACHE_MAX:                 # der aelteste weicht (0.191.0; vorher alle)
+            _CACHE.pop(next(iter(_CACHE)), None)
         _CACHE[k] = r
     return r
 

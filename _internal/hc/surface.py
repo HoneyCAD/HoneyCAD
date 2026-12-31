@@ -20,6 +20,8 @@ import math
 
 import numpy as np
 
+from . import npmesh
+
 # Muster: Schluessel -> (Name, Abstand mm, Tiefe mm, Richtung, Unterteilung je Abstand)
 PATTERNS = {
     'grooves': ('Rillen', 3.0, 0.6, 'in', 8),
@@ -63,7 +65,7 @@ SHARP_DEG = 32.0
 SPACING_MIN, SPACING_MAX = 0.5, 60.0
 DEPTH_MIN, DEPTH_MAX = 0.05, 6.0
 LAST = {}
-_CACHE = {}
+_CACHE = npmesh.Vorrat()
 _FLAT = [False]
 
 
@@ -720,10 +722,7 @@ def base_polys(o, base):
     except Exception as ex:   # noqa - lieber ohne Muster zeigen als abstuerzen
         LAST['error'] = repr(ex)
         return None
-    _CACHE[id(base)] = (key, base, m)
-    if len(_CACHE) > 12:
-        for k in list(_CACHE)[:4]:
-            _CACHE.pop(k, None)
+    _CACHE.merken(id(base), (key, base, m), m)
     return m
 
 
@@ -737,6 +736,7 @@ def part_arrays(o):
     plain = o.clone()                                    # derselbe Koerper, gleich unterteilt, aber ohne Relief
     plain.params = dict(o.params)
     plain.touch()
+    plain._netz = {}
     _CACHE.clear()
     _FLAT[0] = True
     try:

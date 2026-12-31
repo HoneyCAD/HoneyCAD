@@ -14,7 +14,7 @@ import time
 
 import numpy as np
 
-from . import csg
+from . import bigmesh, csg
 
 LAST = {}
 H_OUT = 0.35          # Schneidkoerper ragen so weit (x r) ueber die Flaechen hinaus
@@ -57,8 +57,8 @@ NEAR = 0.6            # x r: Abstand zu einer parallelen Kante der anderen Art, 
 class Mesh:
     def __init__(self, T):
         q = np.round(T.reshape(-1, 3) * 1e5).astype(np.int64)
-        u, inv = np.unique(q, axis=0, return_inverse=True)
-        self.V = u / 1e5
+        first, inv = bigmesh.uniq3(q)
+        self.V = q[first] / 1e5
         self.F = inv.reshape(-1, 3)
         N = np.cross(self.V[self.F[:, 1]] - self.V[self.F[:, 0]], self.V[self.F[:, 2]] - self.V[self.F[:, 0]])
         self.area2 = np.linalg.norm(N, axis=1)

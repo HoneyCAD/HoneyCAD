@@ -15,17 +15,16 @@ import numpy as np
 from . import flatbox as fb
 from . import hollow as hw
 from . import i18n
-from . import preview3d as p3
 from . import profiles as pr
+from . import rechner
 from . import scene as sc
 from .hollowmode import _ToolWin
 from .mechgen import _ch, _ck, _hd, _nt, _sl, tri_array
+from .negmoldmode import BLEIBT
 
 VIEWS = [('set', 'In der Wanne'), ('top', 'Von oben'), ('xray', 'X-Ray'), ('print', 'Zum Drucken'), ('back', 'Rückseite'), ('sil', 'Silikonform'),
          ('cast', 'Fertiger Guss')]
 ANGLES = {'set': (-18.0, 52.0), 'top': (0.0, 89.0), 'print': (-32.0, 40.0), 'back': (-32.0, 40.0), 'sil': (-18.0, 60.0), 'cast': (-18.0, 48.0)}
-C_CAST, C_SIL = '#ece7dc', '#8fc3e0'
-XRAY = 0.3
 
 _mold = lambda d: d['what'] == 'mold'     # noqa: E731
 _cut = lambda d: d['fill']     # noqa: E731
@@ -75,12 +74,12 @@ class FlatBoxMixin:
         self._fb_win = None
         self._fb_src = []                                        # Nummern der Figuren
         self._fb_set = None                                      # beim Bearbeiten: Kennung der vorhandenen Teile
-        self._fb_mc = {}                                         # (Nummer, Fassung) -> Netz der Figur
-        self._fb_memo = {}
+        self._fb_rech = None                                     # Hilfsprozess: rechnet Form und Vorschau (hc.flatbox.auftrag), das Fenster bleibt frei
+        self._fb_da = set()                                      # die Figuren (Nummer, Fassung), deren Dreiecke er schon hat
+        self._fb_ende = None                                     # after-Nummer: dann geht er zu
         self._fb_state = fb.norm({})
         self._fb_ver = None
         self._fb_applying = False
-        self._fb_bg = None
 
     def _fb_figs(self):
         by = {o.id: o for o in self.objs}
@@ -139,6 +138,11 @@ class FlatBoxMixin:
         for other, close in (('_mech_win', '_mech_close'), ('_sign_win', '_sign_close'), ('_chain_win', '_chain_close')):
             if getattr(self, other, None) is not None:
                 getattr(self, close)(keep=True)
+        if self._fb_ende is not None:
+            self.after_cancel(self._fb_ende)
+            self._fb_ende = None
+        if self._fb_rech is None:
+            self._fb_rech = rechner.Rechner('flatbox')
         self._fb_src = [o.id for o in figs]
         self._fb_set = info.get('set') if info else None
         self._fb_state = fb.norm(dict(info.get('defn') or {}) if info else self._fb_start(figs))
@@ -150,7 +154,7 @@ class FlatBoxMixin:
         t.help.configure(text='Die Figur wird an der breitesten Stelle geteilt: Vorn bleibt ihre echte Tiefe mit allen Feinheiten, hinten wird sie flach. '
                               'So ein Bild heißt Hochrelief.')
         self.b_mold.set_active(True)
-        t.preview_setup(VIEWS, self._flatbox_scene, cols=4, job=self._flatbox_job)
+        t.preview_setup(VIEWS, None, cols=4, job=self._flatbox_job)
         for key, b in t.pv['btn'].items():
             b._cmd = (lambda k=key: self._flatbox_look(k))
         t.pv['yaw'], t.pv['pitch'] = ANGLES['set']
@@ -187,98 +191,80 @@ class FlatBoxMixin:
         if t is None or self._fb_applying:
             return
         self._fb_win = None
-        self._fb_bg = t.preview_thread() or self._fb_bg          # rechnet die Vorschau noch: die naechste Rechnung wartet
+        self._fb_ende = self.after(BLEIBT, self._flatbox_schluss)
         self.b_mold.set_active(False)
         t.win.destroy()
 
+    def _flatbox_schluss(self):
+        self._fb_ende, rech, self._fb_rech, self._fb_da = None, self._fb_rech, None, set()
+        if rech is not None:
+            rech.zu()
+        fb.vergiss()
+
     # ------------------------------------------------------------ rechnen
-    def _fb_inputs(self, figs):
-        """Was die Rechnung im Hintergrund braucht, im Hauptfaden eingesammelt -> [(Name, Schluessel, Farbe, Dreiecke oder None)]"""
+    def _fb_inputs(self, figs, alle=False):
+        """Was die Rechnung braucht, im Hauptfaden eingesammelt -> [(Name, Schluessel, Farbe, Dreiecke, Figur)]. Dreiecke = None: der
+        Hilfsprozess hat sie schon (alle=True: immer dabei)"""
         out = []
         for o in figs:
             key = (o.id, o.version)
-            A = None if key in self._fb_mc else np.asarray(sc.world_tri_array(o)[0], dtype=np.float64)
-            out.append((o.name, key, o.color if isinstance(o.color, str) else fb.COL_FIG, A))
+            A = None if key in self._fb_da and not alle else self._fb_tris(o)
+            out.append((o.name, key, o.color if isinstance(o.color, str) else fb.COL_FIG, A, o))
         return out
 
-    def _fb_calc(self, inputs, st, bed):
-        """Im Hilfsfaden: Netze der Figuren (gemerkt) und die Form -> Ergebnis von flatbox.make"""
-        figs = []
-        for name, key, col, A in inputs:
-            if key not in self._fb_mc:
-                if len(self._fb_mc) > 24:
-                    self._fb_mc.clear()
-                try:
-                    self._fb_mc[key] = hw.manifold_from_tris(A)
-                except hw.HollowError:
-                    raise fb.FlatError(i18n.T('„%s“ ist nicht geschlossen. Schließe oder repariere die Figur zuerst.') % name)
-            figs.append((name, self._fb_mc[key], key, col))
-        return fb.make(figs, st, self._fb_memo, bed)
+    @staticmethod
+    def _fb_tris(o):
+        return np.asarray(sc.world_tri_array(o)[0], dtype=np.float64)
 
-    def _flatbox_scene(self):
-        work, finish = self._flatbox_job()
-        return finish(work())
+    def _fb_frage(self, t, was, figs, st, bed, mode='set'):
+        """Im Faden: Auftrag an den Hilfsprozess (hc.flatbox.auftrag) -> Antwort oder None, wenn das Fenster t inzwischen zu ist. figs =
+        Liste von _fb_inputs; danach ohne Dreiecke, er hat sie ja nun. Gibt es keinen Hilfsprozess, rechnet dieser Faden selbst."""
+        rech = self._fb_rech
+        while self._fb_win is t:
+            frage = (was, [q[:4] for q in figs], st, bed, i18n.LANG, mode)
+            try:
+                if rech is None:
+                    raise rechner.Keiner
+                q = rech.rechne(*frage)
+            except rechner.Keiner:
+                if self._fb_win is not t:
+                    return None
+                q = fb.auftrag(*frage)
+            if q.get('fehlt'):                                   # er ist neu gestartet und kennt die Figuren nicht mehr
+                figs[:] = [(n, k, c, self._fb_tris(o) if k in q['fehlt'] else A, o) for n, k, c, A, o in figs]
+                continue
+            if 'fehler' in q:
+                raise hw.HollowError(q['fehler'])
+            self._fb_da = {f[1] for f in figs}
+            figs[:] = [f[:3] + (None, f[4]) for f in figs]
+            return q
+        return None
 
     def _flatbox_job(self):
-        """Vorschau im Hintergrund wie bei der negativen Gussform -> (work, finish) fuer _ToolWin.preview_setup"""
+        """Vorschau im Hintergrund wie bei der negativen Gussform (0.191.0: im Hilfsprozess, Manifold hielt auch aus einem Faden das Fenster
+        an): zurueck kommen Zahlen und die Bild-Teile der gezeigten Ansicht, andere holt hol nach -> (work, finish) fuer _ToolWin.preview_setup"""
         figs = self._fb_figs()
         if not figs:
             raise hw.HollowError('Die Figur der Gussform fehlt.')
-        inputs, st, bed, t = self._fb_inputs(figs), dict(self._fb_state), self.plane, self._fb_win
-        mode = t.pv['mode'] if t is not None and t.pv is not None else None
-        prev = self._fb_bg
+        t, inputs, st, bed, szene = self._fb_win, self._fb_inputs(figs), dict(self._fb_state), self.plane, dict(cache={})
 
-        def work():
-            if prev is not None and prev.is_alive():
-                prev.join()
-            if self._fb_win is not t:
-                return None
-            try:
-                r = self._fb_calc(inputs, st, bed)
-            except fb.FlatError as ex:
-                raise hw.HollowError(str(ex))
-            build = self._flatbox_builder(r)
-            cache = {}
-            try:
-                cache[(mode, None)] = p3.items_of(build(mode, None), False)
-            except Exception:   # noqa - dann zeichnet die Vorschau sie selbst
-                cache = {}
-            return r, build, cache
+        def hole(sicht, fertig):
+            wie = szene['cache'].get(('top' if sicht[0] == 'set' else 'set', None)) if sicht[0] in ('set', 'top') else None
+            if wie is not None:                                  # „In der Wanne“ und „Von oben“ zeigen dasselbe
+                return None, lambda _q: fertig(dict(bild={sicht: wie}))
+            return (lambda: self._fb_frage(t, 'bild', inputs, st, bed, sicht[0])), fertig
 
-        def finish(res):
-            if res is None:
+        def dazu(q):                                             # andere Ansicht derselben Form
+            if q is not None:
+                szene['cache'].update(q['bild'])
+            return szene
+
+        def neu(q):
+            if q is None:
                 raise hw.HollowError('Die Figur der Gussform fehlt.')
-            r, build, cache = res
-            warn = '\n'.join('⚠ ' + n for n in r['notes'])
-            if self._fb_win is not None:
-                self.after_idle(lambda w=self._fb_win: w.error(warn) if w is self._fb_win else None)
-            return dict(build=build, info=self._flatbox_text(r), edges=False, cache=cache)
-        return work, finish
-
-    @staticmethod
-    def _flatbox_builder(r):
-        """-> build(Ansicht, _) = [(Netz, Farbe)] (ohne Tk, auch im Hilfsfaden)"""
-        memo = {}
-
-        def build(mode, _side):
-            parts = [(m, c) for _k, m, c, _n in r['parts']]
-            z = r['d']['floor'] if r['d']['what'] == 'mold' else 0.0
-            up = [(m.translate((0.0, 0.0, z)), c) for m, c in r['cast']]
-            if mode == 'back':                                   # umgedreht: Rueckseite mit der Tasche
-                return [(m.rotate((0.0, 180.0, 0.0)), c) for m, c in (parts[1:] or up)]
-            if r['sil'] is None or mode == 'print':
-                return parts
-            if mode == 'cast':
-                return [(m, C_CAST) for m, _c in up]
-            if mode == 'sil':
-                if 'sil' not in memo:
-                    memo['sil'] = r['sil']().rotate((0.0, 180.0, 0.0))        # die offene Seite nach oben
-                return [(memo['sil'], C_SIL)]
-            own = r['d']['join'] == 'pins'
-            if mode == 'xray':
-                return [(parts[0][0], parts[0][1], XRAY)] + (up if own else [])
-            return [parts[0]] + (up if own else [])
-        return build
+            szene.update(info=self._flatbox_text(q), hol=lambda sicht: hole(sicht, dazu), warn='\n'.join('⚠ ' + n for n in q['notes']))
+            return dazu(q)
+        return hole((t.pv['mode'], None), neu)
 
     @staticmethod
     def _flatbox_text(r):
@@ -376,22 +362,18 @@ class FlatBoxMixin:
         if busy.active():
             return None
         inputs, st, bed = self._fb_inputs(figs), dict(self._fb_state), self.plane
-        prev = (t.preview_thread() if t is not None else None) or self._fb_bg
         self.hint('Flache Gussform entsteht …')
         self.update_idletasks()
         t0 = time.time()
         box = dict(frac=0.05)
 
-        def work():
-            if prev is not None and prev.is_alive():
-                prev.join()
-            r_ = self._fb_calc(inputs, st, bed)
-            box['frac'] = 0.8
-            return r_, [tri_array(m) for _k, m, _c, _n in r_['parts']]
-        self._fb_applying, err, r, arrays = True, None, None, None
+        def work():                                              # eine laufende Vorschau rechnet der Hilfsprozess erst zu Ende
+            box['frac'] = 0.1
+            return self._fb_frage(t, 'teile', inputs, st, bed)
+        self._fb_applying, err, r = True, None, None
         try:
-            r, arrays = self._nm_run(work, box, 'Flache Gussform entsteht …')
-        except (fb.FlatError, hw.HollowError) as ex:
+            r = self._nm_run(work, box, 'Flache Gussform entsteht …')
+        except hw.HollowError as ex:
             err = str(ex)
         except Exception as ex:   # noqa
             err = i18n.T('Die Gussform ließ sich nicht machen (%s).') % (repr(ex)[:120])
@@ -402,7 +384,7 @@ class FlatBoxMixin:
             if t is not None:
                 t.error(i18n.T(err))
             return None
-        made = self.flatbox_add(figs, r, arrays)
+        made = self.flatbox_add(figs, r, r['arrays'])
         self._flatbox_close()
         self.sel = list(made)
         self._selection_changed()

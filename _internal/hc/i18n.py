@@ -331,7 +331,6 @@ EN = {
     'Bilder und Text (Anzeige, Symbole, Textobjekte).': 'Images and text (display, symbols, text objects).',
     'Mathe-Werkzeuge für Geometrie und Rundungen.': 'Maths tools for geometry and rounding.',
     'Erzeugt die glatten Oberflächen bei der Kantenabrundung.': 'Creates the smooth surfaces for edge rounding.',
-    'Beschleunigt die Rundung um ein Vielfaches (sonst Minuten statt Sekunden).': 'Speeds up rounding many times over (otherwise minutes instead of seconds).',
     'Schnelle, saubere Boolesche Operationen (Gruppieren, Löcher, Zusammenfügen) - auch bei 50+ Objekten.':
         'Fast, clean boolean operations (group, holes, merge) - even with 50+ objects.',
     'Grafikkarten-Anzeige (GPU): flüssiges Arbeiten mit sehr vielen Objekten.': 'Graphics card display (GPU): smooth work with very many objects.',
@@ -639,12 +638,17 @@ def _tr(s):
     return s
 
 
-def init(lang=None):
-    """Sprache festlegen (vor dem Anlegen der Oberflaeche) und - nur bei Nicht-Deutsch - tkinter einhaengen."""
+def setze(lang):
+    """Nur die Sprache von T (Hilfsprozess ohne Oberflaeche)"""
     global LANG, _active
-    LANG = lang if lang in LANGS else (saved_lang() or 'de')
+    LANG = lang
     _active = LANG != 'de'
     _cache.clear()
+
+
+def init(lang=None):
+    """Sprache festlegen (vor dem Anlegen der Oberflaeche) und - nur bei Nicht-Deutsch - tkinter einhaengen."""
+    setze(lang if lang in LANGS else (saved_lang() or 'de'))
     if _active:
         install()
     return LANG

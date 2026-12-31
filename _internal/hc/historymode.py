@@ -343,7 +343,7 @@ class HistoryMixin:
         # der Verlauf nahtlos weiter. Sonst (Projektdatei von anderswo gespeichert) beginnt mit dem Entwurf ein neuer Stand.
         sc.renumber(self.objs)
         last = recs[-1]['o']
-        mine = [hs.split(o) for o in self.objs] if len(last) == len(self.objs) else None
+        mine = hs.split_alle(self.objs) if len(last) == len(self.objs) else None
         if mine is not None and all(m[2] == it[3] and _same_light(m[0], it[2]) for m, it in zip(mine, last)):
             for o, m, it in zip(self.objs, mine, last):
                 o.id, o.version = it[0], it[1]
@@ -382,6 +382,22 @@ class HistoryMixin:
         self._hist_store, self._hist_loaded, self._hist_split, self._hist_rewrite = None, None, {}, False
         if hasattr(self, '_mem_trim_later'):
             self._mem_trim_later()                               # Netze des vorigen Projekts freigeben
+            self._teile_vergessen()
+
+    def _teile_vergessen(self):
+        """Werkzeug-Fenster des vorigen Projekts schliessen und ihre gemerkten Koerper vergessen: sie sind nach Nummer und Fassung des Teils
+        abgelegt, und die koennen in zwei Projekten gleich sein (die Gussform bekam dann die Figur des vorigen Projekts)"""
+        self._projekt = getattr(self, '_projekt', 0) + 1                                   # Fenster der Add-ons vergleichen sie (addons.AddonAPI.project)
+        for f in ('_hollow_close', '_lid_close', '_mold_close', '_negmold_close', '_flatbox_close', '_valve_close', '_stamp_close'):
+            getattr(self, f)()
+        for job, f in (('_nm_ende', '_nm_schluss'), ('_fb_ende', '_flatbox_schluss')):     # Hilfsprozesse, die noch auf das naechste Mal warten
+            if getattr(self, job, None) is not None:
+                self.after_cancel(getattr(self, job))
+                getattr(self, f)()
+        self.__dict__.setdefault('_ucache', {}).clear()
+        self._ugeo = self._ugruppen = self._mold_mc = self._valve_mc = self._nm_mc = self._nm_kgeo = self._nm_boxc = None
+        self._tf_surf = self._fil_surf = None
+        self._st_mc = {}
 
     def _hist_step_text(self, i, exact=True):
         """Beschreibung des Schritts, der zu Stand i fuehrte (i >= 1). Staende aus der Datei werden dafuer NICHT gebaut (seit

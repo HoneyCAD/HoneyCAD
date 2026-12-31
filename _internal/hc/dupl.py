@@ -18,7 +18,7 @@ import math
 
 import numpy as np
 
-from . import csg, scene as sc
+from . import bigmesh, csg, scene as sc
 from .geom import euler_from_matrix
 
 SIMP, FINE = 0.0002, 0.01   # beim Drehen: Punkte, die weniger als so viel (mm) ausmachen, fallen weg (vor / nach dem Zurueckbiegen)
@@ -112,10 +112,7 @@ def copies_lin(objs, v, n):
         for o in objs:
             c = o.clone(new_id=True)
             c.pos = [round(o.pos[i] + d[i], 6) + 0.0 for i in range(3)]
-            for key in ('aabb', 'aabb_lod'):                    # reines Verschieben: Huelle mitnehmen statt neu rechnen
-                ab = o._cache.get(key)
-                if ab:
-                    c._cache[key] = tuple(tuple(q[i] + d[i] for i in range(3)) for q in ab)
+            c._cache = o._huelle_mit(d)                         # reines Verschieben: Huelle mitnehmen statt neu rechnen
             out.append(c)
     return out
 
@@ -289,8 +286,7 @@ def split(A, ci, h, nn):
         cc = np.concatenate([ci[il]] * 3)
         a, b, cc = a[on], b[on], cc[on]
         if len(a):
-            _u, inv = np.unique(np.round(np.concatenate([a, b]) * 1e6).astype(np.int64), axis=0, return_inverse=True)
-            inv = inv.ravel().astype(np.int64)
+            inv = bigmesh.uniq3(np.round(np.concatenate([a, b]) * 1e6).astype(np.int64))[1]
             m = int(inv.max()) + 1
             f, r = inv[:len(a)] * m + inv[len(a):], inv[len(a):] * m + inv[:len(a)]
             keep = ~np.isin(f, r)

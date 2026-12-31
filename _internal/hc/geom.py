@@ -4,6 +4,8 @@
 """Vektor-/Matrixmathe und Grundkoerper-Netze (Einheitswuerfel [-0.5, 0.5]^3)."""
 import math
 
+from . import npmesh
+
 # ---------------------------------------------------------------- Vektoren
 
 
@@ -374,8 +376,7 @@ PARAM_SPECS = {
               ('tol', 'Toleranz (mm)', 0.0, 3.0, False), ('sides', 'Seiten', 3, 256, True)],
 }
 
-_MESH_CACHE = {}
-_CACHE_MAX = 600
+_MESH_CACHE = npmesh.Vorrat(2000000, schwach=True)
 
 
 def get_mesh(kind, params):
@@ -456,8 +457,5 @@ def get_mesh(kind, params):
         polys = mesh_text(p['text'], p.get('font', 'arial'), p.get('detail', 6))
     else:
         raise ValueError(kind)
-    m = [(poly, None) for poly in polys]
-    if len(_MESH_CACHE) > _CACHE_MAX:
-        _MESH_CACHE.clear()
-    _MESH_CACHE[key] = m
-    return m
+    m = npmesh.Netz((poly, None) for poly in polys)
+    return _MESH_CACHE.merken(key, m, m)

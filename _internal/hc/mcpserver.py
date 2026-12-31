@@ -21,6 +21,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from . import busy
 from .version import VERSION
 
 PROTOCOLS = ('2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05')
@@ -78,6 +79,10 @@ class MainThreadBridge:
 
     def _poll(self):
         self._job = None
+        if busy.active():                 # mitten in einer Rechnung (die Warteschleifen lassen Zeitgeber laufen): der Auftrag kommt danach dran
+            if not self._stopped:
+                self._job = self.root.after(self.poll_ms, self._poll)
+            return
         n = 0
         while n < 6:
             try:

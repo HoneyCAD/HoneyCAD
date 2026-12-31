@@ -212,9 +212,20 @@ def rests_on(L, d):
     return L if c.is_empty() else c
 
 
+def _falte(a, b):
+    """Faltung, nur die Stellen, an denen b ganz in a liegt: Zahl fuer Zahl wie scipy.signal.fftconvolve(a, b, mode='valid'), das aber erst
+    0.2 s lang Statistik und mehr laedt"""
+    from scipy import fft
+    s = [m + n - 1 for m, n in zip(a.shape, b.shape)]
+    f = [fft.next_fast_len(k, True) for k in s]
+    c = fft.irfftn(fft.rfftn(a, f) * fft.rfftn(b, f), f)[:s[0], :s[1]]
+    h, w = (m - n + 1 for m, n in zip(a.shape, b.shape))
+    j, i = (s[0] - h) // 2, (s[1] - w) // 2
+    return c[j:j + h, i:i + w]
+
+
 def best_shift(sh, d):
     """Lage der Schrift, in der jeder ihrer Buchstaben moeglichst viel Halt hat (gesucht rund um die uebliche Lage) -> (dx, dy)"""
-    from scipy.signal import fftconvolve
     L = rests_on(sh['L'], d)
     key = tuple(hash(np.round(np.concatenate(te.polys(c)), 3).tobytes()) for c in (L, sh['S']))
     if key in _shift:
@@ -245,7 +256,7 @@ def best_shift(sh, d):
         area = float(MG.sum())
         if area < 3:
             continue
-        C = fftconvolve(ML, MG[::-1, ::-1], mode='valid') / area                # C[j, i] = Anteil, wenn die Maske bei (i, j) beginnt
+        C = _falte(ML, MG[::-1, ::-1]) / area                # C[j, i] = Anteil, wenn die Maske bei (i, j) beginnt
         i = np.clip(np.round((g0[0] + DX - x0) / px).astype(int), 0, C.shape[1] - 1)
         j = np.clip(np.round((g0[1] + DY - y0) / px).astype(int), 0, C.shape[0] - 1)
         r = C[j, i]

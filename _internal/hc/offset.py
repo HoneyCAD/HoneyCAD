@@ -19,7 +19,7 @@ Feature-Preserving Offset Meshing" (arXiv 2412.15564): Versatz je Element, Selbs
        Gehrung versetzen (Clipper2, Gehrungsgrenze 2 wie dort ueblich), Hoehe oben und unten um d - exakt, schnell.
     b) sonst jeder Punkt so verschoben, dass jede anliegende Flaeche genau um d wandert (Gehrung: kleinste Fehlerquadrate
        ueber die Flaechennormalen, Laenge hoechstens 2 |d|). Ebene Flaechen und scharfe Kanten bleiben exakt.
-    c) Pruefung: verkehrte Dreiecke und Selbstueberschneidungen (numba, Gitter). Wo der Versatz sich selbst schneidet
+    c) Pruefung: verkehrte Dreiecke und Selbstueberschneidungen (Rust). Wo der Versatz sich selbst schneidet
        (enge Rillen, duenne Waende, feine Spitzen - z. B. viele Stellen an Evoli), bleibt das Netz am Original stehen und
        genau diese Flaechen werden mit einer kleinen Kugel (Minkowski-Huelle je Dreieck) vereinigt (+) bzw. abgezogen (-):
        exakt, robust, nur oertlich. Ergebnis immer ohne Selbstueberschneidung (geprueft).
@@ -36,18 +36,14 @@ import time
 
 import numpy as np
 
-from . import csg
+from . import bigmesh, csg, rustcore
 
 try:
     import manifold3d as mf
 except Exception:   # noqa
     mf = None
 
-try:
-    from numba import njit
-    HAVE_NUMBA = True
-except Exception:   # noqa - ohne numba: nur gerade Koerper und kleine Netze (ganze Minkowski-Rechnung)
-    HAVE_NUMBA = False
+KERN = rustcore.R if hasattr(rustcore.R, 'self_hits') else None      # ohne das Rust-Modul: nur gerade Koerper und kleine Netze (ganze Minkowski-Rechnung)
 
 DEFAULT_STEP = 0.15          # mm: Vorgabe im Feld bei jedem Programmstart (Nutzer 2026-12-23, vorher 0,12)
 STEP_MIN = 0.01              # mm: kleinster Wert im Feld (Nutzer 2026-12-25: "0.005mm wären unsinn"), darunter ein freundlicher Hinweis
@@ -59,7 +55,7 @@ GROUP = 256                  # Huellen raeumlich geordnet in Gruppen vereinigen 
 MAX_ROUNDS = 30
 MAX_HULLS = 150000           # mehr Problemflaechen: zu fein fuer diese Toleranz (Meldung statt minutenlang rechnen)
 PREVIEW_MAX = 3000           # beim Ziehen an Griffen: groessere Netze vorerst ohne Versatz (genau beim Loslassen)
-MINK_MAX_TRIS = 60000        # ohne numba: ganze Minkowski-Rechnung nur bis hier
+MINK_MAX_TRIS = 60000        # ohne Rust: ganze Minkowski-Rechnung nur bis hier
 LAST = dict(error='', info=None)
 FEATURE_KEYS = ('bends', 'twists', 'taper', 'ftwist', 'shear', 'slope', 'sdrop', 'narrow', 'surf', 'shell', 'tbend', 'rnd',
                 'rndx', 'rndg', 'offs', 'd0', 'sign', 'chain', 'mech', 'mech_c')
@@ -84,251 +80,53 @@ def _de(v, nd=2):
     return s.rstrip('.')
 
 
-# ------------------------------------------------------------------ numba: Selbstschnitte, naechstes Dreieck
-if HAVE_NUMBA:
-    @njit(cache=True)
-    def _orient(a0, a1, a2, b0, b1, b2, c0, c1, c2, d0, d1, d2):
-        ux, uy, uz = b0 - a0, b1 - a1, b2 - a2
-        vx, vy, vz = c0 - a0, c1 - a1, c2 - a2
-        wx, wy, wz = d0 - a0, d1 - a1, d2 - a2
-        return ux * (vy * wz - vz * wy) - uy * (vx * wz - vz * wx) + uz * (vx * wy - vy * wx)
-
-    @njit(cache=True)
-    def _seg_tri(V, p, q, a, b, c, eps):
-        """Durchstoesst die Strecke pq das Dreieck abc echt (nur Beruehren zaehlt nicht)?"""
-        s1 = _orient(V[a, 0], V[a, 1], V[a, 2], V[b, 0], V[b, 1], V[b, 2], V[c, 0], V[c, 1], V[c, 2], V[p, 0], V[p, 1], V[p, 2])
-        s2 = _orient(V[a, 0], V[a, 1], V[a, 2], V[b, 0], V[b, 1], V[b, 2], V[c, 0], V[c, 1], V[c, 2], V[q, 0], V[q, 1], V[q, 2])
-        if (s1 > -eps and s2 > -eps) or (s1 < eps and s2 < eps):
-            return False
-        t1 = _orient(V[p, 0], V[p, 1], V[p, 2], V[q, 0], V[q, 1], V[q, 2], V[a, 0], V[a, 1], V[a, 2], V[b, 0], V[b, 1], V[b, 2])
-        t2 = _orient(V[p, 0], V[p, 1], V[p, 2], V[q, 0], V[q, 1], V[q, 2], V[b, 0], V[b, 1], V[b, 2], V[c, 0], V[c, 1], V[c, 2])
-        t3 = _orient(V[p, 0], V[p, 1], V[p, 2], V[q, 0], V[q, 1], V[q, 2], V[c, 0], V[c, 1], V[c, 2], V[a, 0], V[a, 1], V[a, 2])
-        return (t1 > eps and t2 > eps and t3 > eps) or (t1 < -eps and t2 < -eps and t3 < -eps)
-
-    @njit(cache=True)
-    def _pair(V, T, i, j, eps):
-        a0, a1, a2 = T[i, 0], T[i, 1], T[i, 2]
-        b0, b1, b2 = T[j, 0], T[j, 1], T[j, 2]
-        sh = 0
-        if a0 == b0 or a0 == b1 or a0 == b2:
-            sh += 1
-        if a1 == b0 or a1 == b1 or a1 == b2:
-            sh += 1
-        if a2 == b0 or a2 == b1 or a2 == b2:
-            sh += 1
-        if sh >= 2:
-            return False                     # gemeinsame Kante: Falten zeigt die Pruefung auf verkehrte Dreiecke
-        for k in range(3):
-            p, q = T[i, k], T[i, (k + 1) % 3]
-            if sh == 1 and (p == b0 or p == b1 or p == b2 or q == b0 or q == b1 or q == b2):
-                continue                     # Kante an der gemeinsamen Ecke beruehrt das andere Dreieck immer
-            if _seg_tri(V, p, q, b0, b1, b2, eps):
-                return True
-        for k in range(3):
-            p, q = T[j, k], T[j, (k + 1) % 3]
-            if sh == 1 and (p == a0 or p == a1 or p == a2 or q == a0 or q == a1 or q == a2):
-                continue
-            if _seg_tri(V, p, q, a0, a1, a2, eps):
-                return True
-        return False
-
-    @njit(cache=True)
-    def _grid(V, T, h, pad):
-        m = T.shape[0]
-        lo = np.empty((m, 3))
-        hi = np.empty((m, 3))
-        for t in range(m):
-            for k in range(3):
-                lo[t, k] = min(V[T[t, 0], k], V[T[t, 1], k], V[T[t, 2], k])
-                hi[t, k] = max(V[T[t, 0], k], V[T[t, 1], k], V[T[t, 2], k])
-        g0 = np.empty(3)
-        n = np.empty(3, np.int64)
-        for k in range(3):
-            g0[k] = lo[:, k].min() - pad
-            n[k] = int((hi[:, k].max() + pad - g0[k]) / h) + 2
-        cnt = 0
-        for t in range(m):
-            c = 1
-            for k in range(3):
-                c *= int((hi[t, k] - g0[k]) / h) - int((lo[t, k] - g0[k]) / h) + 1
-            cnt += c
-        keys = np.empty(cnt, np.int64)
-        tri = np.empty(cnt, np.int64)
-        w = 0
-        for t in range(m):
-            i0 = int((lo[t, 0] - g0[0]) / h)
-            i1 = int((hi[t, 0] - g0[0]) / h)
-            j0 = int((lo[t, 1] - g0[1]) / h)
-            j1 = int((hi[t, 1] - g0[1]) / h)
-            k0 = int((lo[t, 2] - g0[2]) / h)
-            k1 = int((hi[t, 2] - g0[2]) / h)
-            for i in range(i0, i1 + 1):
-                for j in range(j0, j1 + 1):
-                    for k in range(k0, k1 + 1):
-                        keys[w] = i + n[0] * (j + n[1] * k)
-                        tri[w] = t
-                        w += 1
-        order = np.argsort(keys)
-        return lo, hi, g0, n, keys[order], tri[order]
-
-    @njit(cache=True)
-    def _self_hits(V, T, h, eps, maxout, act):
-        """Paare sich durchdringender Dreiecke (nicht benachbart) -> (Paare (k, 2), Anzahl). Nur Paare mit mindestens einem
-        Dreieck aus act (True) werden geprueft."""
-        lo, hi, g0, n, ks, ts = _grid(V, T, h, 0.0)
-        cnt = ks.shape[0]
-        out = np.empty((maxout, 2), np.int64)
-        no = 0
-        s = 0
-        while s < cnt:
-            e = s
-            key = ks[s]
-            while e < cnt and ks[e] == key:
-                e += 1
-            for a in range(s, e):
-                ta = ts[a]
-                for b in range(a + 1, e):
-                    tb = ts[b]
-                    if not act[ta] and not act[tb]:
-                        continue
-                    if (lo[ta, 0] > hi[tb, 0] or lo[tb, 0] > hi[ta, 0] or lo[ta, 1] > hi[tb, 1] or lo[tb, 1] > hi[ta, 1]
-                            or lo[ta, 2] > hi[tb, 2] or lo[tb, 2] > hi[ta, 2]):
-                        continue
-                    cx = int((max(lo[ta, 0], lo[tb, 0]) - g0[0]) / h)          # Paar nur in einer Zelle zaehlen
-                    cy = int((max(lo[ta, 1], lo[tb, 1]) - g0[1]) / h)
-                    cz = int((max(lo[ta, 2], lo[tb, 2]) - g0[2]) / h)
-                    if cx + n[0] * (cy + n[1] * cz) != key:
-                        continue
-                    if _pair(V, T, ta, tb, eps):
-                        if no < maxout:
-                            out[no, 0] = min(ta, tb)
-                            out[no, 1] = max(ta, tb)
-                        no += 1
-            s = e
-        return out[:min(no, maxout)], no
-
-    @njit(cache=True)
-    def _pt_tri(px, py, pz, ax, ay, az, bx, by, bz, cx, cy, cz):
-        """Quadrat des Abstands Punkt - Dreieck (Ericson, Real-Time Collision Detection 5.1.5)."""
-        abx, aby, abz = bx - ax, by - ay, bz - az
-        acx, acy, acz = cx - ax, cy - ay, cz - az
-        apx, apy, apz = px - ax, py - ay, pz - az
-        d1 = abx * apx + aby * apy + abz * apz
-        d2 = acx * apx + acy * apy + acz * apz
-        if d1 <= 0 and d2 <= 0:
-            return apx * apx + apy * apy + apz * apz
-        bpx, bpy, bpz = px - bx, py - by, pz - bz
-        d3 = abx * bpx + aby * bpy + abz * bpz
-        d4 = acx * bpx + acy * bpy + acz * bpz
-        if d3 >= 0 and d4 <= d3:
-            return bpx * bpx + bpy * bpy + bpz * bpz
-        vc = d1 * d4 - d3 * d2
-        if vc <= 0 and d1 >= 0 and d3 <= 0:
-            v = d1 / (d1 - d3) if d1 - d3 > 0 else 0.0
-            qx, qy, qz = ax + v * abx - px, ay + v * aby - py, az + v * abz - pz
-            return qx * qx + qy * qy + qz * qz
-        cpx, cpy, cpz = px - cx, py - cy, pz - cz
-        d5 = abx * cpx + aby * cpy + abz * cpz
-        d6 = acx * cpx + acy * cpy + acz * cpz
-        if d6 >= 0 and d5 <= d6:
-            return cpx * cpx + cpy * cpy + cpz * cpz
-        vb = d5 * d2 - d1 * d6
-        if vb <= 0 and d2 >= 0 and d6 <= 0:
-            w = d2 / (d2 - d6) if d2 - d6 > 0 else 0.0
-            qx, qy, qz = ax + w * acx - px, ay + w * acy - py, az + w * acz - pz
-            return qx * qx + qy * qy + qz * qz
-        va = d3 * d6 - d5 * d4
-        if va <= 0 and (d4 - d3) >= 0 and (d5 - d6) >= 0:
-            w = (d4 - d3) / ((d4 - d3) + (d5 - d6)) if (d4 - d3) + (d5 - d6) > 0 else 0.0
-            qx, qy, qz = bx + w * (cx - bx) - px, by + w * (cy - by) - py, bz + w * (cz - bz) - pz
-            return qx * qx + qy * qy + qz * qz
-        if va + vb + vc <= 0.0:                 # flaechenloses Dreieck: naechste Ecke (die Nachbarn decken die Strecke ab)
-            return min(apx * apx + apy * apy + apz * apz, bpx * bpx + bpy * bpy + bpz * bpz, cpx * cpx + cpy * cpy + cpz * cpz)
-        den = 1.0 / (va + vb + vc)
-        v = vb * den
-        w = vc * den
-        qx = ax + abx * v + acx * w - px
-        qy = ay + aby * v + acy * w - py
-        qz = az + abz * v + acz * w - pz
-        return qx * qx + qy * qy + qz * qz
-
-    @njit(cache=True)
-    def _nearest(P, V, T, h, rmax, ex):
-        """Je Punkt: Abstand zum Netz (hoechstens rmax) und Nummer des naechsten Dreiecks (-1: keins in rmax); das Dreieck
-        ex[q] zaehlt fuer Punkt q nicht (-1: keins ausgenommen)."""
-        lo, hi, g0, n, ks, ts = _grid(V, T, h, rmax)
-        cnt = ks.shape[0]
-        dist = np.empty(P.shape[0])
-        idx = np.empty(P.shape[0], np.int64)
-        for q in range(P.shape[0]):
-            best = rmax * rmax
-            bi = -1
-            # nur die Zellen, die die Kugel mit Radius rmax beruehrt (bei kleinem rmax meist eine einzige)
-            i0 = max(int((P[q, 0] - rmax - g0[0]) / h), 0)
-            i1 = min(int((P[q, 0] + rmax - g0[0]) / h), n[0] - 1)
-            j0 = max(int((P[q, 1] - rmax - g0[1]) / h), 0)
-            j1 = min(int((P[q, 1] + rmax - g0[1]) / h), n[1] - 1)
-            k0 = max(int((P[q, 2] - rmax - g0[2]) / h), 0)
-            k1 = min(int((P[q, 2] + rmax - g0[2]) / h), n[2] - 1)
-            for i in range(i0, i1 + 1):
-                for j in range(j0, j1 + 1):
-                    for k in range(k0, k1 + 1):
-                        key = i + n[0] * (j + n[1] * k)
-                        a = np.searchsorted(ks, key)
-                        while a < cnt and ks[a] == key:
-                            t = ts[a]
-                            if t == ex[q]:
-                                a += 1
-                                continue
-                            dd = _pt_tri(P[q, 0], P[q, 1], P[q, 2], V[T[t, 0], 0], V[T[t, 0], 1], V[T[t, 0], 2],
-                                         V[T[t, 1], 0], V[T[t, 1], 1], V[T[t, 1], 2], V[T[t, 2], 0], V[T[t, 2], 1], V[T[t, 2], 2])
-                            if dd < best:
-                                best = dd
-                                bi = t
-                            a += 1
-            dist[q] = math.sqrt(best)
-            idx[q] = bi
-        return dist, idx
+# ------------------------------------------------------------------ Selbstschnitte, naechstes Dreieck (Rust: rust/hc_rust/src/pairs.rs)
+def _netz(V, T):
+    return np.ascontiguousarray(V, dtype=np.float64), np.ascontiguousarray(T, dtype=np.int64).reshape(-1, 3)
 
 
-def _cell(V, T, pad=0.0):
-    """Zellgroesse des Suchgitters: etwa doppelte mittlere Kantenlaenge, aber so gross, dass alle Dreiecke zusammen hoechstens
-    ~8 Zellen je Dreieck belegen (sonst belegt eine einzige 20-mm-Flaeche neben 0,02-mm-Rundungsdreiecken Millionen Zellen -
-    Pyramide nach der Reparatur: die Pruefung hing)."""
-    if not len(T):
-        return 1.0
-    E = np.linalg.norm(V[T[:, 1]] - V[T[:, 0]], axis=1)
-    ext = float(np.max(V.max(0) - V.min(0))) if len(V) else 1.0
-    h = max(float(np.median(E)) * 2.0, ext / 400.0, 1e-4)
-    P = V[T]
-    span = P.max(1) - P.min(1) + 2.0 * pad                 # Huelle je Dreieck (k, 3)
-    budget = 8.0 * len(T) + 1e5                            # (span/h + 1)^3 ~ belegte Zellen je Dreieck, mindestens 1
-    for _ in range(40):
-        if float(np.prod(span / h + 1.0, axis=1).sum()) <= budget:
-            break
-        h *= 1.5
-    return h
+def _eps(V):
+    return 1e-13 * max(float(np.abs(V).max()) if len(V) else 0.0, 1e-3) ** 3
 
 
-def self_hits(V, T, maxout=200000, active=None):
-    """Selbstueberschneidungen eines geschlossenen Netzes -> (Paare (k, 2), Anzahl). Gemeinsame Kanten zaehlen nicht.
+def self_hits(V, T, active=None, eps=None):
+    """Selbstueberschneidungen eines geschlossenen Netzes -> (Paare (k, 2) aufsteigend, Anzahl). Gemeinsame Kanten zaehlen nicht.
     active: nur Paare pruefen, an denen eines dieser Dreiecke (bool je Dreieck) beteiligt ist."""
-    if not HAVE_NUMBA or len(T) < 2:
+    if KERN is None or len(T) < 2:
         return np.zeros((0, 2), np.int64), 0
-    V = np.ascontiguousarray(V, dtype=np.float64)
-    T = np.ascontiguousarray(T, dtype=np.int64)
-    act = np.ones(len(T), np.bool_) if active is None else np.ascontiguousarray(active, dtype=np.bool_)
-    scale = max(float(np.abs(V).max()), 1e-3)
-    return _self_hits(V, T, _cell(V, T), 1e-13 * scale ** 3, maxout, act)
+    V, T = _netz(V, T)
+    P = KERN.self_hits(V, T, _eps(V) if eps is None else eps, None if active is None else np.ascontiguousarray(active, dtype=np.bool_))
+    return P, len(P)
+
+
+class _Hits:
+    """Selbstueberschneidungen und umgeklappte Dreiecke eines Netzes, von dem sich Runde fuer Runde nur wenige Punkte bewegen: move
+    prueft nur die Dreiecke daran neu (dasselbe Ergebnis wie self_hits und _flipped fuer das ganze Netz).
+    W = Punkte jetzt, V0/N0/a0 = Vergleich fuer das Umklappen (_flipped)"""
+
+    def __init__(self, W, T, V0, N0, a0, active=None):
+        self.T, self.V0, self.N0, self.a0, self.W, self.eps = T, V0, N0, a0, W.copy(), _eps(W)
+        self.pairs = self_hits(W, T, active, self.eps)[0]
+        self.flip = np.zeros(len(T), bool)
+        self.flip[_flipped(V0, W, T, N0, a0)] = True
+
+    def move(self, W):
+        """-> (Paare, umgeklappte Dreiecke) mit den Punkten W"""
+        t = np.any(np.any(self.W != W, axis=1)[self.T], axis=1)
+        if t.any():
+            self.W, i = W.copy(), np.nonzero(t)[0]
+            P = self.pairs
+            self.pairs = np.concatenate([P[~(t[P[:, 0]] | t[P[:, 1]])], self_hits(W, self.T, t, self.eps)[0]])
+            self.flip[i] = False
+            self.flip[i[_flipped(self.V0, W, self.T[i], self.N0[i], self.a0[i])]] = True
+        return self.pairs, np.nonzero(self.flip)[0]
 
 
 def nearest(P, V, T, rmax, exclude=None):
     """-> (Abstand je Punkt (hoechstens rmax), naechstes Dreieck oder -1); exclude: je Punkt ein Dreieck, das nicht zaehlt."""
-    V = np.ascontiguousarray(V, dtype=np.float64)
-    T = np.ascontiguousarray(T, dtype=np.int64)
-    P = np.ascontiguousarray(P, dtype=np.float64).reshape(-1, 3)
-    ex = (np.full(len(P), -1, np.int64) if exclude is None else np.ascontiguousarray(exclude, dtype=np.int64))
-    return _nearest(P, V, T, max(_cell(V, T, rmax), rmax / 3.0), float(rmax), ex)
+    V, T = _netz(V, T)
+    return KERN.nearest(np.ascontiguousarray(P, dtype=np.float64).reshape(-1, 3), V, T, float(rmax),
+                        None if exclude is None else np.ascontiguousarray(exclude, dtype=np.int64))
 
 
 # ------------------------------------------------------------------ Netz-Hilfen
@@ -480,7 +278,7 @@ def _arrays(M):
         rep = np.arange(len(V))
         rep[np.asarray(mesh.merge_from_vert, dtype=np.int64)] = np.asarray(mesh.merge_to_vert, dtype=np.int64)
         T = rep[T]
-        used, T = np.unique(T, return_inverse=True)
+        used, _first, T = bigmesh.uniq(T.ravel())
         V = V[used]
         T = T.reshape(-1, 3)
     return V, T
@@ -489,8 +287,7 @@ def _arrays(M):
 def _weld(A):
     """Dreiecksfeld (n,3,3) -> (V, T) wie csg (Punkte auf 1e-5 mm zusammengelegt), Reihenfolge der Dreiecke bleibt."""
     pos = np.ascontiguousarray(A, dtype=np.float64).reshape(-1, 3)
-    q = np.round(pos * 1e5).astype(np.int64)
-    _u, first, inv = np.unique(q, axis=0, return_index=True, return_inverse=True)
+    first, inv = bigmesh.uniq3(np.round(pos * 1e5).astype(np.int64))
     return pos[first], inv.reshape(-1, 3).astype(np.int64)
 
 
@@ -604,10 +401,10 @@ def offset_vt(V, T, d, info=None, E=None):
     X, clamped = miter(V, T, d, with_clamp=True, D=E)
     D = V + X
     N0, a0 = _face_normals(V, T)
-    if not HAVE_NUMBA:
+    if KERN is None:
         M = _man(V, T)
         if len(T) > MINK_MAX_TRIS:
-            raise OffsetError('Für diese Form fehlt numba (Prüfung auf Überschneidungen).')
+            raise OffsetError('Für diese Form fehlt das Rust-Modul (Prüfung auf Überschneidungen).')
         K = mf.Manifold.hull_points(kernel_points(abs(d)) if E is None else
                                     np.concatenate([_kernel(d, E) + q for q in np.vstack([np.eye(3), -np.eye(3)]) * (1e-4 * abs(d))]))
         R = M.minkowski_sum(K) if d > 0 else M.minkowski_difference(K)
@@ -615,8 +412,9 @@ def offset_vt(V, T, d, info=None, E=None):
         Vr, Tr = _check_result(R, info)
         return Vr, Tr, False
     _tick(0.15, 'Toleranz: Überschneidungen werden gesucht ...')
-    fl = _flipped(V, D, T, N0, a0)
-    pairs, n = self_hits(D, T)
+    H = _Hits(D, T, V, N0, a0)
+    pairs, fl = H.pairs, np.nonzero(H.flip)[0]
+    n = len(pairs)
     # Punkte, deren Flaechen sich gegenseitig aufheben (Messerkanten, Wand an Wand): sie wuerden stehen bleiben -> Problemstelle
     weak = np.linalg.norm(X, axis=1) < 0.5 * abs(d) if E is None else np.zeros(len(V), bool)       # (mit E steckt das schon in clamped)
     # gekappte Spitzen (Gehrung laenger als 2 |d|, z. B. Pyramiden-/Kegelspitze): sonst kippten alle anliegenden Flaechen
@@ -637,7 +435,7 @@ def offset_vt(V, T, d, info=None, E=None):
     # Problemstellen: dort bleibt das Netz am Original, die Flaechen kommen per Minkowski-Huelle dazu (bzw. weg)
     bp, bn = self_hits(V, T)
     nT = np.int64(len(T))
-    base_keys = set((bp[:, 0] * nT + bp[:, 1]).tolist()) if bn else set()     # Paare, die schon im Original sich schneiden
+    base_keys = bp[:, 0] * nT + bp[:, 1]       # Paare, die schon im Original sich schneiden
     info['orig_hits'] = int(bn)
     bad = np.zeros(len(T), bool)
     bad[fl] = True
@@ -653,12 +451,11 @@ def offset_vt(V, T, d, info=None, E=None):
         pin = np.zeros(len(V), bool)
         pin[T[P].ravel()] = True
         Dp = np.where(pin[:, None], V, D)
-        fl2 = _flipped(V, Dp, T, N0, a0)
-        p2, n2 = self_hits(Dp, T)
+        p2, fl2 = H.move(Dp)
         nb = np.zeros(len(T), bool)
         nb[fl2] = True
-        if n2 and base_keys:
-            p2 = p2[~np.isin(p2[:, 0] * nT + p2[:, 1], np.fromiter(base_keys, np.int64))]
+        if len(p2) and len(base_keys):
+            p2 = p2[~np.isin(p2[:, 0] * nT + p2[:, 1], base_keys)]
         if len(p2):
             nb[p2.ravel()] = True
         info['rounds'] = rnd + 1
@@ -808,7 +605,7 @@ def _snap(Vr, Tr, V, T, d, kept, info):
     die kleine Kugel ist ein Vielflaechner (+-7,4 % von d) - so liegen die Punkte auf der echten, glatten Versatzflaeche statt
     auf Kugel-Facetten (sonst feine Knicke, die die Kantenlinien der Ansicht zeigen). Punkte des gehrungsversetzten Netzes
     bleiben, wo sie sind; was danach kippen oder sich schneiden wuerde, bleibt ebenfalls."""
-    if not HAVE_NUMBA or not len(Vr):
+    if KERN is None or not len(Vr):
         return Vr
     q = lambda P: np.ascontiguousarray(np.asarray(P, dtype=np.float32)).view(np.dtype((np.void, 12))).ravel()  # noqa: E731
     new = np.nonzero(~np.isin(q(Vr), q(kept)))[0]
@@ -832,14 +629,13 @@ def _snap(Vr, Tr, V, T, d, kept, info):
     moved = np.zeros(len(Vr), bool)
     moved[new[good]] = True
     act = np.any(moved[Tr], axis=1)                        # nur Dreiecke an verschobenen Punkten koennen neu kippen/schneiden
-    bp, bn = self_hits(Vr, Tr, active=act)                 # (schon vorhandene Beruehrungen der Boolean-Rechnung zaehlen nicht)
-    base = np.fromiter(set((bp[:, 0] * nT + bp[:, 1]).tolist()), np.int64) if bn else np.zeros(0, np.int64)
-    N0, a0 = _face_normals(Vr, Tr)
+    bp, _bn = self_hits(Vr, Tr, active=act)                # (schon vorhandene Beruehrungen der Boolean-Rechnung zaehlen nicht)
+    base = bp[:, 0] * nT + bp[:, 1]
+    H = _Hits(W, Tr, Vr, *_face_normals(Vr, Tr), active=act)
     hist = []
     for _ in range(40):                                    # Kippen oder Schneiden: diese Punkte nur ein Stueck (zuletzt gar nicht)
-        fl = _flipped(Vr, W, Tr, N0, a0)
-        pairs, n = self_hits(W, Tr, active=act)
-        if n:
+        pairs, fl = H.move(W)
+        if len(pairs):
             pairs = pairs[~np.isin(pairs[:, 0] * nT + pairs[:, 1], base)]
         hist.append((len(fl), len(pairs)))
         if not len(fl) and not len(pairs):
@@ -912,7 +708,7 @@ def _fill_cracks(M, info=None):
     V, T = _arrays(M)
     if not len(T):
         return M
-    if not HAVE_NUMBA:
+    if KERN is None:
         return M
     X = miter(V, T, 1.0)
     weak = np.linalg.norm(X, axis=1) < 0.5
@@ -1054,7 +850,7 @@ def offset_tris(A, d, cols=None):
             V0, T0 = _weld(A)
             keep = (T0[:, 0] != T0[:, 1]) & (T0[:, 1] != T0[:, 2]) & (T0[:, 0] != T0[:, 2])
             src = np.nonzero(keep)[0]
-            if HAVE_NUMBA:
+            if KERN is not None:
                 _dd, near = nearest(Ar.mean(1), V0, T0[keep], 3.0 * abs(d) + 0.05)
             else:
                 near = np.zeros(len(Ar), np.int64)
@@ -1148,7 +944,8 @@ def _round_ok(o, rec):
 def total(o):
     """Ganze Toleranz des Objekts: Aenderung der Masse in mm entlang X, Y, Z (Raum)"""
     t = [2.0 * (a + b) for a, b in zip(vec(o), in_size(o)[0])]
-    return [0.0 if abs(t[j]) < 1e-9 else t[j] for j in own_axes(o)]
+    t = [0.0 if abs(v) < 1e-9 else v for v in t]
+    return [t[j] for j in own_axes(o)] if any(t) else t
 
 
 def reset(o):
@@ -1193,8 +990,8 @@ def exact_size_kind(o, block=None):
 
 from collections import OrderedDict
 _CACHE = OrderedDict()      # (id(Netz), Groesse, d) -> (Netz, Ergebnis, Meldung); mehrere Objekte mit demselben Netz stoeren sich nicht
-CACHE_MAX = 48              # so viele bleiben immer ...
-CACHE_BYTES = 200 * 1024 * 1024      # ... mehr nur, solange sie zusammen nicht groesser sind
+CACHE_MAX = 4               # so viele bleiben immer (bis 0.190.1: 48 - bei grossen Figuren ueber 1 GB; jedes Objekt merkt sich seines selbst) ...
+CACHE_BYTES = 100 * 1024 * 1024      # ... mehr nur, solange sie zusammen nicht groesser sind
 HEAVY = 3000                # ab so vielen Dreiecken rechnet das Programm die Toleranz mit Fortschritt (ui._tol_prepare)
 _DISK = dict(on=True)
 _RUN = [0]                  # laeuft gerade eine Toleranz-Rechnung? (die Fortschrittsanzeige zeichnet zwischendurch neu)
@@ -1306,14 +1103,14 @@ def base_polys(o, base, strict=False):
     cols = npmesh.tri_colors(base)
     dk = None
     try:
-        from . import scene as sc
-        if _DISK['on'] and len(U0) > 20000:
+        from . import netzcache
+        if _DISK['on'] and len(U0) > HEAVY:                  # (30 bis 170 us je Dreieck: Neurechnen kostet mehr als eine Datei)
             dk = _disk_key(base, size, d)
-            hit = sc._gcache_get(dk)
+            hit = netzcache.get(dk)
             if hit is not None:
-                Ah, ci, cl = hit
-                rc = None if (len(cl) == 1 and cl[0] is None) else [cl[i] for i in ci.tolist()]
-                m = npmesh.LazyBase(Ah.astype(np.float32), rc)
+                V, T, ci, cl = hit
+                U = npmesh.corners(V, T)
+                m = npmesh.LazyBase(U) if cl == [None] else npmesh.LazyBase(U, ci=ci, pal=cl)
         if m is None:
             A = np.asarray(U0, dtype=np.float64).reshape(-1, 3, 3) * size
             _RUN[0] += 1
@@ -1331,12 +1128,8 @@ def base_polys(o, base, strict=False):
                 rcl = rc if rc is not None else [None] * len(U)
                 m = [([a, b, c_], col) for a, b, c_, col in zip(it, it, it, rcl)]
             if dk is not None:
-                if rc is None:
-                    sc._gcache_put(dk, U, np.zeros(len(U), dtype=np.int64), [None])
-                else:
-                    names = sorted(set(rc), key=lambda x: str(x))
-                    pos = {n: i for i, n in enumerate(names)}
-                    sc._gcache_put(dk, U, np.asarray([pos[x] for x in rc], dtype=np.int64), names)
+                fc = npmesh.face_colors(m)
+                netzcache.put(dk, *npmesh.indexed(U), *(fc if fc is not None else (None, [None])))
     except OffsetError as ex:
         msg = str(ex)
     except Exception as ex:   # noqa - lieber ohne Toleranz zeigen als abstuerzen
@@ -1350,7 +1143,7 @@ def base_polys(o, base, strict=False):
 
 def pending(o, limit=None):
     """Hat o eine Toleranz, deren Netz noch nicht berechnet ist, und ist das Netz gross (Rechnung dauert merklich)?"""
-    if abs(offs(o)) < 1e-12 or mf is None:
+    if o.params.get('offs') is None or mf is None or abs(offs(o)) < 1e-12:
         return False
     m = o._base_unoffset()
     if not m or len(m) <= (HEAVY if limit is None else limit):

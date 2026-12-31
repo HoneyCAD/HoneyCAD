@@ -21,6 +21,7 @@ import math
 
 import numpy as np
 
+from . import bigmesh
 from .auslauf import _Netz, _unit, _zuege
 
 GRUND = {'fail': ''}
@@ -328,8 +329,7 @@ def _zurueck(T, nah, weit):
     from scipy.sparse.csgraph import connected_components
     from scipy.spatial import cKDTree
     # (an einer Ecke fallen Tausende Punkte zusammen: erst gleiche auf einem Raster, dann nur noch deren Vertreter vergleichen)
-    _u, rep, inv = np.unique(np.round(W[li] / 1e-4).astype(np.int64), axis=0, return_index=True, return_inverse=True)
-    inv = np.asarray(inv).reshape(-1)
+    rep, inv = bigmesh.uniq3(np.round(W[li] / 1e-4).astype(np.int64))
     pr = cKDTree(W[li[rep]]).query_pairs(2e-4, output_type='ndarray')
     _c, lb = connected_components(coo_matrix((np.ones(len(pr)), (pr[:, 0], pr[:, 1])), shape=(len(rep), len(rep))), directed=False)
     erst = np.full(int(lb.max()) + 1, -1, dtype=np.int64)

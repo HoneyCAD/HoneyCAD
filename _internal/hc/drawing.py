@@ -15,12 +15,13 @@ import zlib
 
 import numpy as np
 
-from . import i18n, version
+from . import bigmesh, i18n, rustcore, version
 
 SHEETS = {'A4': (297.0, 210.0), 'A3': (420.0, 297.0)}          # Querformat, mm
 SCALES = [100, 50, 20, 10, 5, 2, 1, 0.5, 0.2, 0.1, 0.05, 0.02, 0.01, 0.005, 0.002, 0.001]
 SHARP_DEG = 22.0          # ab diesem Knick ist eine Kante eine Koerperkante
 RES = 1200                # Tiefenbild: Bildpunkte auf der laengeren Seite der Ansicht
+KERN = True               # Tiefenbild in Rust (False: numpy, zum Vergleichen)
 W_VIS, W_HID, W_THIN, W_FRAME = 0.5, 0.25, 0.18, 0.5           # Linienbreiten mm
 DASH = (2.2, 1.1)
 TXT = 3.5                 # Schrifthoehe Maßzahlen mm
@@ -78,9 +79,9 @@ def weld(P):
         return np.zeros((0, 3)), np.zeros((0, 3), dtype=np.int64)
     diag = float(np.linalg.norm(P.max(axis=0) - P.min(axis=0))) or 1.0
     q = np.round((P - P.min(axis=0)) / (diag * 1e-6)).astype(np.int64)
-    _, first, inv = np.unique(q, axis=0, return_index=True, return_inverse=True)
+    first, inv = bigmesh.uniq3(q)
     V = P[first]
-    T = np.asarray(inv).reshape(-1, 3)
+    T = inv.reshape(-1, 3)
     ok = (T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 0] != T[:, 2])
     T = T[ok]
     n = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]])
@@ -159,7 +160,10 @@ def topology(V, T):
 def _zbuffer(X, Y, Z, T, w, h):
     """Tiefenbild (groesser = naeher am Betrachter) durch dichtes Abtasten der Dreiecke. X, Y in Bildpunkten.
     Je Dreieck n Schritte entlang der laengsten Seite und m Schritte zur gegenueberliegenden Ecke hin (Faecher) - so kosten
-    lange schmale Dreiecke (Zylinderwand) nicht mehr als ihre Flaeche."""
+    lange schmale Dreiecke (Zylinderwand) nicht mehr als ihre Flaeche. Rust (tiefe.rs) rechnet dasselbe Bit fuer Bit."""
+    if KERN and hasattr(rustcore.R, 'tiefenbild'):
+        x, y, z = (np.ascontiguousarray(q, dtype=np.float64) for q in (X, Y, Z))
+        return rustcore.R.tiefenbild(x, y, z, np.ascontiguousarray(T, dtype=np.int64), w, h)
     buf = np.full(w * h, -np.inf, dtype=np.float32)
     P = np.stack([X[T], Y[T], Z[T]], axis=2)                  # (m, 3 Ecken, 3)
     l2 = np.stack([((P[:, (i + 1) % 3, :2] - P[:, i, :2]) ** 2).sum(1) for i in range(3)], axis=1)
@@ -170,13 +174,13 @@ def _zbuffer(X, Y, Z, T, w, h):
     ab, ac = B[:, :2] - A[:, :2], C[:, :2] - A[:, :2]
     hgt = np.abs(ab[:, 0] * ac[:, 1] - ab[:, 1] * ac[:, 0]) / np.maximum(L, 1e-9)
     keep = hgt > 0.05                                          # hochkant stehende Flaechen verdecken nichts
-    q = math.log(1.25)                                         # Schrittzahlen in Stufen von 25 % (wenig Ueberschuss)
-    ln = np.ceil(np.log(np.maximum(1.0, L / 0.7)) / q).astype(np.int64)
-    lm = np.ceil(np.log(np.maximum(1.0, hgt / 0.7)) / q).astype(np.int64)
+    g = np.cumprod(np.r_[1.0, np.full(79, 1.25)])              # Schrittzahlen in Stufen von 25 % (wenig Ueberschuss)
+    ln = np.searchsorted(g, np.maximum(1.0, L / 0.7))
+    lm = np.searchsorted(g, np.maximum(1.0, hgt / 0.7))
     code = ln * 256 + lm
     A, B, C = A.astype(np.float32), B.astype(np.float32), C.astype(np.float32)
     for cd in np.unique(code[keep]):
-        n, m = int(math.ceil(1.25 ** int(cd // 256) - 1e-9)), int(math.ceil(1.25 ** int(cd % 256) - 1e-9))
+        n, m = int(math.ceil(g[cd // 256] - 1e-9)), int(math.ceil(g[cd % 256] - 1e-9))
         idx = np.nonzero(keep & (code == cd))[0]
         s, t = np.meshgrid(np.arange(n + 1, dtype=np.float32) / n, np.arange(m + 1, dtype=np.float32) / m, indexing='ij')
         s, t = s.ravel()[None, :], t.ravel()[None, :]
@@ -269,21 +273,27 @@ def _chain(segs, tol):
     if not len(segs):
         return []
     q = np.round(segs / tol).astype(np.int64)
-    seen, pts, adj, pairs = set(), {}, {}, []
-    for (a, b), (ka, kb) in zip(segs.tolist(), q.tolist()):
-        ka, kb = tuple(ka), tuple(kb)
-        if ka == kb:
-            continue
-        kk = (ka, kb) if ka <= kb else (kb, ka)
-        if kk in seen:
-            continue
-        seen.add(kk)
-        pts.setdefault(ka, a)
-        pts.setdefault(kb, b)
-        i = len(pairs)
-        pairs.append((ka, kb))
-        adj.setdefault(ka, []).append(i)
-        adj.setdefault(kb, []).append(i)
+    ok = (q[:, 0] != q[:, 1]).any(1)
+    segs, q = segs[ok], q[ok]
+    if not len(segs):
+        return []
+    # Endpunkte nummerieren, doppelte Strecken weg (die erste bleibt), Nachbarn je Punkt (nur bei genau zwei geht es weiter)
+    q = q - q.min((0, 1))
+    _u, _first, nr = bigmesh.uniq((q[..., 0] * (int(q[..., 1].max()) + 1) + q[..., 1]).ravel())
+    nr = nr.reshape(-1, 2)
+    m = len(_u)
+    _u, first, _inv = bigmesh.uniq(nr.min(1) * m + nr.max(1))
+    first = np.sort(first)
+    nr, xy = nr[first], segs[first].reshape(-1, 2)
+    flach = nr.ravel()
+    _u, first = np.unique(flach, return_index=True)
+    pts = np.zeros((m, 2))
+    pts[_u] = xy[first]
+    grad = np.bincount(flach, minlength=m)
+    nach = np.argsort(flach, kind='stable') // 2
+    ab = np.cumsum(grad) - grad
+    n0, n1 = nach[np.minimum(ab, len(nach) - 1)].tolist(), nach[np.minimum(ab + 1, len(nach) - 1)].tolist()
+    pairs, pts, grad = nr.tolist(), pts.tolist(), grad.tolist()
     used = [False] * len(pairs)
     out = []
 
@@ -294,10 +304,9 @@ def _chain(segs, tol):
             a, b = pairs[i]
             nxt = b if a == frm else a
             line.append(nxt)
-            cand = adj[nxt]
-            if len(cand) != 2:
+            if grad[nxt] != 2:
                 return line
-            j = cand[0] if cand[1] == i else cand[1]
+            j = n0[nxt] if n1[nxt] == i else n1[nxt]
             if used[j]:
                 return line
             i, frm = j, nxt
@@ -308,9 +317,9 @@ def _chain(segs, tol):
                 continue
             a, b = pairs[i]
             if start:
-                if len(adj[a]) != 2:
+                if grad[a] != 2:
                     out.append(walk(i, a))
-                elif len(adj[b]) != 2:
+                elif grad[b] != 2:
                     out.append(walk(i, b))
             else:
                 out.append(walk(i, a))
@@ -386,23 +395,18 @@ def project(V, T, topo, view, hidden=True, res=RES):
     cnt = np.add.reduceat(seen.astype(np.int64), first) if len(first) else np.zeros(0, dtype=np.int64)
     A2, B2 = P0[:, :2], P1[:, :2]
     vis, hid = [A2[cnt == k], B2[cnt == k]], [A2[cnt == 0], B2[cnt == 0]]
-    va, vb, ha, hb = [], [], [], []
-    for e in np.nonzero((cnt > 0) & (cnt < k))[0]:            # teils verdeckt: in Stuecke teilen
-        f, n = int(first[e]), int(k[e])
-        fl = seen[f:f + n]
-        i0 = 0
-        for i in range(1, n + 1):
-            if i == n or fl[i] != fl[i0]:
-                pa = A2[e] + (i0 / n) * (B2[e] - A2[e])
-                pb = A2[e] + (i / n) * (B2[e] - A2[e])
-                (va if fl[i0] else ha).append(pa)
-                (vb if fl[i0] else hb).append(pb)
-                i0 = i
+    m = np.nonzero(((cnt > 0) & (cnt < k))[eid])[0]           # teils verdeckt: in Stuecke teilen, wo die Sicht wechselt
+    neu = np.ones(len(m) + 1, dtype=bool)
+    neu[1:-1] = (eid[m[1:]] != eid[m[:-1]]) | (seen[m[1:]] != seen[m[:-1]])
+    neu = np.nonzero(neu)[0]
+    i0, i1 = m[neu[:-1]], m[neu[1:] - 1]                       # erster und letzter Pruefpunkt jedes Stuecks
+    e, fl = eid[i0], seen[i0]
+    pa = A2[e] + (j[i0] / k[e])[:, None] * (B2[e] - A2[e])
+    pb = A2[e] + ((j[i1] + 1) / k[e])[:, None] * (B2[e] - A2[e])
+
     def pack(lst, xa, xb):
-        a_ = np.concatenate([lst[0], np.asarray(xa).reshape(-1, 2)])
-        b_ = np.concatenate([lst[1], np.asarray(xb).reshape(-1, 2)])
-        return (np.stack([a_, b_], axis=1) - 2.0) * px
-    sv, sh = pack(vis, va, vb), pack(hid, ha, hb)
+        return (np.stack([np.concatenate([lst[0], xa]), np.concatenate([lst[1], xb])], axis=1) - 2.0) * px
+    sv, sh = pack(vis, pa[fl], pb[fl]), pack(hid, pa[~fl], pb[~fl])
     tolc = ext * 2e-5
     sv, sh = merge_collinear(sv, sh if hidden else sh[:0], ext)
     vl = _chain(sv, tolc)

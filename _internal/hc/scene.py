@@ -6,9 +6,10 @@ import itertools
 import json
 import math
 import struct
+import sys
 import time
 
-from . import csg
+from . import csg, netzcache
 from .geom import (DEFAULT_PARAMS, euler_from_matrix, get_mesh, mat_mul, mat_T,
                    mat_trace, mat_vec, rot_matrix, axis_matrix, v_len)
 
@@ -447,29 +448,68 @@ class Obj:
                 return r
         return m
 
+    _netz = {}                                           # {Stufe: (Kennung, Netz)}; wird ersetzt, nie veraendert (Kopien teilen es sich)
+    _tolm = None                                         # dasselbe fuer die Toleranz (hc.offset)
+
+    def _gemerkt(self, stufe, ohne, rechne):
+        """Fertiges Netz einer Stufe am Objekt merken, solange Art, Grundnetz, Groesse und Einstellungen (ohne die Schluessel `ohne`)
+        gleich bleiben (0.191.0). rechne() -> (Netz, gelungen); nicht Gelungenes gilt nur bis zum naechsten touch().
+        Vorher lagen die Netze nur in gemeinsamen Zwischenspeichern mit 6 bis 64 Plaetzen: ab 65 verschieden gerundeten, 49 verformten oder
+        7 gebogenen Teilen in einer Szene rechnete jedes Bild alle neu"""
+        par, base, wrap = self.params, self.base, self.wrap and self.wrap['base']
+        for q in (self._netz.get(stufe), self._cache.get(stufe)):
+            if q is not None:
+                kind, size, voll, p, b, w = q[0]
+                if (b is base and w is wrap and kind == self.kind and size == tuple(self.size)
+                        and (voll == par or p == {k: v for k, v in par.items() if k not in ohne})):
+                    return q[1]
+        ken = self.kind, tuple(self.size), dict(par), {k: v for k, v in par.items() if k not in ohne}, base, wrap
+        m, gut = rechne()
+        r, f = sys.modules.get('hc.roundfeat'), sys.modules.get('hc.offset')      # (nicht laden: der Start braucht sie nicht)
+        if m and not (r and r.PREVIEW or f and f._RUN[0]):                        # keine Vorschauen vom Ziehen an Griffen merken
+            if gut:
+                self._netz = {**self._netz, stufe: (ken, m)}
+            else:
+                self._cache[stufe] = (ken, m)
+        return m
+
+    def _vergiss(self, stufe):
+        """Das Merkmal ist weg: sein Netz auch"""
+        if stufe in self._netz:
+            self._netz = {k: v for k, v in self._netz.items() if k != stufe}
+
     def _base_unoffset(self, stop=None):
         """Netz in Einheitskoordinaten mit allen Merkmalen ausser der Toleranz. stop = Schluessel eines Add-on-Merkmals:
         das Netz VOR diesem Merkmal (fuer die Vorschau im Fenster des Add-ons, seit 0.139.0)."""
+        p = self.params
+        if ADDON_FEATURES and any(p.get(k) for k in ADDON_FEATURES):
+            return self._base_merkmale(stop)[0]              # (Add-ons merken sich ihre Netze selbst)
+        if p.get('shell') or p.get('surf'):
+            return self._gemerkt('merkmale', ('offs', 'tolg'), self._base_merkmale)
+        self._vergiss('merkmale')
+        return self._base_formed()
+
+    def _base_merkmale(self, stop=None):
+        """-> (Netz, sind alle Merkmale darin?)"""
         m = self._base_formed()
+        gut = 'form' not in self._cache                      # (dort liegt eine misslungene Form, siehe _gemerkt: beim naechsten Mal neu versuchen)
         if self.params.get('shell') and m:
             # Aushoehlung als Merkmal: wird aus der Form in ihrer jetzigen Groesse neu gerechnet (Wand bleibt beim Skalieren gleich)
             from . import hollow
             r = hollow.base_polys(self, m)
-            if r is not None:
-                m = r
+            m, gut = (m, False) if r is None else (r, gut)
         if self.params.get('surf') and m:
             # Oberflaeche (Relief) auf dem fertigen Netz; beim Ziehen an Griffen ohne (schnell)
             from . import surface, roundfeat
             if not roundfeat.PREVIEW:
                 r = surface.base_polys(self, m)
-                if r is not None:
-                    m = r
+                m, gut = (m, False) if r is None else (r, gut)
         if ADDON_FEATURES and m:
             # Merkmale von Add-ons (seit 0.139.0, z. B. Wandloecher): wie Aushoehlung/Oberflaeche aus der Form in ihrer
             # jetzigen Groesse neu gerechnet - apply(obj, Einheits-Netz) -> neues Einheits-Netz oder None (dann ohne)
             for key, feat in list(ADDON_FEATURES.items()):
                 if key == stop:
-                    return m
+                    return m, gut
                 if self.params.get(key):
                     try:
                         r = feat['apply'](self, m)
@@ -477,43 +517,57 @@ class Obj:
                         r = None
                     if r is not None:
                         m = r
-        return m
+        return m, gut
 
     def _base_formed(self):
+        """Netz mit Rundung, Biegung und Verformung, ohne Aushoehlung, Oberflaeche, Add-on-Merkmale und Toleranz"""
+        formdeform = sys.modules.get('hc.formdeform')            # (je Bild und Teil mehrmals gefragt: ein Import kostet zehnmal so viel)
+        if formdeform is None:
+            from . import formdeform
+        fertig = self.base if self.kind in ('group', 'mesh') else self.wrap['base'] if self.wrap is not None else None
+        if fertig is not None and not formdeform.has_any(self.params):
+            self._vergiss('form')
+            return fertig
+        # Eine gerundete oder gefaste Form haengt auch an der Aushoehlung und an Merkmalen der Add-ons: roundfeat reicht sie an die Netzrundung weiter
+        ohne = ('surf', 'offs', 'tolg') + (() if self.params.get('rnd') or self.params.get('rnda') else ('shell', *ADDON_FEATURES))
+        return self._gemerkt('form', ohne, self._base_form)
+
+    def _base_form(self):
+        """-> (Netz, gelungen)"""
         from . import formdeform
         if formdeform.generic(self):
             # Gruppe, Netz, Text, Schraube: Verjuengung/Verdrehung/Neigung auf das fertige Netz (Farben bleiben)
-            plain = self._base_plain()
+            plain, gut = self._base_plain()
             if plain and formdeform.has_any(self.params):
                 m = formdeform.deform_generic(self, plain)
-                if m is not None:
-                    return m
-            return plain
+                return (plain, False) if m is None else (m, gut)
+            return plain, gut
         return self._base_plain()
 
     def _base_plain(self):
+        """-> (Netz, gelungen)"""
         if self.kind in ('group', 'mesh'):
-            return self.base
+            return self.base, True
         if self.wrap is not None:
-            return self.wrap['base']
+            return self.wrap['base'], True
         from . import formdeform
         if formdeform.needs(self):
             # Verjuengung/Verdrehung/Neigung bzw. Biegung + Kantenabrundung: gerade Form bauen, dann das Netz verformen
             m = formdeform.base_polys(self)
             if m is not None:
-                return m
+                return m, True
             plain = {k: v for k, v in self.params.items() if k not in formdeform.KEYS and k not in ('rnd', 'rnda', 'rndx')}
-            return get_mesh(self.kind, plain)
+            return get_mesh(self.kind, plain), False
         if self.params.get('rnd') or self.params.get('rnda'):
             # Kantenrundung als Merkmal (nicht destruktiv): aus der Grundform neu berechnet, siehe roundfeat
             from . import roundfeat
             m = roundfeat.base_polys(self)
             if m is not None:
-                return m
-            return get_mesh(self.kind, {k: v for k, v in self.params.items() if k not in ('rnd', 'rnda', 'rndx')})
+                return m, True
+            return get_mesh(self.kind, {k: v for k, v in self.params.items() if k not in ('rnd', 'rnda', 'rndx')}), False
         if any(k in self.params for k in formdeform.KEYS):          # neutrale Reste (z. B. bei Text/Schraube) nicht in den Netz-Cache
-            return get_mesh(self.kind, {k: v for k, v in self.params.items() if k not in formdeform.KEYS})
-        return get_mesh(self.kind, self.params)
+            return get_mesh(self.kind, {k: v for k, v in self.params.items() if k not in formdeform.KEYS}), True
+        return get_mesh(self.kind, self.params), True
 
     def rot_mat(self):
         return rot_matrix(*self.rot)
@@ -599,14 +653,19 @@ class Obj:
         self._cache['lod'] = out
         return out
 
+    def _huelle_mit(self, d=(0.0, 0.0, 0.0)):
+        """Huelle, Umriss und Schatten (soweit schon berechnet), um d verschoben: fuer Aenderungen, bei denen die Form gleich bleibt"""
+        ab, h = self._cache.get('aabb'), self._cache.get('hullxy')
+        keep = {k: self._cache[k] for k in ('xyform', 'sil') if k in self._cache}
+        if ab:
+            keep['aabb'] = tuple(tuple(q[i] + d[i] for i in range(3)) for q in ab)
+        if h is not None:
+            keep['hullxy'] = h + d[:2] if len(h) else h
+        return keep
+
     def translate(self, dx, dy, dz):
         """Reines Verschieben: schnelle Caches werden mitgefuehrt statt neu berechnet."""
-        keep = {}
-        for k in ('aabb', 'aabb_lod'):
-            ab = self._cache.get(k)
-            if ab:
-                keep[k] = ((ab[0][0] + dx, ab[0][1] + dy, ab[0][2] + dz),
-                           (ab[1][0] + dx, ab[1][1] + dy, ab[1][2] + dz))
+        keep = self._huelle_mit((dx, dy, dz))
         lod = self._cache.get('lod')
         if lod:
             keep['lod'] = [((a[0] + dx, a[1] + dy, a[2] + dz), (b[0] + dx, b[1] + dy, b[2] + dz),
@@ -679,37 +738,15 @@ class Obj:
             return c
         from . import npmesh
         base = self.base_polys()
+        s = [self.size[i] * self.flip[i] for i in range(3)]
         if len(base) > AABB_NP_MIN:
-            # Huelle ueber die konvexe Huelle des Einheitsnetzes (numpy, je Netz einmal): Millisekunden statt alle Weltpolygone in
-            # Python - auch fuer feine Grundformen (Kugel Detail 64), die beim Ziehen sonst je Bild neu umgerechnet wuerden
-            r = npmesh.world_aabb(base, self.rot_mat(), [self.size[i] * self.flip[i] for i in range(3)], self.pos)
-            self._cache['aabb'] = r
-            return r
-        if FAST and self.is_heavy():
-            c = self._cache.get('aabb_lod')
-            if c is None:
-                mn = [1e18] * 3
-                mx = [-1e18] * 3
-                for tri in self.lod_tris():
-                    for p in tri[:3]:
-                        for i in range(3):
-                            if p[i] < mn[i]:
-                                mn[i] = p[i]
-                            if p[i] > mx[i]:
-                                mx[i] = p[i]
-                c = (tuple(mn), tuple(mx))
-                self._cache['aabb_lod'] = c
-            return c
-        mn = [1e18] * 3
-        mx = [-1e18] * 3
-        for pts, _ in self.world_polys():
-            for p in pts:
-                for i in range(3):
-                    if p[i] < mn[i]:
-                        mn[i] = p[i]
-                    if p[i] > mx[i]:
-                        mx[i] = p[i]
-        r = (tuple(mn), tuple(mx))
+            # Huelle aus dem Feld des Einheitsnetzes: unter einer Millisekunde statt alle Weltpolygone in Python - auch fuer feine
+            # Grundformen (Kugel Detail 64), die beim Ziehen sonst je Bild neu umgerechnet wuerden
+            r = npmesh.world_aabb(base, self.rot_mat(), s, self.pos)
+        elif len(base):                                      # (0.191.0: 5 bis 15 statt bis 300 Mikrosekunden - 1500 Teile auf einmal drehen)
+            r = npmesh.klein_aabb(base, self.rot_mat() if any(self.rot) else None, s, self.pos)
+        else:
+            r = (1e18,) * 3, (-1e18,) * 3
         self._cache['aabb'] = r
         return r
 
@@ -717,12 +754,16 @@ class Obj:
         self.color = col
         if self.kind in ('group', 'mesh'):
             from . import npmesh
-            if npmesh.is_lazy(self.base):              # grosses Netz: Feld behalten (frueher Python-Liste je Dreieck: 1,8 s bei 400 000)
-                self.base = npmesh.LazyBase(npmesh.tri_array(self.base))
-            else:
-                self.base = [(v, col) for v, _ in self.base]
+            if npmesh._arr_ok(self.base):              # grosses Netz: Feld behalten (frueher Python-Liste je Dreieck: 1,8 s bei 400 000)
+                if npmesh.colored(self.base):          # ohne eigene Farben gilt schon die Objektfarbe: dasselbe Netz, nichts neu rechnen (0.191.0)
+                    self.base = npmesh.LazyBase(self.base._U)
+            elif any(c is not None for _v, c in self.base):
+                self.base = [(v, None) for v, _c in self.base]
             self.recolor = col
+        lage, huelle = (*self.pos, *self.size, *self.rot), self._huelle_mit()
         self.touch()
+        if lage == (*self.pos, *self.size, *self.rot):       # nur die Farbe ist neu
+            self._cache.update(huelle)
 
     # ---- Kopieren
     def clone(self, new_id=False):
@@ -755,6 +796,7 @@ class Obj:
         o.wrap = dict(self.wrap, straight=dict(self.wrap['straight'])) if self.wrap else None
         o.recon = getattr(self, 'recon', None)
         o._cache = self._cache if not new_id else {}
+        o._netz, o._tolm = self._netz, self._tolm
         o._pc = None
         o.version = self.version if not new_id else next(_versions)
         if not new_id:
@@ -857,115 +899,65 @@ class Obj:
                 o._rg = rg
                 o.base = base_from_arrays(rg[0], rg[1], rg[2], o.c0, o.s0)
             else:
-                gk = None if o.params.get('rndg') else _gcache_key(d)
-                hit = _gcache_get(gk) if gk else None
-                if hit is not None:                         # Netz vom letzten Oeffnen (seit 0.112.6): nicht neu verschneiden
-                    o.base = base_from_arrays(hit[0], hit[1], hit[2], o.c0, o.s0)
+                gk = None if o.params.get('rndg') else gruppen_schluessel(d)
+                r = netzcache.kurz_get(gk) if gk else None  # Netz vom letzten Oeffnen (seit 0.112.6): nicht neu verschneiden
+                if r is None:
+                    r = evaluate_netz(o.children, gk)
+                if r is None:
+                    polys, _ = evaluate(o.children)
+                    o.base = _normalize_base(polys, o.c0, o.s0)
+                elif o.params.get('rndg'):
+                    k = [abs(o.size[i]) / max(o.s0[i], 1e-9) for i in range(3)]
+                    A, ci = _group_round(o, r[0].astype('f8')[r[1]], r[2], r[3], k)
+                    o.base = base_from_arrays(A, ci, r[3], o.c0, o.s0)
                 else:
-                    r = evaluate_arrays(o.children)
-                    if r is not None:
-                        A, ci = r[0], r[1]
-                        if o.params.get('rndg'):
-                            k = [abs(o.size[i]) / max(o.s0[i], 1e-9) for i in range(3)]
-                            A, ci = _group_round(o, A, ci, r[2], k)
-                        o.base = base_from_arrays(A, ci, r[2], o.c0, o.s0)
-                        if gk:
-                            _gcache_put(gk, A, ci, r[2])
-                    else:
-                        polys, _ = evaluate(o.children)
-                        o.base = _normalize_base(polys, o.c0, o.s0)
+                    o.base = base_from_netz(*r[:4], o.c0, o.s0)
             if d.get('recolor'):
                 o.set_color(d['recolor'])
         return o
 
 
-# ---------------------------------------------------------------- Netze von Gruppen zwischenspeichern (seit 0.112.6)
-# Eine Gruppe steht in der Projektdatei nur mit ihren Teilen; beim Oeffnen wurde sie jedes Mal neu verschnitten (dazu gerundete Teile
-# neu gerundet) - gemessen 3,6 s von 4,4 s beim Oeffnen eines Nutzerprojekts. Jetzt liegt das fertige Netz in gruppen.cache (Ordner
-# neben den Einstellungen), Schluessel = Inhalt der Gruppe (Teile, Huelle, Einstellungen - nicht ihre eigene Lage/Farbe) + Stand
-# der Form-Dateien (thumbcache.stand). Aendert sich eines davon, wird neu verschnitten. Auch der Verlauf profitiert (gleiche Gruppen).
-GROUP_CACHE_MAX = 400 * 1024 * 1024        # Bytes; aelteste Eintraege fallen zuerst weg
-_GC = {}
+# ---------------------------------------------------------------- Netze von Gruppen zwischenspeichern (seit 0.112.6, hc/netzcache.py)
 _GC_LIGHT = ('name', 'pos', 'size', 'rot', 'flip', 'color', 'hole', 'hidden', 'locked', 'recolor')
 
 
-def _gcache_dir():
-    d = _GC.get('dir')
-    if d is None:
-        import os
-        import sys
-        app = os.path.dirname(sys.executable) if getattr(sys, 'frozen', False) else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        sf = os.environ.get('HC_SETTINGS') or os.path.join(app, 'einstellungen.json')
-        d = _GC['dir'] = os.path.join(os.path.dirname(sf), 'gruppen.cache')
-    return d
+def _kurz(v):
+    """Beschreibung eines Objekts, grosse Netztexte darin durch ihren Fingerabdruck ersetzt"""
+    from . import bigtext
+    if type(v) is dict:
+        return {k: ('#' + bigtext.abdruck(x) if k in bigtext.FELDER and type(x) in (str, bigtext.Lang, bigtext.Big) and len(x) >= bigtext.LANG else
+                    _kurz(x) if type(x) in (dict, list) else str(x) if type(x) is bigtext.Big else x) for k, x in v.items()}
+    if type(v) is list and v and type(v[0]) in (dict, list):
+        return [_kurz(x) for x in v]
+    return v
 
 
 def _gcache_key(d):
+    """Kurzer Schluessel einer Gruppe: ihr Inhalt (Teile, Huelle, Einstellungen - nicht ihre eigene Lage/Farbe) + Stand der Form-Dateien"""
     import hashlib
-    import os
-    if os.environ.get('HC_NO_GROUP_CACHE') == '1':
+    if netzcache.aus():
         return None
     try:
         from . import thumbcache
-        core = {k: v for k, v in d.items() if k not in _GC_LIGHT}
-        h = hashlib.sha1(('gruppe1 ' + thumbcache.stand()).encode('utf-8'))
+        core = _kurz({k: v for k, v in d.items() if k not in _GC_LIGHT})
+        h = hashlib.sha1(('gruppe2 ' + thumbcache.stand()).encode('utf-8'))
         h.update(json.dumps(core, sort_keys=True, separators=(',', ':')).encode('utf-8'))
         return h.hexdigest()
     except Exception:  # noqa
         return None
 
 
-def _gcache_get(key):
-    """-> (A (n,3,3) float64, Farbindex (n,), Farben) oder None"""
-    import os
-    import numpy as np
-    p = os.path.join(_gcache_dir(), key + '.bin')
-    try:
-        with open(p, 'rb') as f:
-            raw = f.read()
-        if raw[:4] != b'HCG1':
-            return None
-        n_h = struct.unpack('<I', raw[4:8])[0]
-        hd = json.loads(raw[8:8 + n_h].decode('utf-8'))
-        n = int(hd['n'])
-        o = 8 + n_h
-        A = np.frombuffer(raw, dtype='<f4', count=n * 9, offset=o).astype(np.float64).reshape(n, 3, 3)
-        ci = np.frombuffer(raw, dtype='<i4', count=n, offset=o + n * 36).astype(np.int64)
-        try:
-            os.utime(p, None)                       # zuletzt benutzt (Aufraeumen nach Alter)
-        except OSError:
-            pass
-        return A, ci, hd['colors']
-    except (OSError, ValueError, KeyError, struct.error):
-        return None
+_SCHLUESSEL = {}           # waehrend ein Projekt gelesen wird: id(Beschreibung einer Gruppe) -> kurzer Schluessel
 
 
-def _gcache_put(key, A, ci, colors):
-    import os
-    import numpy as np
-    try:
-        d = _gcache_dir()
-        os.makedirs(d, exist_ok=True)
-        A = np.ascontiguousarray(np.asarray(A, dtype='<f4').reshape(-1, 9))
-        ci = np.ascontiguousarray(np.asarray(ci, dtype='<i4').reshape(-1))
-        hd = json.dumps({'n': int(len(A)), 'colors': list(colors)}).encode('utf-8')
-        p = os.path.join(d, key + '.bin')
-        tmp = p + '.neu'
-        with open(tmp, 'wb') as f:
-            f.write(b'HCG1' + struct.pack('<I', len(hd)) + hd)
-            f.write(A.tobytes())
-            f.write(ci.tobytes())
-        os.replace(tmp, p)
-        files = [os.path.join(d, n) for n in os.listdir(d) if n.endswith('.bin')]
-        total = sum(os.path.getsize(f) for f in files)
-        if total > GROUP_CACHE_MAX:                 # aelteste zuerst weg
-            for f in sorted(files, key=os.path.getmtime):
-                if total <= GROUP_CACHE_MAX * 0.8 or f == p:
-                    break
-                total -= os.path.getsize(f)
-                os.remove(f)
-    except Exception:  # noqa - ohne Zwischenspeicher geht es auch
-        pass
+def gruppen_schluessel(d):
+    """_gcache_key; beim Lesen eines Projekts jede Gruppe nur einmal (load_scene)"""
+    k = _SCHLUESSEL.get(id(d))
+    if k is None:
+        k = _gcache_key(d)
+        if 'liest' in _SCHLUESSEL:
+            _SCHLUESSEL[id(d)] = k
+    return k
 
 
 def _subdiv(a, b, c, col, out, t2):
@@ -1048,24 +1040,36 @@ NP_CSG_MIN = 3000          # ab dieser Flaechenzahl je Objekt: Dreiecke direkt a
 def world_tri_array(o):
     """Dreiecke eines Objekts in Weltkoordinaten (mm) fuer CSG: (A (T,3,3) float64, Farben je Dreieck (Liste) oder eine Farbe).
     Grosse Netze/Gruppen ueber das numpy-Feld (npmesh), kleine Formen ueber die Polygonliste."""
-    import numpy as np
-    base = o.base_polys()
-    special = (o.kind == 'mesh' and o.fillet_src is not None and o.fillet_state is not None
-               and o.fillet_steps > CSG_ROUND_STEPS and not o.params.get('offs'))
-    if o.kind in ('mesh', 'group') and len(base) >= NP_CSG_MIN and not special:
+    A, cols = _world_tris(o)
+    if isinstance(cols, tuple):
         from . import npmesh
-        U = npmesh.tri_array(base).astype(np.float64)
-        s = np.asarray([o.size[i] * o.flip[i] for i in range(3)], dtype=np.float64)
-        R = np.asarray(o.rot_mat(), dtype=np.float64)
-        A = (U * s) @ R.T + np.asarray(o.pos, dtype=np.float64)
-        if o.flip[0] * o.flip[1] * o.flip[2] < 0:
-            A = A[:, ::-1]                                  # gespiegelt: Umlaufsinn umkehren (wie world_polys)
-        cols = npmesh.tri_colors(base)
-        if cols is not None:
-            cols = [c or o.color for c in cols]
-            if len(cols) != len(A) or all(c == o.color for c in cols):
-                cols = None
-        return A, (cols if cols is not None else o.color)
+        cols = npmesh.color_list(*cols)
+    return A, cols
+
+
+def big_field(o):
+    """Grosses Netz, dessen Dreiecke fuer Rechnungen direkt aus seinem numpy-Feld kommen (nicht: fein gerundet, siehe csg_world_polys)"""
+    return o.kind in ('mesh', 'group') and len(o.base_polys()) >= NP_CSG_MIN and not (
+        o.kind == 'mesh' and o.fillet_src is not None and o.fillet_state is not None and o.fillet_steps > CSG_ROUND_STEPS and not o.params.get('offs'))
+
+
+def field_colors(o, n):
+    """Farben der n Dreiecke eines grossen Netzes: (Nummer je Dreieck, Farben) oder None = alles in o.color"""
+    from . import npmesh
+    fc = npmesh.face_colors(o.base_polys())
+    if fc is None or len(fc[0]) != n or all((c or o.color) == o.color for c in fc[1]):
+        return None
+    return fc[0], [c or o.color for c in fc[1]]
+
+
+def _world_tris(o):
+    """wie world_tri_array; mehrere Farben eines grossen Netzes als (Nummer je Dreieck, Farben) statt als Liste"""
+    import numpy as np
+    if big_field(o):
+        from . import meshio
+        A = meshio.world(o, datei=True)
+        fc = field_colors(o, len(A))
+        return A, (fc if fc is not None else o.color)
     tris, cols = [], []
     for pts, col in csg_world_polys(o):
         a = pts[0]
@@ -1079,19 +1083,41 @@ def world_tri_array(o):
 
 def evaluate_arrays(members):
     """Vereinigung/Differenz komplett mit numpy-Feldern -> (A (M,3,3), Farbindex je Dreieck, Farben, nur_loecher) oder None."""
+    r = evaluate_netz(members)
+    return None if r is None else (r[0].astype('f8')[r[1]], *r[2:])
+
+
+MERKEN_AB = 50000          # Dreiecke: ab hier lohnt es sich nachzusehen, ob dieselben Teile schon einmal verschnitten wurden
+MERKEN_S = 0.7             # s: ab dieser Rechenzeit kommt auch das Netz einer eben erst gemachten Gruppe auf die Platte
+
+
+NEBENHER = [None]          # vom Fenster gesetzt: fn(Name, Koerper, Loecher, Farben) laesst eine lange Rechnung im Hilfsprozess laufen (hc.vorab)
+
+
+def evaluate_netz(members, merken=None):
+    """wie evaluate_arrays -> (Punkte (K,3) float32, Nummern (M,3), Farbindex je Dreieck, Farben, nur_loecher) oder None.
+    merken = kurzer Schluessel der Gruppe (_gcache_key): dasselbe schon einmal Verschnittene kommt vom Zwischenspeicher"""
+    r = _verschneide(members, merken)
+    return None if r is None else r[:5]
+
+
+def _verschneide(members, merken=None):
+    """evaluate_netz, dazu der Name des Netzes im Zwischenspeicher (None: nicht dort)"""
     import numpy as np
     if not csg.HAVE_MANIFOLD:
         return None
     solids, holes, colidx = [], [], {}
     first = next((o.color for o in members if not o.hole), None)
     for o in members:
-        A, cols = world_tri_array(o)
+        A, cols = _world_tris(o)
         if not len(A):
             continue
         if o.hole and first is not None:
             cols = first                                    # Schnittflaechen erhalten die Farbe des ersten Koerpers
         if isinstance(cols, str):
             ci = np.full(len(A), colidx.setdefault(cols, len(colidx)), dtype=np.int64)
+        elif isinstance(cols, tuple):
+            ci = np.asarray([colidx.setdefault(c, len(colidx)) for c in cols[1]], dtype=np.int64)[cols[0]]
         else:
             ci = np.asarray([colidx.setdefault(c, len(colidx)) for c in cols], dtype=np.int64)
         (holes if o.hole else solids).append((A, ci))
@@ -1100,15 +1126,75 @@ def evaluate_arrays(members):
     only_holes = not solids
     if only_holes:                                          # nur Loecher: vereinigen (Lochgruppe)
         solids, holes = holes, []
-    res = csg.array_evaluate(solids, holes)
-    if res is None:
-        return None
-    A, ci = res
     colors = [None] * len(colidx)
     for c, i in colidx.items():
         colors[i] = c
-    ci = np.clip(ci, 0, len(colors) - 1)
-    return A, ci, colors, only_holes
+    name = netzcache.inhalt(solids, holes) if merken else None
+    res = netzcache.get(name) if name else None
+    if res is None:
+        from . import fleck
+        dauer, res = 0.0, fleck.netz(solids, holes)         # kleine Teile an einem riesigen Netz: nur die Stelle rechnen
+        if res is None and not merken and not netzcache.aus() and sum(len(A) for A, _c in solids + holes) >= MERKEN_AB:
+            name = netzcache.inhalt(solids, holes)          # eben erst gruppiert: gab es das schon einmal?
+            res = netzcache.get(name)
+            if res is None and NEBENHER[0] is not None:
+                res = NEBENHER[0](name, solids, holes, colors)
+        if res is None:
+            t = time.perf_counter()
+            res = csg.netz_ganz(solids, holes)
+            dauer = time.perf_counter() - t
+            if not merken and dauer < MERKEN_S:             # schnell gerechnet: das lohnt keine Datei
+                name = None
+        if res is None:
+            return None
+        res = res[0], res[1], np.clip(res[2], 0, len(colors) - 1)
+        if merken or name and dauer:                        # auch das Netz einer neuen Gruppe: sonst rechnete das naechste Oeffnen alles noch einmal
+            if len(res[0]) == 3 * len(res[1]):              # lokal verschnitten: jede Ecke einzeln, fuer die Datei zusammenlegen
+                from . import npmesh
+                res = (*npmesh.indexed(res[0]), res[2])
+            netzcache.put(name, *res, colors)
+    if merken:
+        netzcache.kurz_put(merken, name, colors)
+    elif name:
+        netzcache.laufend(name)
+    return (*res[:3], colors, only_holes, name)
+
+
+def _gehoert(base, name, colors):
+    """Das eben verschnittene Netz base liegt als name im Zwischenspeicher: beim Speichern des Projekts bekommt es seinen kurzen Schluessel"""
+    from . import npmesh
+    if name and npmesh.is_lazy(base):
+        base.ablage = name, list(colors)
+    return base
+
+
+def _merke_netze(o, d):
+    """Projekt gespeichert (o = Objekt, d = seine Beschreibung): Netze eben gemachter Gruppen findet das naechste Oeffnen im Zwischenspeicher"""
+    if o.kind != 'group':
+        return
+    a = getattr(o.base, 'ablage', None)
+    if a is not None:
+        o.base.ablage = None
+        k = None if o.params.get('rndg') else _gcache_key(d)
+        if k:
+            netzcache.kurz_put(k, *a)
+    for c, e in zip(o.children, d['children']):
+        _merke_netze(c, e)
+
+
+def base_from_netz(V, T, ci, colors, c0, s0):
+    """Punkte (Welt, mm) + Nummern der Dreiecke -> base-Liste in Einheitskoordinaten"""
+    import numpy as np
+    from . import npmesh
+    if len(T) <= npmesh.NP_LIMIT:
+        return base_from_arrays(V.astype(np.float64)[T], ci, colors, c0, s0)
+    from . import bigmesh
+    if hasattr(bigmesh.R, 'einheit'):
+        U = bigmesh.R.einheit(np.ascontiguousarray(V, dtype=np.float32), tuple(map(float, c0)), tuple(map(float, s0)))
+    else:
+        U = ((V.astype(np.float64) - np.asarray(c0, dtype=np.float64)) / np.asarray(s0, dtype=np.float64)).astype(np.float32)
+    einzeln = len(V) == 3 * len(T) and np.array_equal(T.ravel(), np.arange(len(V), dtype=np.uint32))      # jede Ecke steht schon einzeln da
+    return npmesh.LazyBase(U if einzeln else npmesh.corners(U, T), ci=ci if len(colors) > 1 else np.zeros(len(T), dtype=np.uint8), pal=colors)
 
 
 def base_from_arrays(A, ci, colors, c0, s0):
@@ -1116,9 +1202,9 @@ def base_from_arrays(A, ci, colors, c0, s0):
     import numpy as np
     from . import npmesh
     U = (A - np.asarray(c0, dtype=np.float64)) / np.asarray(s0, dtype=np.float64)
-    cl = [colors[i] for i in ci.tolist()]
     if len(U) > npmesh.NP_LIMIT:
-        return npmesh.LazyBase(U, cl)
+        return npmesh.LazyBase(U, ci=ci, pal=colors)
+    cl = [colors[i] for i in ci.tolist()]
     P = list(map(tuple, U.reshape(-1, 3).tolist()))
     it = iter(P)
     base = [([a, b, c], col) for a, b, c, col in zip(it, it, it, cl)]
@@ -1170,59 +1256,58 @@ def _mesh_field(base):
             from . import bigtext
             A = np.ascontiguousarray(A, dtype='<f4')
             d = {'mesh_f32': bigtext.Big(A) if bigtext.wanted() else base64.b64encode(A).decode('ascii'), 'mesh_n': int(len(A))}
-            d.update(_color_field(_npm.tri_colors(base), len(A)))
+            d.update(_color_field(_npm.face_colors(base), len(A)))
             return d
     d = {'mesh': [[round(c, 5) for v in verts for c in v] for verts, _ in base]}
-    cols = [c for _v, c in base]
-    if any(c is not None for c in cols):
-        d.update(_color_field(cols, len(cols)))
+    names = {}                                              # (Vielecke: eine Farbe je Flaeche, nicht je Dreieck)
+    ci = np.fromiter((names.setdefault(c, len(names)) for _v, c in base), dtype=np.int64, count=len(base))
+    d.update(_color_field((ci, list(names)), len(base)))
     return d
 
 
-def _color_field(cols, n):
+def _color_field(fc, n):
     """Farben je Flaeche fuer die Datei (seit 0.151.0 - mehrfarbige Netze verloren sie beim Speichern): 'mesh_pal' = Farben (None =
     Objektfarbe), 'mesh_ci' = Nummer je Flaeche (uint8/uint16, base64). Aeltere Versionen lesen beides nicht: dann einfarbig."""
     import base64
-    import numpy as np
-    if cols is None or len(cols) != n or n == 0:
+    if fc is None or len(fc[0]) != n or n == 0:
         return {}
-    names = {}
-    ci = np.fromiter((names.setdefault(c, len(names)) for c in cols), dtype=np.int64, count=n)
-    if len(names) > 65535 or (len(names) == 1 and next(iter(names)) is None):
+    ci, names = fc                                          # (npmesh.face_colors: Nummern in der Reihenfolge des ersten Auftretens)
+    if len(names) > 65535 or (len(names) == 1 and names[0] is None):
         return {}
     dt = '<u1' if len(names) <= 256 else '<u2'
     return {'mesh_pal': list(names), 'mesh_ci': base64.b64encode(ci.astype(dt).tobytes()).decode('ascii')}
 
 
 def _colors_from_field(d, n):
-    """Gegenstueck zu _color_field -> Liste je Flaeche oder None"""
+    """Gegenstueck zu _color_field -> (Nummer je Flaeche, Farben) oder None"""
     if not d.get('mesh_pal') or not d.get('mesh_ci'):
         return None
-    import base64
-    import numpy as np
-    ci = np.frombuffer(base64.b64decode(d['mesh_ci']), dtype='<u1' if len(d['mesh_pal']) <= 256 else '<u2')
+    from . import bigtext
+    ci = bigtext.feld(d['mesh_ci'], '<u1' if len(d['mesh_pal']) <= 256 else '<u2')
     if len(ci) != n or (n and int(ci.max()) >= len(d['mesh_pal'])):
         return None
-    return np.array(list(d['mesh_pal']), dtype=object)[ci].tolist()
+    return ci, list(d['mesh_pal'])
 
 
 def _mesh_from_field(d):
     """Gegenstueck zu _mesh_field: liest 'mesh_f32' (neu) oder 'mesh' (alt) -> base-Liste."""
+    from . import npmesh
     if 'mesh_f32' in d:
-        import base64
         import numpy as np
-        from . import npmesh
-        U = np.frombuffer(base64.b64decode(d['mesh_f32']), dtype='<f4').reshape(-1, 3, 3)
-        cols = _colors_from_field(d, len(U))
+        from . import bigtext
+        U = bigtext.feld(d['mesh_f32']).reshape(-1, 3, 3)
+        fc = _colors_from_field(d, len(U))
         if len(U) > npmesh.NP_LIMIT:
-            return npmesh.LazyBase(U, cols)
+            return npmesh.LazyBase(U, ci=fc[0], pal=fc[1]) if fc is not None else npmesh.LazyBase(U)
+        cols = npmesh.color_list(*fc) if fc is not None else None
         P = list(map(tuple, U.astype(np.float64).reshape(-1, 3).tolist()))
         it = iter(P)
         base = [([a, b, c], q) for a, b, c, q in zip(it, it, it, cols or [None] * len(U))]
         if len(base) > npmesh.NP_LIMIT:
             npmesh.seed(base, U)
         return base
-    cols = _colors_from_field(d, len(d['mesh'])) or [None] * len(d['mesh'])
+    fc = _colors_from_field(d, len(d['mesh']))
+    cols = npmesh.color_list(*fc) if fc is not None else [None] * len(d['mesh'])
     return [([tuple(m[i:i + 3]) for i in range(0, len(m), 3)], c) for m, c in zip(d['mesh'], cols)]
 
 
@@ -1236,20 +1321,21 @@ def _normalize_base(polys, c0, s0):
 
 
 def make_group(objs):
-    r = evaluate_arrays(objs)
+    from . import npmesh
+    objs = [o.clone() for o in objs]                        # der Stand von jetzt: waehrend des Verschneidens kann das Fenster weiterlaufen
+    r = _verschneide(objs)
     if r is not None:                                       # schneller Weg: numpy-Felder direkt nach/aus manifold
-        A, ci, colors, only_holes = r
-        if not len(A):
+        V, T, ci, colors, only_holes, name = r
+        if not len(T):
             return None
-        V = A.reshape(-1, 3)
-        mn, mx = V.min(0), V.max(0)
+        mn, mx = npmesh.grenzen(V)
         c0 = tuple(float(mn[i] + mx[i]) / 2 for i in range(3))
         s0 = tuple(max(float(mx[i] - mn[i]), 1e-3) for i in range(3))
         first = next((o for o in objs if o.hole == only_holes), objs[0])
         g = Obj('group', c0, s0, (0, 0, 0), first.color, only_holes, None, 'Gruppe')
-        g.children = [o.clone() for o in objs]
+        g.children = objs
         g.c0, g.s0 = c0, s0
-        g.base = base_from_arrays(A, ci, colors, c0, s0)
+        g.base = _gehoert(base_from_netz(V, T, ci, colors, c0, s0), name, colors)
         return g
     polys, only_holes = evaluate(objs)
     polys = [p for p in polys if p]
@@ -1260,7 +1346,7 @@ def make_group(objs):
     s0 = tuple(max(mx[i] - mn[i], 1e-3) for i in range(3))
     first = next((o for o in objs if o.hole == only_holes), objs[0])
     g = Obj('group', c0, s0, (0, 0, 0), first.color, only_holes, None, 'Gruppe')
-    g.children = [o.clone() for o in objs]
+    g.children = objs
     g.c0, g.s0 = c0, s0
     g.base = _normalize_base(polys, c0, s0)
     return g
@@ -1269,18 +1355,19 @@ def make_group(objs):
 def regroup(g):
     """Netz einer Gruppe aus ihren (geaenderten) Kindern neu berechnen; Lage, Drehung und Massstab der Gruppe bleiben.
     Aendert sich dabei die Huelle (z. B. gerundete Spitze), werden Mitte/Groesse der Gruppe passend nachgefuehrt."""
-    r = evaluate_arrays(g.children)
+    from . import npmesh
+    r = _verschneide(g.children)
     g._rg = None
     if r is not None:
-        A = r[0]
-        if not len(A):
+        V, T, ci, colors = r[:4]
+        if not len(T):
             return False
+        A = None
         if g.params.get('rndg'):                            # Kantenabrundung des ganzen zusammengefuegten Koerpers
             k0 = [abs(g.size[i]) / max(g.s0[i], 1e-9) for i in range(3)]
-            A, ci_ = _group_round(g, A, r[1], r[2], k0)
-            r = (A, ci_, r[2], r[3])
-        V = A.reshape(-1, 3)
-        mn, mx = V.min(0), V.max(0)
+            A, ci = _group_round(g, V.astype('f8')[T], ci, colors, k0)
+            V = A.reshape(-1, 3)
+        mn, mx = npmesh.grenzen(V)
     else:
         polys, _oh = evaluate(g.children)
         polys = [p for p in polys if p]
@@ -1296,10 +1383,8 @@ def regroup(g):
     g.c0, g.s0 = c1, s1
     if r is not None:
         if g.recolor:                                       # umgefaerbte Gruppe: gleich einfarbig ablegen (grosse Netze bleiben Feld)
-            import numpy as np
-            g.base = base_from_arrays(r[0], np.zeros(len(r[0]), dtype=np.int64), [g.recolor], c1, s1)
-        else:
-            g.base = base_from_arrays(r[0], r[1], r[2], c1, s1)
+            ci, colors = ci * 0, [g.recolor]
+        g.base = _gehoert(base_from_netz(V, T, ci, colors, c1, s1), r[5], r[3]) if A is None else base_from_arrays(A, ci, colors, c1, s1)
     else:
         g.base = _normalize_base(polys, c1, s1)
         if g.recolor:
@@ -1383,10 +1468,10 @@ def _rg_unpack(d):
     if not d:
         return None
     try:
-        import base64
         import numpy as np
-        A = np.frombuffer(base64.b64decode(d['tris']), dtype='<f4').reshape(-1, 3, 3).copy()
-        ci = np.frombuffer(base64.b64decode(d['ci']), dtype='<u2').astype(np.int32)
+        from . import bigtext
+        A = bigtext.feld(d['tris']).reshape(-1, 3, 3).copy()
+        ci = bigtext.feld(d['ci'], '<u2').astype(np.int32)
         if len(A) != int(d['n']) or len(ci) != len(A) or not len(A) or not d.get('colors'):
             return None
         return A, np.clip(ci, 0, len(d['colors']) - 1), list(d['colors'])
@@ -1501,19 +1586,56 @@ def find_source(objs, info, key, part):
 
 
 def save_scene(path, objs, plane):
-    from . import bigtext
+    """Projektdatei schreiben: erst ganz daneben, dann an ihren Platz. Volle Platte, Absturz oder Stromausfall lassen die alte Datei heil"""
+    import os
+    from . import bigtext, meshio
     with bigtext.collect():                                      # grosse Netze werden erst beim Schreiben zu Text, Stueck fuer Stueck
         data = {'app': 'HoneyCAD', 'version': 1, 'plane': list(plane) if isinstance(plane, (tuple, list)) else [plane, plane],
                 'objects': [o.to_dict() for o in objs]}
-    with open(path, 'wb') as f:
+    with meshio._File(path) as f:
         for b in bigtext.pieces(data):
             f.write(b)
+        try:                                                     # wirklich auf der Platte, bevor die alte Datei weicht (sonst nach einem Stromausfall leer)
+            f.flush()
+            os.fsync(f.fileno())
+        except (OSError, AttributeError):                        # dieses Laufwerk kennt das nicht
+            pass
+    with netzcache.sammeln():
+        for o, d in zip(objs, data['objects']):
+            _merke_netze(o, d)
 
 
-def load_scene(path):
-    with open(path, 'r', encoding='utf-8') as f:
-        data = json.load(f)
-    return [Obj.from_dict(d) for d in data['objects']], data.get('plane', 200)
+SCHWER = 'wp', 'tris', 'lod', 'lodpick', 'ptris', 'csgpolys', 'fedges', 'np_tris', 'sil'      # grosse Eintraege in Obj._cache (App._mem_trim)
+
+
+def merker_grenze(objs, gezeigt, grenze=2000000):
+    """Fertige Netze (Obj._netz, _tolm) von Objekten, die niemand sieht - Teile in Gruppen, alte Staende; die wichtigsten zuerst -, nur
+    bis zur Grenze behalten (npmesh.gewicht; 2 Mio. = 72 MB). gezeigt: id() der Netze, die sowieso da sind"""
+    from . import npmesh
+    summe, da = 0, set(gezeigt)
+    for o in objs:
+        if o._netz or o._tolm:
+            neu = {id(m): m for m in [q[1] for q in o._netz.values()] + [o._tolm and o._tolm[1]] if m is not None and id(m) not in da}
+            g = sum(npmesh.gewicht(m) for m in neu.values())
+            if summe + g > grenze:
+                o._netz, o._tolm = {}, None
+            else:
+                summe += g
+                da.update(neu)
+
+
+def load_scene(path, vorher=None):
+    """Projektdatei -> (Objekte, Platte). vorher(gelesene Datei) laeuft, bevor die Objekte gebaut werden (ui: grosse Gruppen vorrechnen lassen)"""
+    from . import bigtext
+    data = bigtext.lesen(path)
+    _SCHLUESSEL['liest'] = True                             # (data lebt bis zum Ende: die Kennungen seiner Teile bleiben eindeutig)
+    try:
+        if vorher is not None:
+            vorher(data)
+        with netzcache.sammeln():
+            return [Obj.from_dict(d) for d in data['objects']], data.get('plane', 200)
+    finally:
+        _SCHLUESSEL.clear()
 
 
 def _export_polys(objs, apply_holes):
@@ -1544,71 +1666,16 @@ def _tris(polys):
 
 
 def export_stl(path, objs, apply_holes=True):
-    tris = []
-    for _, polys in _export_polys(objs, apply_holes):
-        tris.extend(_tris(polys))
-    with open(path, 'wb') as f:
-        f.write(b'HoneyCAD binary STL'.ljust(80, b' '))
-        f.write(struct.pack('<I', len(tris)))
-        for a, b, c in tris:
-            u = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
-            v = (c[0] - a[0], c[1] - a[1], c[2] - a[2])
-            n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
-            l = math.sqrt(n[0] ** 2 + n[1] ** 2 + n[2] ** 2) or 1.0
-            f.write(struct.pack('<12fH', n[0] / l, n[1] / l, n[2] / l, *a, *b, *c, 0))
-    return len(tris)
+    from . import meshio
+    return meshio.export_stl(path, objs, apply_holes)
 
 
 def export_obj(path, objs, apply_holes=True):
-    count = 0
-    off = 1
-    with open(path, 'w', encoding='utf-8') as f:
-        f.write('# HoneyCAD\n')
-        for name, polys in _export_polys(objs, apply_holes):
-            f.write('o %s\n' % name.replace(' ', '_'))
-            for a, b, c in _tris(polys):
-                for p in (a, b, c):
-                    f.write('v %.5f %.5f %.5f\n' % (p[0], p[2], -p[1]))
-                f.write('f %d %d %d\n' % (off, off + 1, off + 2))
-                off += 3
-                count += 1
-    return count
+    from . import meshio
+    return meshio.export_obj(path, objs, apply_holes)
 
 
 # ---------------------------------------------------------------- Import
-
-
-def _read_stl(path):
-    import re
-    data = open(path, 'rb').read()
-    if len(data) >= 84:
-        n = struct.unpack('<I', data[80:84])[0]
-        if 84 + n * 50 == len(data):
-            tris = []
-            for i in range(n):
-                f = struct.unpack('<12f', data[84 + i * 50:84 + i * 50 + 48])
-                tris.append([f[3:6], f[6:9], f[9:12]])
-            return tris
-    txt = data.decode('utf-8', 'ignore')
-    vs = re.findall(r'vertex\s+(\S+)\s+(\S+)\s+(\S+)', txt)
-    pts = [tuple(float(c) for c in v) for v in vs]
-    return [list(pts[i:i + 3]) for i in range(0, len(pts) - 2, 3)]
-
-
-def _read_obj(path):
-    vs, tris = [], []
-    for line in open(path, 'r', encoding='utf-8', errors='ignore'):
-        if line.startswith('v '):
-            p = line.split()
-            vs.append((float(p[1]), float(p[2]), float(p[3])))
-        elif line.startswith('f '):
-            idx = []
-            for t in line.split()[1:]:
-                i = int(t.split('/')[0])
-                idx.append(i - 1 if i > 0 else len(vs) + i)
-            for k in range(1, len(idx) - 1):
-                tris.append([vs[idx[0]], vs[idx[k]], vs[idx[k + 1]]])
-    return tris
 
 
 def import_mesh(path, texture=False, scale=1.0):
@@ -1616,7 +1683,7 @@ def import_mesh(path, texture=False, scale=1.0):
     GLB/glTF: Meter -> mm, y oben -> z oben, siehe hc/glbio.py). texture (GLB/glTF, seit 0.151.0): Farben der Textur je Dreieck;
     scale = spaetere Vergroesserung (Feinheit der Farbgrenzen)."""
     import numpy as np
-    from . import npmesh
+    from . import meshio, npmesh
     ext = path.lower().rsplit('.', 1)[-1]
     A = cols = None
     if ext in ('glb', 'gltf'):
@@ -1627,17 +1694,13 @@ def import_mesh(path, texture=False, scale=1.0):
             main = pal[int(np.argmax(np.bincount(lb)))]
         else:
             A, _note = glbio.read(path)
-    elif ext != 'obj':
-        try:
-            A = npmesh.read_stl(path)                       # schnell (numpy), auch bei Millionen Dreiecken
-        except Exception:  # noqa
-            A = None
-    if A is None:
-        tris = _read_obj(path) if ext == 'obj' else _read_stl(path)
-        if not tris:
-            raise ValueError('Keine Dreiecke gefunden')
-        A = np.asarray(tris, dtype=np.float64).reshape(-1, 3, 3)
-    if len(A) == 0:
+    else:
+        A = meshio.read_obj(path) if ext == 'obj' else meshio.read_stl(path)
+    if A is not None and len(A):
+        ok = (np.abs(A) < 1e15).all((1, 2))
+        if not ok.all():                                        # keine Zahl, unendlich oder 3.4e38 (fehlerhafter Export): solche Dreiecke weglassen
+            A, cols = A[ok], [c for c, k in zip(cols, ok.tolist()) if k] if cols else cols
+    if A is None or len(A) == 0:
         raise ValueError('Keine Dreiecke gefunden')
     V = A.reshape(-1, 3)
     mn, mx = V.min(0), V.max(0)
@@ -1649,7 +1712,6 @@ def import_mesh(path, texture=False, scale=1.0):
         # grosses Netz: nur das kompakte Feld (wie nach dem Oeffnen eines Projekts) - seit 0.130.2; vorher eine Python-Liste mit rund
         # 550 Byte je Dreieck statt 36 (vier Wichtel, 373 000 Dreiecke: ueber 200 MB, jede Fassung im Verlauf noch einmal)
         base = npmesh.LazyBase(U, cols)
-        npmesh.hull(base)                                   # konvexe Huelle gleich berechnen (ca. 0.5 s), dann ist jede Huelle sofort da
     else:
         base = [([tuple(v) for v in tri], c_) for tri, c_ in zip(U.tolist(), cols or [None] * len(U))]
     o = Obj('mesh', (0, 0, size[2] * f / 2), [s * f for s in size], (0, 0, 0), main if cols else '#9aa0ab', False, None,
@@ -1665,6 +1727,7 @@ def _cavities_to_hosts(W, lab, n):
     """Geschlossene Hohlraeume (Flaechen zeigen nach innen, Rauminhalt negativ) dem Teil zuschlagen, in dem sie liegen - sonst wuerde
     aus dem Hohlraum ein eigenes, volles Teil (seit 0.183.0, gezinkter Wuerfel). W (N,3,3), lab je Dreieck -> neue lab, Anzahl"""
     import numpy as np
+    from . import bigmesh
     det = np.einsum('ij,ij->i', W[:, 0], np.cross(W[:, 1], W[:, 2])) / 6.0
     vol = np.bincount(lab, weights=det, minlength=n)
     if not (vol < 0).any() or not (vol > 0).any():
@@ -1674,10 +1737,18 @@ def _cavities_to_hosts(W, lab, n):
     np.minimum.at(lo, lab, W.min(1))
     np.maximum.at(hi, lab, W.max(1))
     to = np.arange(n)
+    reihe, von = bigmesh.argsort(lab), np.r_[0, np.cumsum(np.bincount(lab, minlength=n))]
     for c in np.nonzero(vol < 0)[0]:
-        host = [h for h in np.nonzero(vol > -vol[c])[0] if (lo[h] < lo[c]).all() and (hi[h] > hi[c]).all()]
+        host = np.nonzero((vol > -vol[c]) & (lo < lo[c]).all(1) & (hi > hi[c]).all(1))[0]
         for h in sorted(host, key=lambda q: vol[q]):             # das kleinste Teil, das den Hohlraum wirklich umschliesst
-            Q = W[lab == h] - W[lab == c][0, 0]
+            Q = W[reihe[von[h]:von[h + 1]]]
+            p = W[reihe[von[c]], 0]
+            if hasattr(bigmesh.R, 'umlauf'):
+                if bigmesh.R.umlauf(np.ascontiguousarray(Q.reshape(-1, 3)), tuple(p.tolist())) > 0.5:
+                    to[c] = h
+                    break
+                continue
+            Q = Q - p
             a, b, d = Q[:, 0], Q[:, 1], Q[:, 2]
             la, lb, ld = (np.linalg.norm(v, axis=1) for v in (a, b, d))
             w = np.arctan2(np.einsum('ij,ij->i', a, np.cross(b, d)), la * lb * ld + np.einsum('ij,ij->i', a, b) * ld
@@ -1693,7 +1764,7 @@ def split_mesh_components(o):
     """Teilt ein Netz-Objekt in seine zusammenhaengenden Teile (z.B. zwei getrennte Figuren in einer STL-Datei).
     -> Liste neuer Objekte (Weltkoordinaten, groesstes Teil zuerst); leer/1 Teil = nichts zu trennen."""
     import numpy as np
-    from . import npmesh
+    from . import bigmesh, npmesh
     base = o.base_polys()
     if o.kind != 'mesh' or not base:
         return []
@@ -1712,17 +1783,21 @@ def split_mesh_components(o):
         return []
     counts = np.bincount(lab, minlength=n)
     order = np.argsort(-counts, kind='stable')
+    reihe, von = bigmesh.argsort(lab), np.r_[0, np.cumsum(counts)]                          # Dreiecke Teil fuer Teil
+    fc = npmesh.face_colors(base)                           # mehrfarbig: jedes Teil behaelt seine Farben (bis 0.190.1 verloren)
     out = []
-    for rank, ci in enumerate(order):
-        P = W[lab == ci]
-        V = P.reshape(-1, 3)
-        mn, mx = V.min(0), V.max(0)
+    for rank, k in enumerate(order):
+        wer = reihe[von[k]:von[k + 1]]
+        P = W[wer]
+        mn, mx = npmesh.grenzen(P.reshape(-1, 3))
         size = [max(float(mx[i] - mn[i]), 1e-3) for i in range(3)]
         c = [float(mn[i] + mx[i]) / 2 for i in range(3)]
         U = (P - np.asarray(c)) / np.asarray(size)
-        nb = [([tuple(v) for v in tri], None) for tri in U.tolist()]
-        if len(nb) > npmesh.NP_LIMIT:
-            npmesh.seed(nb, U)
+        ci = None if fc is None else fc[0][wer]
+        if len(U) > 1000:                                   # nur das Feld; die Liste entsteht erst, wenn sie jemand braucht
+            nb = npmesh.LazyBase(U) if ci is None else npmesh.LazyBase(U, ci=ci, pal=fc[1])
+        else:
+            nb = [([tuple(v) for v in tri], f) for tri, f in zip(U.tolist(), [None] * len(U) if ci is None else npmesh.color_list(ci, fc[1]))]
         n_o = Obj('mesh', c, size, (0, 0, 0), o.color, o.hole, None, name='%s %d' % (o.name, rank + 1))
         n_o.base = nb
         if o.recolor:
@@ -1733,16 +1808,20 @@ def split_mesh_components(o):
 
 
 def mesh_from_array(A, color, name, cols=None):
-    """Dreiecksfeld A (n,3,3) in Weltkoordinaten (mm) -> Netz-Objekt 'mesh' an seiner Stelle im Raum.
+    """Dreiecksfeld A (n,3,3) oder (Ecken, Dreiecke) in Weltkoordinaten (mm) -> Netz-Objekt 'mesh' an seiner Stelle im Raum.
     cols: Farbe je Dreieck (Liste) fuer mehrfarbige Netze."""
     import numpy as np
     from . import npmesh
-    A = np.asarray(A, dtype=np.float64).reshape(-1, 3, 3)
-    V = A.reshape(-1, 3)
+    V, F = A if isinstance(A, tuple) else (A, None)
+    V = np.asarray(V, dtype=np.float64).reshape(-1, 3)
     mn, mx = V.min(0), V.max(0)
     size = [max(float(mx[i] - mn[i]), 1e-3) for i in range(3)]
     c = [float(mn[i] + mx[i]) / 2 for i in range(3)]
-    U = (A - np.asarray(c)) / np.asarray(size)
+    U = (V - np.asarray(c)) / np.asarray(size)
+    if F is None:
+        U = U.reshape(-1, 3, 3)
+    else:
+        U = (U.astype(np.float32) if len(F) > npmesh.NP_LIMIT else U)[F]
     if len(U) > npmesh.NP_LIMIT:
         base = npmesh.LazyBase(U, list(cols)) if cols is not None else npmesh.LazyBase(U)       # grosses Netz: nur das Feld
     elif cols is not None:

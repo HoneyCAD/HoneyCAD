@@ -23,20 +23,22 @@ Aufbau (Bauplan aus dem Quellcode von Bambu Studio 02.07.01.62, siehe WISSEN/3MF
   (sonst nimmt Bambu den Prusa-Lader und macht aus den Teilen Einzelobjekte).
 Ohne Tk, ohne fremde 3MF-Bibliothek: ZIP + XML werden hier geschrieben.
 """
-import os
 import re
 import zipfile
 from xml.sax.saxutils import escape
 
 import numpy as np
 
-from . import csg
+from . import bigmesh, busy, csg, meshio
 from . import hollow as hw
 from . import scene as sc
 
 DE_SAME = 10.0          # Farben mit kleinerem CIELAB-Abstand teilen sich ein Filament (z. B. #000000 und #1a1818)
 PAINT_MAX = 32          # so viele Rollen höchstens bei bemalten Modellen (Bambu Studio)
 TOUCH = 0.05            # mm: Objekte, deren Hüllquader sich so nahe kommen, werden in Bambu Studio EIN Objekt
+SKIN = 1e-3             # mm: so dünn ist keine Überschneidung zweier Teile, sie berühren sich nur
+CRUMB = 1e-3            # mm³: auch kein so kleines Stück (ein Würfel von 0.1 mm)
+GROSS = 20000           # Dreiecke: ab hier geht ein sauberes Netz ohne Umweg über manifold3d in die Datei
 NS_CORE = 'http://schemas.microsoft.com/3dmanufacturing/core/2015/02'
 HEAD = '<?xml version="1.0" encoding="UTF-8"?>\n'
 ZIP_TIME = (1980, 1, 1, 0, 0, 0)    # feste Zeit: gleicher Inhalt -> gleiche Datei
@@ -122,11 +124,88 @@ def _offset_leaves(g, leaves, d):
     return out
 
 
+class _Netz:
+    """Ein großes Teil, von dem nichts abzuziehen ist: Sein Netz ist sauber und geht so, wie es ist, in die Datei. Der Rechenkörper
+    (manifold3d) entsteht erst, wenn ihn jemand braucht - bis 0.190.1 wurde er immer gebaut und gleich wieder ausgelesen, bei der
+    Gothic-Lampe auf vier Kernen 1.6 s und 0.7 GB für nichts."""
+
+    def __init__(self, V, T, paint, masse):
+        self.V, self.T, self.paint, self.masse, self.fertig = V, T, paint, masse, None
+
+    def volume(self):
+        return self.masse.raum
+
+    def is_empty(self):
+        return False
+
+    def bounding_box(self):
+        return tuple(self.masse.unten) + tuple(self.masse.oben)
+
+    def koerper(self):
+        if self.fertig is None:
+            try:
+                self.fertig = hw.manifold_from_tris(self.V[self.T]) if self.paint is None else _bunt(self.V[self.T], self.paint)
+            except hw.HollowError as ex:
+                raise ExportError(str(ex))
+        return self.fertig
+
+
+def _echt(M):
+    """Körper zum Rechnen"""
+    return M.koerper() if isinstance(M, _Netz) else M
+
+
+def _netz(o, c, mono):
+    """Großes Objekt, dessen Netz sauber ist (jede Kante genau zwei Dreiecke) -> wie _part_colors mit _Netz als Körper, sonst None"""
+    from . import biti
+    if not hasattr(bigmesh.R, 'sauber') or not sc.big_field(o) or len(o.base_polys()) < GROSS:
+        return None
+    U, lage = meshio.unit(o)
+    if U.dtype != np.float32:
+        return None
+    V, T = bigmesh.R.punkte(np.ascontiguousarray(U).reshape(-1, 3) + np.float32(0))       # -0.0 und 0.0 sind derselbe Ort
+    weg = bigmesh.R.sauber(T, len(V))
+    if weg is None:
+        return None
+    masse = biti.kern('netz_masse')(ecken=U, lage=lage)
+    if not 1e-6 <= masse.raum < np.inf:                   # (auch NaN)
+        return None
+    T, paint = T.astype(np.int64), None
+    fc = None if mono else sc.field_colors(o, len(U))
+    if fc is not None:
+        farben = [_hex(h) for h in fc[1]]
+        da = sorted({farben[i] for i in np.nonzero(np.bincount(fc[0], minlength=len(farben)))[0].tolist()})
+        if len(da) < 2:
+            c = da[0]
+        else:
+            pal = [_hex(c)]
+            pal += [h for h in da if h != pal[0]]
+            paint = dict(pal=pal, id=None, A=None, ci=np.array([pal.index(h) if h in pal else 0 for h in farben], dtype=np.int64)[fc[0]], r=0.05)
+    if len(weg):
+        T = np.delete(T, weg, axis=0)
+        if paint is not None:
+            paint['ci'] = np.delete(paint['ci'], weg)
+    return _Netz(V.astype(np.float64) @ lage[:, :3].T + lage[:, 3], T, paint, masse), c, paint
+
+
+def _bunt(A, paint):
+    """Dreiecke mit den Nummern paint['ci'] -> Körper, der sich die Nummern merkt"""
+    M = csg.manifold_from_arrays(A, paint['ci'])
+    if M is None:
+        paint['A'] = A
+        return hw.manifold_from_tris(A)
+    paint['id'] = set(np.asarray(M.to_mesh().run_original_id).tolist())
+    return M
+
+
 def _part_colors(p, c, M0, mono, far=0.0):
     """Körper und Farben eines Teils -> (Körper, Farbe, Bemalung oder None). Bemalung (seit 0.186.1) nur bei mehreren Farben:
     dict(pal = Farben (Nummer 0 = Farbe des Teils, auch für Schnittflächen), id = Kennungen der eigenen Dreiecke im Körper oder None,
     A, ci = Dreiecke und Nummern der Quelle, r = Suchradius dazu). Die Nummer steckt als Eigenschaft in den Punkten des Körpers und
     überlebt so das Abziehen von Löchern und Nachbarteilen."""
+    r = _netz(p, c, mono) if M0 is None else None
+    if r is not None:
+        return r
     A, cols = sc.world_tri_array(p)
     A = np.asarray(A, dtype=np.float64)
     if mono:
@@ -147,16 +226,12 @@ def _part_colors(p, c, M0, mono, far=0.0):
     if M0 is not None:                                    # Gruppe mit Toleranz: die Flächen sind neu - Farbe des nächsten alten Dreiecks
         paint['r'] += 3.0 * far
         return M0, c, paint
-    M = csg.manifold_from_arrays(A, ci)
-    if M is None:
-        return hw.manifold_from_tris(A), c, paint
-    paint['id'] = set(np.asarray(M.to_mesh().run_original_id).tolist())
-    return M, c, paint
+    return _bunt(A, paint), c, paint
 
 
 def _union(ms):
     import manifold3d as mf
-    ms = [m for m in ms if m is not None]
+    ms = [_echt(m) for m in ms if m is not None]
     if not ms:
         return None
     return ms[0] if len(ms) == 1 else mf.Manifold.batch_boolean(ms, mf.OpType.Add)
@@ -171,7 +246,35 @@ def _box_hit(a, b, tol=1e-6):
 
 
 def _overlaps(a, b):
-    return _box_hit(_box(a), _box(b)) and (a ^ b).volume() > 1e-6
+    """Überschneiden sich zwei Körper wirklich? Liegen sie nur Wand an Wand (die Farblagen eines Bildes), bleibt vom Runden der Zahlen eine
+    hauchdünne Haut übrig. Sie abzuziehen änderte nichts Sichtbares, machte aber Splitter und kostete bis 0.190.1 bei 58 Farblagen 35 s."""
+    p, q = _box(a), _box(b)
+    e = np.minimum(p[3:], q[3:]) - np.maximum(p[:3], q[:3])
+    if e.min() <= 0.0 or e.prod() <= CRUMB:               # schon der gemeinsame Quader ist nichts
+        return False
+    X = _echt(a) ^ _echt(b)
+    v = X.volume()
+    if v <= CRUMB or 2.0 * v >= SKIN * X.surface_area():
+        return v > CRUMB
+    from . import bigmesh                                 # viel Haut kann ein kleines echtes Stück verdecken: jedes Stück für sich
+    m = X.to_mesh64()
+    P = np.asarray(m.vert_properties)[:, :3]
+    eins = np.arange(len(P))                              # an Farbgrenzen gibt es einen Punkt mehrfach
+    eins[np.asarray(m.merge_from_vert, np.int64)] = np.asarray(m.merge_to_vert, np.int64)
+    T = eins[np.asarray(m.tri_verts, np.int64)]
+    n, lab = bigmesh.tri_comps(T, len(P))
+    A, k = P[T], lab[T[:, 0]]
+    N = np.cross(A[:, 1] - A[:, 0], A[:, 2] - A[:, 0])
+    V = np.bincount(k, np.einsum('ij,ij->i', A[:, 0] - A[0, 0], N), n) / 6.0
+    return bool(np.any((V > CRUMB) & (2.0 * V >= SKIN * 0.5 * np.bincount(k, np.linalg.norm(N, axis=1), n))))
+
+
+def _getrennt(o, summe):
+    """Überschneiden sich die Teile einer Gruppe nirgends? Dann ist ihr Rauminhalt die Summe ihrer Teile, und vereinigt ist sie schon
+    (sie steht ja in der Ansicht): ein Vergleich statt hunderter Paare"""
+    from . import biti
+    U, M = meshio.unit(o)
+    return abs(summe - biti.kern('netz_masse')(ecken=U, lage=M).raum) <= 0.01 + 2e-7 * summe
 
 
 def _hex(c):
@@ -200,10 +303,11 @@ def _clusters(obs, tol=TOUCH):
     return list(out.values())
 
 
-def collect(objs, apply_holes=True):
+def collect(objs, apply_holes=True, roh=False):
     """Objekte -> [dict(name, parts=[dict(name, color, M)])], je Eintrag ein Objekt in Bambu Studio. Löcher abgezogen (in der
     Gruppe immer, frei liegende nach apply_holes wie beim STL-Export); die Teile eines Objekts überschneiden sich nicht (ein
-    späteres Teil verliert, was ein früheres schon belegt - die sichtbare Oberfläche bleibt dabei gleich)."""
+    späteres Teil verliert, was ein früheres schon belegt - die sichtbare Oberfläche bleibt dabei gleich). M = Körper von manifold3d;
+    roh = große Teile, an denen nichts abzuziehen war, bleiben ein _Netz (nur zum Schreiben)."""
     objs = [o for o in objs if not o.hidden and o.kind != 'image']
     top_holes = [o for o in objs if o.hole]
     H_top = _union([hw.manifold_of(h) for h in top_holes]) if apply_holes and top_holes else None
@@ -217,34 +321,38 @@ def collect(objs, apply_holes=True):
             for h in q[5]:
                 if id(h) not in cuts:
                     cuts[id(h)] = _hole_body(h, o.name)
-        parts = []
+        parts, summe = [], 0.0
         for p, c, M0, mono, far, holes in leaves:
             try:
                 M, c, paint = _part_colors(p, c, M0, mono, far)
             except hw.HollowError as ex:
                 raise ExportError('„%s“ in „%s“: %s' % (p.name, o.name, ex))
-            for X in [cuts[id(h)] for h in holes] + [H_top]:
-                if X is not None:
-                    M = M - X
+            for h in holes:
+                if _box_hit(_box(M), _box(cuts[id(h)])):
+                    M = _echt(M) - cuts[id(h)]
+            summe += M.volume()
+            if H_top is not None and _box_hit(_box(M), _box(H_top)):
+                M = _echt(M) - H_top
             if M.is_empty() or M.volume() < 1e-6:
                 continue
             parts.append(dict(name=p.name or '', color=_hex(c), M=M, box=_box(M), slot=0 if paint else _slot(p, c), free=no_support(p),
                               paint=paint))
         if parts:
             B = np.array([p['box'] for p in parts])
-            singles.append(dict(name=o.name or '', parts=parts, box=np.r_[B[:, :3].min(0), B[:, 3:].max(0)]))
+            singles.append(dict(name=o.name or '', parts=parts, einzeln=len(parts) > 2 and _getrennt(o, summe), box=np.r_[B[:, :3].min(0), B[:, 3:].max(0)]))
     out = []
     for cl in _clusters(singles):
         kept = []
         for ob in cl:
+            davor = len(kept)
             for p in ob['parts']:
-                hit = [q['M'] for q in kept if _box_hit(q['box'], p['box']) and _overlaps(p['M'], q['M'])]
+                hit = [q['M'] for q in (kept[:davor] if ob['einzeln'] else kept) if _box_hit(q['box'], p['box']) and _overlaps(p['M'], q['M'])]
                 if hit:
-                    M = p['M'] - _union(hit)
+                    M = _echt(p['M']) - _union(hit)
                     if M.is_empty() or M.volume() < 1e-6:
                         continue
                     p = dict(p, M=M, box=_box(M))
-                kept.append(p)
+                kept.append(p if roh else dict(p, M=_echt(p['M'])))
         if kept:
             names = [ob['name'] for ob in cl if ob['name']]
             name = ' + '.join(names)
@@ -282,6 +390,8 @@ def _slot(p, col):
 
 def _tri_ids(M, paint):
     """Nummer der Farbe je Dreieck (Reihenfolge wie _mesh); Schnittflächen bekommen 0 = die Farbe des Teils"""
+    if isinstance(M, _Netz):
+        return paint['ci']
     m = M.to_mesh()
     T = np.asarray(m.tri_verts, dtype=np.int64).reshape(-1, 3)
     P = np.asarray(m.vert_properties, dtype=np.float64)
@@ -295,7 +405,7 @@ def _tri_ids(M, paint):
                 own[at[k]:at[k + 1]] = True
         return np.where(own & (ci >= 0) & (ci < n), ci, 0)
     from . import offset
-    if not offset.HAVE_NUMBA:
+    if offset.KERN is None:                                  # ohne das Rust-Modul
         return np.zeros(len(T), dtype=np.int64)
     A = paint['A']
     keep = np.linalg.norm(np.cross(A[:, 1] - A[:, 0], A[:, 2] - A[:, 0]), axis=1) > 1e-12
@@ -362,17 +472,11 @@ def assign_filaments(objects, de_same=DE_SAME):
 
 
 # ------------------------------------------------------------------ Schreiben
-def _num(a):
-    s = np.char.mod('%.5f', a)
-    s = np.char.rstrip(np.char.rstrip(s, '0'), '.')
-    s[s == '-0'] = '0'
-    s[s == ''] = '0'
-    return s
-
-
 def _mesh(M):
     """Indiziertes Netz (Eckpunkte, Dreiecke) wie manifold3d es liefert - NICHT nach gerundeter Lage verschweißen (Berührstellen
     sind absichtlich doppelte Punkte). Bei Zusatz-Eigenschaften die Nähte über die merge-Listen schließen."""
+    if isinstance(M, _Netz):
+        return M.V, M.T
     m = M.to_mesh()
     P = np.asarray(m.vert_properties, dtype=np.float64)
     T = np.asarray(m.tri_verts, dtype=np.int64).reshape(-1, 3)
@@ -382,8 +486,8 @@ def _mesh(M):
             mp = np.arange(len(P))
             mp[fr] = np.asarray(m.merge_to_vert, dtype=np.int64)
             T = mp[T]
-        used, inv = np.unique(T.ravel(), return_inverse=True)
-        T, P = inv.reshape(-1, 3), P[used]
+        used, T = bigmesh.compact(T, len(P))
+        P = P[used]
     V = P.reshape(len(P), -1)[:, :3]
     if not np.all(np.isfinite(V)):
         raise ExportError('Ungültige Koordinaten (NaN) im Netz.')
@@ -433,21 +537,29 @@ def _shield(V, F, zones):
 NO_SUP = ' paint_supports="8"'
 
 
-def _mesh_xml(M, zones=(), nums=None, base=0):
-    """Netz als XML; nums = Filament je Dreieck (mehrfarbiges Teil): alles außer base wird bemalt -> (Text, Dreiecke)"""
+def _write_mesh(f, V, T, num, tags, zones=(), short=True):
+    """Netz als XML in die Datei f, in Stücken. num = Nummer des Zusatzes in tags je Dreieck (oder None), zones: Stützensperren"""
+    if zones:                                                     # zweite Hälfte der Zusätze: dasselbe mit Stützensperre
+        num = (0 if num is None else num) + len(tags) * _shield(V, T, zones)
+        tags = tags + [t + NO_SUP for t in tags]
+    step = 1 << 18
+    f.write(b'<mesh>\n<vertices>\n')
+    for a in range(0, len(V), step):
+        busy.check()
+        f.write(meshio.verts_xml(V[a:a + step], short))
+    f.write(b'</vertices>\n<triangles>\n')
+    for a in range(0, len(T), step):
+        busy.check()
+        f.write(meshio.tris_xml(T[a:a + step], None if num is None else num[a:a + step], tags))
+    f.write(b'</triangles>\n</mesh>')
+
+
+def _part_xml(f, M, zones=(), nums=None, base=0):
+    """Körper als XML in die Datei f; nums = Filament je Dreieck (mehrfarbiges Teil): alles außer base wird bemalt -> Dreiecke"""
     V, T = _mesh(M)
-    S = _num(V)
-    verts = '\n'.join('<vertex x="%s" y="%s" z="%s"/>' % tuple(r) for r in S.tolist())
-    if nums is not None:
-        tag = [''] + ['' if k == base else ' paint_color="%s"' % paint_code(k) for k in range(1, int(nums.max()) + 1)]
-        sup = _shield(V, T, zones).tolist() if zones else [False] * len(T)
-        tris = '\n'.join('<triangle v1="%d" v2="%d" v3="%d"%s%s/>' % (*r, tag[k], NO_SUP if q else '')
-                         for r, k, q in zip(T.tolist(), nums.tolist(), sup))
-    elif zones:
-        tris = '\n'.join('<triangle v1="%d" v2="%d" v3="%d"%s/>' % (*r, NO_SUP if q else '') for r, q in zip(T.tolist(), _shield(V, T, zones).tolist()))
-    else:
-        tris = '\n'.join('<triangle v1="%d" v2="%d" v3="%d"/>' % tuple(r) for r in T.tolist())
-    return '<mesh>\n<vertices>\n%s\n</vertices>\n<triangles>\n%s\n</triangles>\n</mesh>' % (verts, tris), len(T)
+    n = 0 if nums is None else int(nums.max())
+    _write_mesh(f, V, T, nums, [''] + ['' if k == base else ' paint_color="%s"' % paint_code(k) for k in range(1, n + 1)], zones)
+    return len(T)
 
 
 _BAD = str.maketrans({ch: '_' for ch in '<>:/|?*\\"'})
@@ -622,33 +734,18 @@ def _mixed_parts(objs, apply_holes=True):
     return tab, parts
 
 
-def _painted_xml(A, nums, base, zones=()):
-    """Netz mit Bemalung als XML (Dreiecke mit Filament base bleiben unbemalt; zones: Stützensperren) -> (Text, Dreiecke)"""
+def _painted_xml(f, A, nums, base, zones=()):
+    """Netz mit Bemalung als XML in die Datei f (Dreiecke mit Filament base bleiben unbemalt; zones: Stützensperren) -> Dreiecke"""
     from .texcolor import weld_ids
     ids, nv = weld_ids(A)
     V = np.zeros((nv, 3))
     V[ids.ravel()] = A.reshape(-1, 3)
     ok = (ids[:, 0] != ids[:, 1]) & (ids[:, 1] != ids[:, 2]) & (ids[:, 0] != ids[:, 2])
     F, N = ids[ok], nums[ok]
-    tag = np.array([''] + [' paint_color="%s"' % paint_code(n) for n in range(1, int(N.max()) + 1)] if len(N) else [''], dtype=object)
+    tag = [''] + [' paint_color="%s"' % paint_code(n) for n in range(1, int(N.max()) + 1)] if len(N) else ['']
     tag[min(base, len(tag) - 1)] = ''
-    if zones:                                                     # zweite Hälfte der Liste: dasselbe mit Stützensperre
-        N = N + len(tag) * _shield(V, F, zones)
-        tag = np.concatenate([tag, np.array([t + NO_SUP for t in tag], dtype=object)])
-    out = ['<mesh>\n<vertices>\n']
-    step = 100000
-    for a in range(0, nv, step):
-        b = V[a:a + step]
-        out.append(('<vertex x="%.5f" y="%.5f" z="%.5f"/>\n' * len(b)) % tuple(b.ravel().tolist()))
-    out.append('</vertices>\n<triangles>\n')
-    for a in range(0, len(F), step):
-        f = F[a:a + step]
-        q = np.empty((len(f), 4), dtype=object)
-        q[:, :3] = f
-        q[:, 3] = tag[N[a:a + step]]
-        out.append(('<triangle v1="%d" v2="%d" v3="%d"%s/>\n' * len(f)) % tuple(q.ravel().tolist()))
-    out.append('</triangles>\n</mesh>')
-    return ''.join(out), len(F)
+    _write_mesh(f, V, F, N, tag, zones, short=False)
+    return len(F)
 
 
 def mix_rows(tab):
@@ -681,7 +778,6 @@ def export_mixed(path, tab, parts):
     Filament-Nummer je Dreieck[, Stützensperren])], tab = dict(f=[(hex, Material, Name)], m=[Anteile in %], c=Anzeigefarben)"""
     from .version import VERSION
     from .i18n import T
-    tmp = path + '.tmp'
     ntri, nid, items, cfg = 0, 0, [], []
     n0 = len(tab['f'])
     over = [dict(n=k + 1, color=f[0], parts=[f[2] if len(f) > 2 else T('Filament %d') % (k + 1)]) for k, f in enumerate(tab['f'])]
@@ -689,11 +785,11 @@ def export_mixed(path, tab, parts):
         over.append(dict(n=n0 + k + 1, color=tab['c'][n0 + k], mix=True, parts=[' + '.join(
             '%d %% %s' % (v, T(tab['f'][i][2]) if len(tab['f'][i]) > 2 else i + 1) for i, v in enumerate(w) if v)]))
     zmin = min(float(A[:, :, 2].min()) for _n, A, *_k in parts)
-    try:
-        with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED, compresslevel=4) as z:
+    with meshio._File(path) as roh:
+        with zipfile.ZipFile(roh, 'w', zipfile.ZIP_DEFLATED, compresslevel=4) as z:
             z.writestr(_zinfo('[Content_Types].xml'), CONTENT_TYPES.encode('utf-8'))
             z.writestr(_zinfo('_rels/.rels'), RELS.encode('utf-8'))
-            with z.open(_zinfo('3D/3dmodel.model'), 'w') as f:
+            with meshio.zip_write(z, _zinfo('3D/3dmodel.model'), 4) as f:
                 f.write((HEAD + '<model unit="millimeter" xml:lang="en-US" xmlns="%s">\n'
                          ' <metadata name="Application">HoneyCAD-%s</metadata>\n <resources>\n'
                          % (NS_CORE, escape(VERSION))).encode('utf-8'))
@@ -703,10 +799,8 @@ def export_mixed(path, tab, parts):
                     nid += 2
                     nm = _attr(_clean(name, T('Objekt')))
                     base = int(np.bincount(nums).argmax())
-                    xml, nt = _painted_xml(A - low, nums, base, zones)
-                    ntri += nt
                     f.write(('<object id="%d" type="model" name=%s>\n' % (nid - 1, nm)).encode('utf-8'))
-                    f.write(xml.encode('utf-8'))
+                    ntri += _painted_xml(f, A - low, nums, base, zones)
                     f.write(('\n</object>\n<object id="%d" type="model" name=%s>\n<components>\n<component objectid="%d"/>\n</components>\n'
                              '</object>\n' % (nid, nm, nid - 1)).encode('utf-8'))
                     items.append('  <item objectid="%d"/>' % nid)
@@ -716,10 +810,6 @@ def export_mixed(path, tab, parts):
                 f.write((' </resources>\n <build>\n%s\n </build>\n</model>\n' % '\n'.join(items)).encode('utf-8'))
             z.writestr(_zinfo('Metadata/model_settings.config'), (HEAD + '<config>\n%s</config>\n' % ''.join(cfg)).encode('utf-8'))
             z.writestr(_zinfo('Metadata/project_settings.config'), _project_json(tab))
-        os.replace(tmp, path)
-    finally:
-        if os.path.exists(tmp):
-            os.remove(tmp)
     return ntri, dict(objects=len(parts), parts=len(parts), filaments=over, mixed=bool(tab['m']), painted=True, lh=tab.get('h'))
 
 
@@ -731,20 +821,19 @@ def export(path, objs, apply_holes=True):
         return export_mixed(path, *_mixed_parts(objs, apply_holes))
     if any(is_painted(o) for o in objs if not o.hidden and not o.hole):                  # bemalte Modelle (Add-on Colorierer, 0.152.0)
         return export_mixed(path, *_painted_parts(objs, apply_holes))
-    obs = collect(objs, apply_holes)
+    obs = collect(objs, apply_holes, roh=True)
     fil = assign_filaments(obs)
     for p in (p for ob in obs for p in ob['parts'] if p.get('nums') is not None):
         if int(p['nums'].min()) == int(p['nums'].max()):                                 # nur ähnliche Farben: ein Filament genügt
             p['nums'] = None
     painted = any(p.get('nums') is not None for ob in obs for p in ob['parts'])
-    tmp = path + '.tmp'
     ntri, nid, items, cfg = 0, 0, [], []
     over = [dict(n=k + 1, color=c, parts=[]) for k, c in enumerate(fil)]
-    try:
-        with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED) as z:
+    with meshio._File(path) as roh:
+        with zipfile.ZipFile(roh, 'w', zipfile.ZIP_DEFLATED) as z:
             z.writestr(_zinfo('[Content_Types].xml'), CONTENT_TYPES.encode('utf-8'))
             z.writestr(_zinfo('_rels/.rels'), RELS.encode('utf-8'))
-            with z.open(_zinfo('3D/3dmodel.model'), 'w') as f:
+            with meshio.zip_write(z, _zinfo('3D/3dmodel.model')) as f:
                 f.write((HEAD + '<model unit="millimeter" xml:lang="en-US" xmlns="%s">\n'
                          ' <metadata name="Application">HoneyCAD-%s</metadata>\n <resources>\n'
                          % (NS_CORE, escape(VERSION))).encode('utf-8'))
@@ -754,10 +843,9 @@ def export(path, objs, apply_holes=True):
                     for i, p in enumerate(ob['parts']):
                         nid += 1
                         pname = _clean(p['name'], T('Teil %d') % (i + 1))
-                        mx, nt = _mesh_xml(p['M'], p.get('free') or (), p.get('nums'), p['filament'])
-                        ntri += nt
-                        f.write(('<object id="%d" type="model" name=%s>\n%s\n</object>\n'
-                                 % (nid, _attr(pname), mx)).encode('utf-8'))
+                        f.write(('<object id="%d" type="model" name=%s>\n' % (nid, _attr(pname))).encode('utf-8'))
+                        ntri += _part_xml(f, p['M'], p.get('free') or (), p.get('nums'), p['filament'])
+                        f.write(b'\n</object>\n')
                         comps.append('<component objectid="%d"/>' % nid)
                         pcfg.append('    <part id="%d" subtype="normal_part">\n'
                                     '      <metadata key="name" value=%s/>\n'
@@ -777,8 +865,4 @@ def export(path, objs, apply_holes=True):
                        (HEAD + '<config>\n%s</config>\n' % ''.join(cfg)).encode('utf-8'))
             if painted:
                 z.writestr(_zinfo('Metadata/project_settings.config'), _project_json(dict(f=[(c, 'PLA') for c in fil], m=[])))
-        os.replace(tmp, path)
-    finally:
-        if os.path.exists(tmp):
-            os.remove(tmp)
     return ntri, dict(objects=len(obs), parts=sum(len(ob['parts']) for ob in obs), filaments=over, painted=painted)

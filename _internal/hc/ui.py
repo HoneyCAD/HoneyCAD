@@ -18,7 +18,8 @@ from . import pick
 from . import scene as sc
 from .geom import (DEFAULT_PARAMS, IDENT, PARAM_SPECS, axis_matrix, euler_from_matrix, mat_T, mat_mul, mat_vec,
                    snap_val)
-from . import render
+from . import busy, render
+from .npmesh import kennung as _kennung
 from . import mauswache
 from . import aero
 from . import tkdel
@@ -187,6 +188,7 @@ IMPORT_UNITS = (('mm', 'Millimeter', 1.0), ('cm', 'Zentimeter', 10.0), ('m', 'Me
                 ('fit', 'Ohne Einheit', None))
 IMPORT_REGULAR_MIN = 0.15       # Anteil technischer Flaechen, unter dem der parametrische Import nichts bringt (reconstruct.regular_share)
 IMPORT_REDUCE = (('none', 'Original - alle Dreiecke', 0.0), ('fine', 'Fein', 0.05), ('mid', 'Mittel', 0.1), ('coarse', 'Grob', 0.2))
+IMPORT_VIEL = (30000, 3000000)  # ab so vielen Dreiecken fragt der Import nach, weil die Darstellung langsam wird: ohne und mit Grafikkarte
 SETTINGS_FILE = os.environ.get('HC_SETTINGS') or os.path.join(APP_DIR, 'einstellungen.json')      # HC_SETTINGS: nur fuer Tests
 
 
@@ -349,6 +351,7 @@ def save_settings(data):
 ROT_ARC = 0.2        # halbe Laenge der Drehpfeile (Bogenmass); kleiner = kuerzere Pfeile
 SHADOW_BLUR_MM = 1.1        # Weichheit des Schattenrands (mm)
 SHADOW_MAX_TRIS = 1500000   # bis dahin echte Draufsicht als Schatten, darueber die konvexe Huelle
+SHADOW_MAX_PX = 2 ** 26      # groesste Maske eines Teils (Bildpunkte): 2.7 x 2.7 m bei der ueblichen Platte. Groesseres wirft keinen Schatten
 SHADOW_GPU_MIN = 300        # ab so vielen Flaechen zeichnet die Grafikkarte die Draufsicht fuer den Schatten (siehe _sil_mask)
 SHADOW_FAST_TRIS = 120000   # beim Ziehen an einem Groessen- / Dreh-Griff: bis dahin echte Draufsicht je Bild, darueber die Huelle
 SHADOW_ALPHA = 0.46         # Staerke des Schattens (hell)
@@ -741,8 +744,9 @@ class Btn(tk.Label):
             self._cmd()
 
     def set_active(self, on):
-        self._bg = HONEY if on else self._bg0
-        self.configure(bg=self._bg, fg='#1b1d23' if on else FG)
+        self._bg, fg = (HONEY, '#1b1d23') if on else (self._bg0, FG)
+        if str(self.cget('bg')) != self._bg or str(self.cget('fg')) != fg:     # Tk zeichnet sonst auch ohne Aenderung neu
+            self.configure(bg=self._bg, fg=fg)
 
 
 class CanvasIcon:
@@ -775,6 +779,7 @@ class CanvasIcon:
 class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, StampMixin, CutterMixin, ValveMixin, SignMixin, ChainMixin, MechMixin, VaseMixin, ViewCubeMixin, MascotMixin, ProjectMixin, DrawingMixin, DeformModeMixin, TextModeMixin, McpUiMixin, MirrorMixin, DockMixin, DuplMixin, SmoothCamMixin, MausWacheMixin, SelBoxMixin, AlongMixin, RulerMixin, BendMixin, tk.Tk):
     def __init__(self, splash=False, projects=False):
         super().__init__()
+        tkdel.halten(self)
         sys.setrecursionlimit(20000)
         self._splash = None
         if splash:
@@ -876,6 +881,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         self._vc_init()
         self._bee_init()
         self._interacting = False
+        self._union_offen, self._union_job, self._union_bild, self._union_frist = [], None, 0.0, 0.05      # siehe _union_weiter
         self._int_job = None
         self._band = None
         self._ang_entry = None
@@ -893,7 +899,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         self._presenter = None            # schnelle Bilduebergabe an Tk (direct.py, sonst present.py), wird beim ersten Bild angelegt
         self._presenter_ok = True
         self._photo = None
-        self._thumbs = []
+        self._thumbs = {}                                        # Kachel -> Bild (Tk haelt es nicht selbst)
         self._thumb_items = []
         self._lib_entry = None
         gs = self.settings.get('grid_step', 1.0)          # Vorgabe 1 mm (Nutzer 2026-12-22: „standart auf 1mm setzen“; vorher automatisch 10 mm)
@@ -942,7 +948,6 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
             from . import updatehinweis
             updatehinweis.start(self)             # im Hintergrund, der Start wartet nicht darauf
         if self._splash is not None:
-            self._preload()
             # Hauptfenster unsichtbar (ganz durchsichtig) hinter dem Startbild fertig aufbauen: richtige Groesse (maximiert),
             # Startmenue mit Hintergrund und Honig gezeichnet, erste Ansicht gerechnet. Erst dann verschwindet das Startbild -
             # das Fenster steht sofort fertig da.
@@ -959,9 +964,10 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                 try:
                     t_end = time.time() + 0.25    # auch die kurz verzoegerten Schritte (erste Ansicht, Felder) abwarten
                     self.update()
-                    while time.time() < t_end:
+                    while time.time() < t_end and not self.canvas.find_all():
+                        time.sleep(0.005)
                         self.update()
-                        time.sleep(0.01)
+                    self.update()
                 except tk.TclError:
                     pass
             self._splash.close()
@@ -972,6 +978,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                 except tk.TclError:
                     pass
             self.lift()
+            self.after(400, self._preload)
         else:
             self._win_restore()
         self.after(50, self.redraw)
@@ -986,37 +993,32 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
             self._splash.step(text, frac)
 
     def _preload(self):
-        """Beim Start vorladen, was sonst beim ersten Benutzen kurz einfriert: Rechen-Module (Schatten, Rundung, CSG) und die Netze
-        aller Grundformen der Bibliothek."""
+        """Nach dem Oeffnen im Hintergrund vorladen, was sonst beim ersten Benutzen kurz einfriert: Rechen-Module (Schatten, Rundung) und die
+        Formen der Bibliothek, vor allem der Generatoren. Bis 0.190.1 geschah das bei jedem Start VOR dem ersten Fenster (1 s)."""
         import importlib
-        mods = [('scipy.spatial', 'Geometrie-Bibliothek (Schatten, Abstände)'), ('scipy.sparse', 'Gleichungslöser'),
-                ('scipy.ndimage', 'Bildverarbeitung'), ('hc.fillet', 'Kantenabrundung'), ('hc.fillet2', 'Selektives Glätten'),
-                ('hc.bevel2', 'Netz-Rundung'), ('hc.roundfeat', 'Rollkugel-Rundung'), ('hc.rollball', 'Rollkugel'),
-                ('hc.deform', 'Deformer'), ('hc.svgimport', 'SVG-Import'), ('hc.textgen', 'Schriften')]
-        n = len(mods)
-        for k, (m, lab) in enumerate(mods):
-            self._sp('Lade %s ...' % lab, 0.4 + 0.3 * k / n)
-            try:
-                importlib.import_module(m)
-            except Exception:  # noqa - fehlendes Modul: beim Benutzen gemeldet
-                pass
+        import threading
         from .geom import get_mesh
-        ents = [e for _c, es in sc.CATEGORIES for e in es if isinstance(e, tuple) and len(e) >= 3 and isinstance(e[1], str)]
-        for k, e in enumerate(ents):
-            if e[1] in ('text', 'screw', 'gear', 'spring'):
-                continue
-            self._sp('Grundform vorbereiten: %s' % e[0], 0.7 + 0.25 * k / max(1, len(ents)))
-            try:
-                o = self._new_obj(e)
-                o.world_polys()
-                get_mesh(o.kind, o.params)
-            except Exception:  # noqa
-                pass
-        self._sp('Schatten vorbereiten ...', 0.97)
-        try:
-            self._hull_xy(self._new_obj(sc.LIBRARY[0]))     # laedt die Huellen-Berechnung (scipy) fuer den Schattenwurf
-        except Exception:  # noqa
-            pass
+        halt = self._preload_halt = threading.Event()
+
+        def form(e):
+            o = self._lib_obj(e)
+            o.world_polys()
+            get_mesh(o.kind, o.params)
+        todo = [(importlib.import_module, m) for m in ('scipy.spatial', 'scipy.sparse', 'scipy.ndimage', 'hc.fillet', 'hc.fillet2', 'hc.bevel2',
+                                                       'hc.roundfeat', 'hc.rollball', 'hc.deform', 'hc.svgimport', 'hc.textgen')]
+        todo += [(form, e) for _c, es in sc.CATEGORIES for e in es if isinstance(e, tuple) and len(e) >= 3 and isinstance(e[1], str)
+                 and e[1] not in ('text', 'screw', 'gear', 'spring')]
+
+        def lauf():
+            for f, a in todo:
+                try:
+                    f(a)
+                except Exception:  # noqa - fehlendes Modul: beim Benutzen gemeldet
+                    pass
+                if halt.wait(0.03):                       # kleine Pause: Fenster und Biene haben Vorrang
+                    return
+        self._preload_thread = threading.Thread(target=lauf, name='vorladen', daemon=True)
+        self._preload_thread.start()
 
     # ================================================================= Aufbau
     def _style(self):
@@ -3615,7 +3617,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         bb.columnconfigure(1, weight=1)
         self._list_sig = None
         self._thumb_cam, self._thumb_r = cam, r
-        self._render_thumbs()
+        self._render_thumbs(lazy=True)
         self._show_tab(names[0])
 
     def _build_lib_page(self, cname, folder, entries, parent):
@@ -3852,57 +3854,17 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
             ph = render.ImageTk.PhotoImage(sh, master=self)
         except Exception:  # noqa
             return
-        self._thumbs.append(ph)
+        self._thumbs[c] = ph
         t['shape_ph'] = ph
         if t.get('aero') and t.get('key'):
             self._tile_shape(c, t['key'][0])
 
-    def _thumb_rgba(self, item):
+    def _thumb_rgba(self, item, o=None):
         """Kachelbild freigestellt (RGBA, Aero): zweimal gezeichnet, vor Schwarz und vor Weiss - aus dem Unterschied folgt die
         Deckkraft jedes Bildpunkts (auch an den geglaetteten Raendern), aus dem schwarzen Bild die Farbe. Gezeichnet auf der
-        Grafikkarte wie die Projektbilder im Startmenue (gemessen: 91 Kacheln einmal auf der CPU 4,2 s - zweimal waeren es 8,4 s
-        beim ersten Wechsel ins Aero-Design); ohne Grafikkarte auf der CPU."""
+        Grafikkarte wie die Projektbilder im Startmenue (_thumb_draw)."""
         from PIL import Image
-        from . import npmesh
-        cam = self._thumb_cam_aero(item)
-        o = self._thumb_obj(item)
-        pair = None
-        g = getattr(self, 'gpu', None)
-        if g is not None:
-            keep = {k: getattr(g, k) for k in ('wire', 'vmode', 'xray', 'draw_edges', 'interacting', 'decals', 'hole_alpha',
-                                                'backdrop', 'overlay', 'raw', '_raw') if hasattr(g, k)}
-            held = g.held() if hasattr(g, 'held') else None
-            arr0 = set(npmesh._ARR)
-            try:
-                g.wire, g.vmode, g.xray, g.interacting, g.decals, g.hole_alpha = False, 0, False, False, [], 255
-                g.draw_edges = item[1] not in ('chain', 'mech')
-                g.backdrop = g.overlay = None
-                # Roh-Netze (z. B. das Netz des Deformers) gehoeren nicht ins Kachelbild; getauscht statt geleert, damit ihre
-                # Puffer auf der Grafikkarte bleiben (kein neues Hochladen danach)
-                if 'raw' in keep:
-                    g.raw = []
-                if '_raw' in keep:
-                    g._raw = {}
-                pair = [np.asarray(g.render(cam, [o], set(), self.plane, 10, grid=False, gizmo=False, bg=c).convert('RGB'),
-                                   dtype=np.float32) for c in ('#000000', '#ffffff')]
-            except Exception as ex:  # noqa
-                print('Kachelbild auf der Grafikkarte nicht moeglich (CPU):', ex, file=sys.stderr)
-                pair = None
-            finally:
-                for k, v in keep.items():
-                    setattr(g, k, v)
-                # das Kachel-Netz gleich wieder freigeben (Grafik- und Arbeitsspeicher): sonst hielt der Renderer nach dem ersten
-                # Aero-Kachelbau alle 91 Kachel-Netze fest, bis die naechste Aenderung aufraeumte (gemessen 92 statt 1 Eintrag)
-                if held is not None:
-                    try:
-                        g.trim(held, frames=0)
-                        npmesh.trim(arr0 | held)
-                    except Exception:  # noqa
-                        pass
-        if pair is None:
-            pair = [np.asarray(self._thumb_r.render_pil(cam, [o], set(), grid=False, gizmo=False, ss=3, bg=c).convert('RGB'),
-                               dtype=np.float32) for c in ('#000000', '#ffffff')]
-        A_, B_ = pair
+        A_, B_ = (np.asarray(im, dtype=np.float32) for im in self._thumb_draw(self._thumb_cam_aero(item), item, ('#000000', '#ffffff'), o))
         al = np.clip(1.0 - (B_ - A_).mean(axis=2) / 255.0, 0.0, 1.0)
         col = np.clip(A_ / np.maximum(al, 1e-3)[..., None], 0.0, 255.0)
         return Image.fromarray(np.dstack([col, al[..., None] * 255.0]).astype(np.uint8), 'RGBA')
@@ -4032,45 +3994,15 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
 
     @staticmethod
     def _thumb_obj(item):
-        """Die Form einer Kachel fuer ihr Bild: auf 20 mm gebracht, in der Mitte. Generatoren klein und grob (erkennbar, schnell)."""
-        if item[1] == 'chain':                                   # Kettengeflecht: nur wenige Glieder, ohne die Abstands-Messung
-            from . import chainmail
-            few = dict(item[2], shape='rect', ny=3, nx=5 if item[2].get('style') == 'tri' else 3, fine=0)
-            o = chainmail.make_obj(few, item[0], check=False)[0]
-        elif item[1] == 'mech':                                  # Mechanik-Generator: grob
-            few = dict(item[2], fine=0)
-            if few.get('style') == 'belt':
-                few['zb'] = 40
-            elif few.get('style') == 'hirth':                    # eine Scheibe: das aufgesetzte Gegenstueck verdeckte die Zaehne
-                few['mate'] = False
-            elif few.get('style') == 'stir' and few.get('build') != 'split':      # Ruehrbesen: kurzer Stab, sonst nur ein duenner Strich
-                few.update(shaft_l=46.0, end_l=14.0, foot=False)
-            elif few.get('style') == 'braille':                  # Blindenschrift: volle Zellen statt des langen, flachen Streifens
-                from . import braille
-                few.update(braille.THUMB)
-            elif few.get('style') == 'relief':                   # Relief aus Bild: das fertige Bild statt des Kastens, ohne die KI
-                few.update(kind='plain', look='tone', depth=6.0, thick=4.0)
-            o = sc.new_from_lib((item[0], 'mech', few, item[3], item[4]))
-        else:
-            o = sc.new_from_lib(item)
-        o.hole = False
-        k = (30.0 if item[1] in ('chain', 'mech', 'valvefig') else 20.0) / max(o.size)      # Generator-Teile groesser: sie sind feingliedrig
-        if item[1] == 'mech' and few.get('style') == 'stir':      # lang und duenn: groesser, der ganze Ruehrbesen liegt schraeg in der Kachel
-            k *= 1.7
-        if item[1] == 'mech' and few.get('style') == 'stir' and few.get('build') != 'split':
-            o.rot = [90.0, 0.0, 0.0] if few.get('bottom') == 'flat' else [-90.0, 0.0, 0.0]
-        if item[1] == 'mech' and few.get('style') == 'relief':    # aufgestellt: liegend sieht man vom Bild nichts
-            o.rot = [68.0, 0.0, 30.0]
-            k *= 1.15
-        o.size = [s * k for s in o.size]
-        o.pos = [0.0, 0.0, 0.0]
-        return o
+        """Die Form einer Kachel fuer ihr Bild"""
+        from . import kachelbau
+        return kachelbau.form(item)
 
     def _render_thumbs(self, lazy=False):
         """Kachelbilder der Bibliothek. Fertige Bilder kommen aus dem Zwischenspeicher (thumbcache: neben den Einstellungen, gilt
-        nur fuer genau diesen Programmstand und Hintergrund); nur fehlende werden gebaut und gezeichnet - das dauert, darum laeuft
-        dabei der Ladebalken des Startbilds mit. lazy (Designwechsel; Aero seit 0.140.0, Hell und Dunkel seit 0.174.1): fehlende
-        Kachelbilder entstehen danach einzeln im Leerlauf (_thumb_lazy) - beim ersten Wechsel stand das Fenster sonst 5-8 s still."""
+        nur fuer genau diesen Programmstand und Hintergrund); nur fehlende werden gebaut und gezeichnet. lazy (Designwechsel; Aero seit
+        0.140.0, Hell und Dunkel seit 0.174.1; Programmstart seit 0.191.0): fehlende Kachelbilder entstehen danach einzeln im Leerlauf
+        (_thumb_lazy), bis dahin steht das Bild des vorigen Programmstands da. Der erste Start nach jedem Update dauerte vorher 10 s."""
         job = getattr(self, '_thumb_lazy', None)
         if job is not None:                                      # alter Leerlauf-Bau (frueherer Wechsel) verfaellt
             try:
@@ -4078,7 +4010,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
             except (tk.TclError, ValueError):
                 pass
             self._thumb_lazy = None
-        self._thumbs = []
+        self._thumb_bau_zu()
+        self._thumbs = {}
         pend = []
         pil = bool(render.HAVE_PIL and render.ImageTk)
         cache = None
@@ -4091,23 +4024,25 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         n = max(1, len(self._thumb_items))
         self._thumb_built = 0                                    # so viele mussten neu gebaut werden (Test, Messung)
         glas = bool(aero.ACTIVE and pil)                         # Aero: freigestellt (RGBA) fuer die Glaskarten
+        by = gl_stand() if getattr(self, 'gpu', None) is not None else 'cpu'
         for i, (c, item) in enumerate(self._thumb_items):
             try:
                 if pil:
                     if glas:
                         ca = self._thumb_cam_aero(item)
-                        gpu_ = getattr(self, 'gpu', None) is not None
-                        k = thumbcache.key('rgba', gl_stand() if gpu_ else 'cpu', item[0], item[1], sorted(item[2].items()),
-                                           item[3], item[4], ca.w, ca.h, ca.yaw, ca.pitch, ca.dist, render.EDGE)
+                        k = thumbcache.key('rgba', item[0], item[1], sorted(item[2].items()),
+                                           item[3], item[4], ca.w, ca.h, ca.yaw, ca.pitch, ca.dist, render.EDGE, by=by)
                     else:
                         k = thumbcache.key(item[0], item[1], sorted(item[2].items()), item[3], item[4], PANEL2, cam.w, cam.h,
-                                           cam.yaw, cam.pitch, cam.dist)
+                                           cam.yaw, cam.pitch, cam.dist, by=by)
                     png = cache.get(k)
                     if png is None and lazy:
                         if not glas:
                             c.delete('all')                      # (das alte Bild hat noch den Hintergrund des vorigen Designs)
-                        pend.append((c, item, k))                # leere Karte, die Form folgt im Leerlauf
-                        continue
+                        pend.append((c, item, k))                # die Form folgt im Leerlauf
+                        png = cache.old(k)
+                        if png is None:
+                            continue                             # leere Karte
                     if png is None:
                         self._sp(T('Vorschaubild: %s') % T(item[0]), 0.25 + 0.14 * i / n)
                         img = self._thumb_img(item, glas)
@@ -4133,21 +4068,58 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         elif cache is not None:
             cache.save()
 
-    def _thumb_img(self, item, glas):
-        """Kachelbild neu zeichnen: freigestellt fuer die Glaskarten (Aero), sonst auf dem Grund der Kachel"""
-        # Generator-Teile ohne Kantenlinien: bei 100 x 66 Bildpunkten faerben die vielen Kanten das Bild sonst schwarz
-        self._thumb_r.draw_edges = item[1] not in ('chain', 'mech')
+    def _thumb_img(self, item, glas, o=None):
+        """Kachelbild neu zeichnen: freigestellt fuer die Glaskarten (Aero), sonst auf dem Grund der Kachel. o = fertige Form"""
+        if glas:
+            return self._thumb_rgba(item, o)
+        return self._thumb_draw(self._thumb_cam, item, (PANEL2,), o)[0]
+
+    def _thumb_draw(self, cam, item, bgs, o=None):
+        """Form einer Kachel vor den Hintergruenden bgs zeichnen -> RGB-Bilder. Auf der Grafikkarte (Aero seit 0.140.0, alle Designs seit
+        0.191.0: 2 statt 40 ms je Bild), ohne sie auf der CPU"""
+        from . import npmesh
+        o = o or self._thumb_obj(item)
+        edges = item[1] not in ('chain', 'mech')                 # Generator-Teile ohne Kantenlinien: bei 100 x 66 Bildpunkten faerben die vielen Kanten das Bild sonst schwarz
+        g = getattr(self, 'gpu', None)
+        if g is not None:
+            keep = {k: getattr(g, k) for k in ('wire', 'vmode', 'xray', 'draw_edges', 'interacting', 'decals', 'hole_alpha',
+                                                'backdrop', 'overlay', 'raw', '_raw') if hasattr(g, k)}
+            held = g.held() if hasattr(g, 'held') else None
+            arr0 = set(npmesh._ARR)
+            try:
+                g.wire, g.vmode, g.xray, g.interacting, g.decals, g.hole_alpha = False, 0, False, False, [], 255
+                g.draw_edges = edges
+                g.backdrop = g.overlay = None
+                # Roh-Netze (z. B. das Netz des Deformers) gehoeren nicht ins Kachelbild; getauscht statt geleert, damit ihre
+                # Puffer auf der Grafikkarte bleiben (kein neues Hochladen danach)
+                if 'raw' in keep:
+                    g.raw = []
+                if '_raw' in keep:
+                    g._raw = {}
+                return [g.render(cam, [o], set(), getattr(self, 'plane', 200), 10, grid=False, gizmo=False, bg=c).convert('RGB') for c in bgs]
+            except Exception as ex:  # noqa
+                print('Kachelbild auf der Grafikkarte nicht moeglich (CPU):', ex, file=sys.stderr)
+            finally:
+                for k, v in keep.items():
+                    setattr(g, k, v)
+                # das Kachel-Netz gleich wieder freigeben (Grafik- und Arbeitsspeicher): sonst hielt der Renderer nach dem ersten
+                # Aero-Kachelbau alle 91 Kachel-Netze fest, bis die naechste Aenderung aufraeumte (gemessen 92 statt 1 Eintrag)
+                if held is not None:
+                    try:
+                        g.trim(held, frames=0)
+                        npmesh.trim(arr0 | held)
+                    except Exception:  # noqa
+                        pass
+        self._thumb_r.draw_edges = edges
         try:
-            if glas:
-                return self._thumb_rgba(item)
-            return self._thumb_r.render_pil(self._thumb_cam, [self._thumb_obj(item)], set(), grid=False, gizmo=False, ss=3, bg=PANEL2)
+            return [self._thumb_r.render_pil(cam, [o], set(), grid=False, gizmo=False, ss=3, bg=c).convert('RGB') for c in bgs]
         finally:
             self._thumb_r.draw_edges = True
 
     def _thumb_show(self, c, img):
         """Hell und Dunkel: fertiges Bild auf seine Kachel legen"""
         ph = render.ImageTk.PhotoImage(img)
-        self._thumbs.append(ph)
+        self._thumbs[c] = ph
         c.delete('all')
         c.create_image(0, 0, anchor='nw', image=ph)
 
@@ -4165,19 +4137,38 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
             return 1 << 30
         return v if v >= 0 else 1 << 30
 
+    def _thumb_bau_zu(self):
+        """Hilfsprozess, der Formen fuer Kachelbilder baut, beenden"""
+        b, self._thumb_bau = getattr(self, '_thumb_bau', None), None
+        if b is not None:
+            b.zu()
+
     def _thumb_lazy_step(self, pend, cache, first=True):
-        """Ein fehlendes Kachelbild bauen (~25 ms), dann Tk Luft lassen und das naechste - das Fenster bleibt bedienbar.
-        Generator-Teile und Texte (THUMB_HEAVY) kommen zuletzt und nur in Bedienpausen (THUMB_IDLE_MS ohne Eingabe): ihr erster
-        Bau rechnet bis 0,55 s am Stueck, das hakte sonst mitten in einer Mausbewegung. Die Bilder selbst bleiben gleich."""
+        """Ein fehlendes Kachelbild zeichnen (~25 ms), dann Tk Luft lassen und das naechste - das Fenster bleibt bedienbar. Die Formen
+        der Generatoren baut seit 0.191.0 ein Hilfsprozess (kachelbau); hier wird nur gezeichnet. Geht das nicht, entstehen sie wie
+        die Texte (THUMB_HEAVY) hier, aber nur in Bedienpausen (THUMB_IDLE_MS ohne Eingabe): ihr erster Bau rechnet bis 0,6 s am
+        Stueck, das hakte sonst mitten in einer Mausbewegung. Die Bilder selbst bleiben gleich."""
+        from . import kachelbau
         self._thumb_lazy = None
         if first:
-            pend.sort(key=lambda p: p[1][1] in self.THUMB_HEAVY)          # stabil: leichte zuerst, sonst gleiche Reihenfolge
+            pend.sort(key=lambda p: 1 if p[1][1] in kachelbau.ARTEN else 2 * (p[1][1] in self.THUMB_HEAVY))      # stabil: leichte zuerst
             self._thumb_wait0 = None
+            self._thumb_bau_zu()
+            bau = [p[1] for p in pend if p[1][1] in kachelbau.ARTEN]
+            if bau:
+                self._thumb_bau = kachelbau.Bau(bau)
             self._thumb_lazy = self.after(60, lambda: self._thumb_lazy_step(pend, cache, False))
             return
         import io
         while pend:
-            if pend[0][1][1] in self.THUMB_HEAVY and self._user_idle_ms() < self.THUMB_IDLE_MS:
+            c, item, k = pend[0]
+            o = False
+            if self._thumb_bau is not None and item[1] in kachelbau.ARTEN:
+                o = self._thumb_bau.hole(item)
+                if o is None:                                    # noch nicht fertig
+                    self._thumb_lazy = self.after(40, lambda: self._thumb_lazy_step(pend, cache, False))
+                    return
+            if not o and item[1] in self.THUMB_HEAVY and self._user_idle_ms() < self.THUMB_IDLE_MS:
                 w0 = getattr(self, '_thumb_wait0', None)
                 if w0 is None:
                     self._thumb_wait0 = w0 = time.perf_counter()
@@ -4185,12 +4176,12 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                     self._thumb_lazy = self.after(120, lambda: self._thumb_lazy_step(pend, cache, False))
                     return
             self._thumb_wait0 = None
-            c, item, k = pend.pop(0)
+            pend.pop(0)
             try:
                 if not c.winfo_exists():
                     continue
                 glas = bool(aero.ACTIVE)                         # (ein Designwechsel bricht den alten Leerlauf-Bau ab)
-                img = self._thumb_img(item, glas)
+                img = self._thumb_img(item, glas, o or None)
                 buf = io.BytesIO()
                 img.save(buf, 'PNG')
                 cache.put(k, buf.getvalue())
@@ -4200,8 +4191,11 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                 continue
             break
         if pend:
+            if self._thumb_built % 30 == 0:                      # falls HoneyCAD vorher zugeht
+                cache.save()
             self._thumb_lazy = self.after(15, lambda: self._thumb_lazy_step(pend, cache, False))
         else:
+            self._thumb_bau_zu()
             try:
                 cache.save()
             except Exception:  # noqa
@@ -4235,6 +4229,10 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
 
     def _on_list_select(self, _):
         if getattr(self, '_in_list', False):
+            return
+        if busy.active():                         # Pfeiltaste oder Strg+A mitten in einer Rechnung: die Auswahl bleibt, die Liste zeigt sie gleich wieder
+            self._list_sig = None
+            self.after_idle(self._sync_list)
             return
         idx = self.listbox.curselection()
         self.sel = [self.objs[i] for i in idx if i < len(self.objs)]
@@ -4279,21 +4277,33 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                                        filetypes=[('3D-Modelle', '*.stl *.obj *.glb *.gltf'), ('Alle', '*.*')])
         if not p:
             return
+        from . import busy
         try:
-            self.configure(cursor='watch')
-            self.progress(0.1, T('Datei wird gelesen ...'), eta=False)
+            self._import_datei(p)
+        except busy.Cancelled:
+            self.hint('Import abgebrochen')
+        finally:
+            self._import_fertig = None
+            self.configure(cursor='')
+
+    def _import_datei(self, p):
+        """Eine 3D-Datei importieren. Lesen, Farben uebertragen und Ausduennen rechnen seit 0.191.0 neben dem Fenster her (_im_faden).
+        Wirft busy.Cancelled"""
+        from . import glbio
+        glb = p.lower().endswith(('.glb', '.gltf'))
+
+        def lesen():
             o = sc.import_mesh(p)
-            from . import glbio
-            glb = p.lower().endswith(('.glb', '.gltf'))
-            note = glbio.LAST_NOTE[0] if glb else ''
-            tex = glbio.color_info(p) if glb else None           # Farben/Textur in der Datei? (seit 0.151.0)
+            return o, glbio.LAST_NOTE[0] if glb else '', glbio.color_info(p) if glb else None      # Farben/Textur in der Datei? (seit 0.151.0)
+        self.configure(cursor='watch')
+        try:
+            o, note, tex = self._im_faden(lesen, 'Datei wird gelesen ...')
         except Exception as ex:  # noqa
+            self.hint('')
             messagebox.showerror('Import', 'Datei konnte nicht gelesen werden:\n%s' % ex)
             return
-        finally:
-            self.progress(None)
-            self.hint('')
-            self.configure(cursor='')
+        self.hint('')
+        self.configure(cursor='')
         if note:
             messagebox.showinfo('Import', note)
         n0 = len(o.base)
@@ -4303,16 +4313,13 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
             return
         if getattr(self, '_import_texture', False):
             self.configure(cursor='watch')
-            self.progress(0.3, T('Textur wird übertragen ...'))
-            self.update_idletasks()
+            scale = max(sz) / max(max(o.size), 1e-9)
             try:
-                o = sc.import_mesh(p, texture=True, scale=max(sz) / max(max(o.size), 1e-9))
+                o = self._im_faden(lambda: sc.import_mesh(p, texture=True, scale=scale), 'Textur wird übertragen ...', dict(frac=0.3))
                 n0 = len(o.base)
             except Exception as ex:  # noqa
                 messagebox.showerror('Import', 'Textur konnte nicht gelesen werden:\n%s\n\nDas Modell wird ohne Textur importiert.' % ex)
-            finally:
-                self.progress(None)
-                self.configure(cursor='')
+            self.configure(cursor='')
         o.size = [float(v) for v in sz]
         o.pos[2] = o.size[2] / 2
         o.touch()
@@ -4327,7 +4334,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
             if o2 is None:
                 return
             o = o2
-        if len(o.base) > 30000 and not messagebox.askyesno(
+        if len(o.base) > IMPORT_VIEL[self.gpu is not None] and not messagebox.askyesno(
                 'Import', T('Das Modell hat %s Dreiecke und wird die Darstellung stark verlangsamen.\n'
                             'Trotzdem importieren?') % fmt_n(len(o.base))):
             return
@@ -4350,18 +4357,27 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         (Garland/Heckbert, wie Blender "Decimate" und MeshLab), aber nur, solange die urspruengliche Oberflaeche hoechstens tol mm
         (bei der eingestellten Groesse) vom neuen Netz entfernt bleibt - an Kanten, Augen, Rinde ... bleiben die Punkte, glatte
         Flaechen bekommen grosse Dreiecke. Alle Punkte bleiben Originalpunkte, keine Flaeche klappt um, ein geschlossenes Netz bleibt
-        geschlossen (hc.deform.simplify, Rust). Danach nachgemessen (deform.deviation). -> (neues Objekt, Bericht) oder None"""
+        geschlossen (hc.deform.simplify, Rust). Danach nachgemessen (deform.deviation). -> (neues Objekt, Bericht) oder None.
+        Wirft busy.Cancelled. Was „Vorab ausrechnen“ schon gerechnet hat, gilt auch fuer den Import (_import_fertig)"""
         import numpy as np
-        from . import deform as df
-        size = list(size) if size is not None else list(o.size)
+        from . import busy, deform as df
+        size = [float(v) for v in (size if size is not None else o.size)]
+        alt = getattr(self, '_import_fertig', None)
+        if alt is not None and alt[0] is o and alt[1] == (float(tol), size):
+            return alt[2]
         q = o.clone()
-        q.size = [float(v) for v in size]
+        q.size = list(size)
+        q.pos[2] = size[2] / 2                                               # steht auf der Platte, wie danach das importierte Objekt
         q.touch()
         self.configure(cursor='watch')
-        msg = T('Netz wird ausgedünnt (Abweichung höchstens %s mm) ...') % fmt_de(tol)
-        self.progress(0.15, msg)
-        self.update_idletasks()
-        try:
+        box = dict(frac=0.1)
+
+        def weiter(frac, text=None):
+            if box.get('stop'):
+                raise busy.Cancelled()
+            box.update(frac=frac, text=text)
+
+        def rechnen():
             A, cols = sc.world_tri_array(q)
             A = np.asarray(A, dtype=np.float64).reshape(-1, 3, 3)
             V, F, ok = df.weld(A)
@@ -4372,25 +4388,27 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                 pal = [None] * len(names)
                 for c_, i_ in names.items():
                     pal[i_] = c_
-            self.progress(0.45, msg)
+            weiter(0.35)
             res = df.simplify(V, F, C, float(tol))
             if res is None or len(res[1]) >= 0.97 * len(F):
                 return None
-            self.progress(0.85, T('Abweichung wird nachgemessen ...'))
-            dev = df.deviation(V, F, res[0], res[1], keep=res[3]['keep'])
+            weiter(0.75, 'Abweichung wird nachgemessen ...')
+            dev = df.deviation(V, F, res[0], res[1], keep=res[3]['keep'], neu=res[3]['neu'])
+            if dev is None:
+                return None
+            cl = [pal[c] for c in np.asarray(res[2]).tolist()] if pal is not None and len(pal) > 1 else None
+            o2 = sc.mesh_from_array(res[0][res[1]], o.color, o.name, cl)
+            o2.hole, o2.locked = o.hole, o.locked
+            return o2, dict(tris0=int(len(F)), tris=int(len(res[1])), dev=float(max(dev)), tol=float(tol))
+        try:
+            r = self._im_faden(rechnen, T('Netz wird ausgedünnt (Abweichung höchstens %s mm) ...') % fmt_de(tol), box)
         except Exception:  # noqa - dann eben unveraendert
-            return None
+            r = None
         finally:
-            self.progress(None)
+            self.hint('')
             self.configure(cursor='')
-        if dev is None:
-            return None
-        cl = [pal[c] for c in np.asarray(res[2]).tolist()] if pal is not None and len(pal) > 1 else None
-        o2 = sc.mesh_from_array(res[0][res[1]], o.color, o.name, cl)
-        o2.hole, o2.locked = o.hole, o.locked
-        info = dict(tris0=int(len(F)), tris=int(len(res[1])), dev=float(max(dev)), tol=float(tol))
-        self._import_last_reduce = info
-        return o2, info
+        self._import_fertig = (o, (float(tol), size), r)
+        return r
 
     def _import_parametric(self, o, name):
         """Parametrischer Import: Flaechen erkennen und Punkte exakt einrasten (hc.reconstruct), mit Ladebalken und „Abbrechen“.
@@ -4400,13 +4418,11 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         from . import busy, reconstruct
         T = np.asarray(sc.world_tri_array(o)[0], dtype=np.float64).reshape(-1, 3, 3)
         self.configure(cursor='watch')
-        self.progress(0.0, 'Parametrischer Import: %s ...' % name)
         try:
-            share = reconstruct.regular_share(T) if len(T) > 5000 else 1.0
+            share = self._im_faden(lambda: reconstruct.regular_share(T), 'Parametrischer Import: %s ...' % name) if len(T) > 5000 else 1.0
         except Exception:  # noqa - dann ohne Vorpruefung
             share = 1.0
         if share < IMPORT_REGULAR_MIN:
-            self.progress(None)
             self.configure(cursor='')
             a = messagebox.askyesnocancel('Import', i18n.T(
                 'Dieses Modell ist frei geformt, zum Beispiel eine Figur: nur rund %d %% der Oberfläche sind Ebenen, Zylinder, Kegel oder '
@@ -4488,10 +4504,13 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                 g = objs[0]
                 g.name = name
             else:
-                g = sc.make_group(objs)
+                g = self._gruppe_bauen(objs)
                 if g is None:
                     raise ValueError('Gruppe ist leer')
                 g.name = name
+        except busy.Cancelled:
+            self.hint('Import abgebrochen')
+            return
         except Exception as ex:  # noqa
             messagebox.showerror('Import', 'Berechnung fehlgeschlagen:\n%s\n\n(Tipp: Detail verringern)' % ex)
             return
@@ -4528,10 +4547,13 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
             if len(objs) == 1:
                 g = objs[0]
             else:
-                g = sc.make_group(objs)
+                g = self._gruppe_bauen(objs)
                 if g is None:
                     raise ValueError('Gruppe ist leer')
             g.name = res['name']
+        except busy.Cancelled:
+            self.hint('Import abgebrochen')
+            return
         except Exception as ex:  # noqa
             messagebox.showerror('SVG Generator', 'Berechnung fehlgeschlagen:\n%s' % ex)
             return
@@ -4636,6 +4658,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         """Fenster beim Import: aktuelle Groesse (mm) aendern oder in % skalieren; ab IMPORT_REDUCE_MIN Dreiecken dazu die
         Aufloesung (self._import_level). tex = glbio.color_info(Datei): Haken "Mit Textur importieren" (self._import_texture, seit
         0.151.0 - Nutzer: "noch eine option, dass wir mit textur importieren möchten"). None = abgebrochen."""
+        from . import busy
         self._import_texture = False
         glb = name.lower().endswith(('.glb', '.gltf'))
         raw = [float(v) / (1000.0 if glb else 1.0) for v in size]             # Zahlen, wie sie in der Datei stehen (GLB: Meter)
@@ -4719,7 +4742,15 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                     return
                 est.configure(text=T('wird ausgerechnet ...'))
                 win.update_idletasks()
-                r = self._import_reduce(obj, tol, vals)
+                try:
+                    r = self._import_reduce(obj, tol, vals)
+                except busy.Cancelled:
+                    r = False
+                if not win.winfo_exists():                                  # waehrenddessen geschlossen
+                    return
+                if r is False:
+                    est.configure(text='')
+                    return
                 if r is None:
                     est.configure(text=T('kaum etwas zu sparen - besser „Original“'))
                     return
@@ -4917,11 +4948,11 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         busy.request_cancel()
         self.hint('Wird abgebrochen ...')
 
-    def _busy_begin(self):
+    def _busy_begin(self, text='Kanten werden berechnet ...'):
         """Lange Rechnung beginnt: Anzeige mit "Abbrechen"; nur dieser Knopf (und Esc) wirkt, bis sie endet."""
         from . import busy
         busy.begin(self._busy_show, cancellable=True)
-        self._busy_show(0.0, 'Kanten werden berechnet ...', 0.0)
+        self._busy_show(0.0, text, 0.0)
         try:
             self._prog_box.grab_set()                       # Klicks anderswo im Fenster wirken waehrenddessen nicht
         except tk.TclError:
@@ -4936,6 +4967,130 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
             pass
         self._prog_cancel.pack_forget()
         self.progress(None)
+
+    def _im_faden(self, work, text, box=None, abbrechen=True, ab=0.15):
+        """work() in einem eigenen Faden (dort kein Tk!); das Fenster steht waehrenddessen nicht still (0.191.0). Dauert es laenger als ab Sekunden,
+        laufen unten links Balken und Sekunden (box: frac, text), die Biene meldet sich, „Abbrechen“ und Esc wirken. Abgebrochen: hier kommt
+        busy.Cancelled an, work sieht box['stop'] bzw. bekommt es von busy.tick() und busy.check() gesagt; ein Schritt ohne solche Nachfrage
+        rechnet still zu Ende, sein Ergebnis wird verworfen. -> Ergebnis von work; seine Ausnahmen kommen hier an"""
+        import threading
+        import time
+        from . import busy
+        from .hollowmode import gc_hold, gc_release
+        if busy.active():                                   # mitten in einer anderen Rechnung
+            return work()
+        box, res = {} if box is None else box, {}
+
+        def run():
+            busy.faden(box)
+            try:
+                res['v'] = work()
+            except BaseException as ex:  # noqa - im Hauptfaden weiterreichen
+                res['e'] = ex
+        th = threading.Thread(target=run, name='HoneyCAD-Rechnung', daemon=True)
+
+        def zeige(frac, t, sek):
+            if sek >= ab:                                   # Kurzes ohne Anzeige
+                self._busy_show(frac, t, sek)
+
+        def frei():                                         # keine Speicherbereinigung, solange der Faden lebt: sie raeumte dort Tk-Variablen ab
+            if th.is_alive():
+                self.after(100, frei)
+            else:
+                gc_release()
+        gc_hold()
+        th.start()
+        try:
+            th.join(0.02)
+            if th.is_alive():
+                try:
+                    vor = self.grab_current()               # offenes Fenster (Groesse beim Import) bekommt seine Klicks danach wieder
+                except (tk.TclError, KeyError):
+                    vor = None
+                busy.begin(zeige, cancellable=abbrechen)
+                try:
+                    try:
+                        self._prog_box.grab_set()           # Klicks anderswo im Fenster wirken waehrenddessen nicht
+                    except tk.TclError:
+                        pass
+                    bis = None
+                    while th.is_alive():
+                        if busy.tick(box.get('frac'), box.get('text') or text) and bis is None:
+                            box['stop'] = True
+                            bis = time.perf_counter() + 0.4     # so lange darf der Faden noch selbst aufhoeren (und seinen Hilfsprozess beenden)
+                        if bis is not None and time.perf_counter() > bis:
+                            break
+                        self.update()
+                        th.join(0.01)
+                    if bis is not None:
+                        raise busy.Cancelled()
+                finally:
+                    self._busy_end()
+                    try:
+                        if vor is not None and vor.winfo_exists():
+                            vor.grab_set()
+                    except tk.TclError:
+                        pass
+        finally:
+            frei()
+        if 'e' in res:
+            raise res['e']
+        return res['v']
+
+    def _vorab(self, auftrag, text):
+        """Warten, bis ein Hilfsprozess große Gruppen verschnitten hat (hc.vorab, seit 0.191.0): Balken, Sekunden, Biene und „Abbrechen“ laufen, das
+        Fenster friert nicht ein. auftrag None = nichts Großes. Wirft busy.Cancelled"""
+        import time
+        from . import busy
+        if auftrag is None:
+            return
+        if busy.active():                                   # mitten in einer Rechnung (Gruppe runden): deren Balken und „Abbrechen“ laufen weiter
+            try:
+                while auftrag.laeuft():
+                    if busy.tick(None, text):
+                        raise busy.Cancelled()
+                    self.update()
+                    time.sleep(0.01)
+            finally:
+                auftrag.zu()
+            return
+        menue = getattr(self, '_sm', None) is not None      # das Startmenü liegt über Balken und Knopf
+        if menue:
+            self.start_menu_hide(force=True)
+        fertig = False
+        self._busy_begin(text)
+        try:
+            while auftrag.laeuft():
+                if busy.tick(auftrag.anteil(), text):
+                    raise busy.Cancelled()
+                self.update()
+                time.sleep(0.01)
+            fertig = True
+        finally:
+            auftrag.zu()
+            self._busy_end()
+            self.hint('')
+            if menue and not fertig:
+                self.start_menu_show()
+
+    def _szene_lesen(self, p):
+        """Projektdatei -> (Objekte, Platte) wie scene.load_scene. Muss viel verschnitten werden (allererstes Öffnen), bleibt das Fenster dabei
+        bedienbar. Wirft busy.Cancelled"""
+        from . import vorab
+        return sc.load_scene(p, lambda daten: self._vorab(vorab.projekt(p, daten), 'Das Projekt wird zum ersten Mal vorbereitet ...'))
+
+    def _gruppe_bauen(self, objs, bauen=sc.make_group):
+        """scene.make_group (oder regroup); dauert das Verschneiden lange, bleibt das Fenster dabei bedienbar. Wirft busy.Cancelled"""
+        from . import netzcache, vorab
+
+        def nebenher(name, *was):
+            self._vorab(vorab.schnitt(name, *was), 'Teile werden verschnitten ...')
+            return netzcache.get(name)
+        sc.NEBENHER[0] = nebenher
+        try:
+            return bauen(objs)
+        finally:
+            sc.NEBENHER[0] = None
 
     def progress(self, frac, text=None, eta=True):
         """Ladebalken unten links: frac 0..1 (None = ausblenden); Text in der Statusleiste, Restzeit geschaetzt (eta)."""
@@ -5846,7 +6001,10 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                 # stuende ohne Anzeige), sondern hier mit Fortschritt - egal welche Aenderung sie ausgeloest hat
                 pend_ = [o for o in self.objs if not o.hidden and _of.pending(o)]
                 if pend_:
+                    still = not self.dirty and getattr(self, '_saved_sig', None) == self._state_sig()
                     self._tol_prepare(pend_, cancellable=False)
+                    if still:
+                        self._saved_sig = self._state_sig()        # nur gerechnet, nichts geaendert: keine Frage nach dem Speichern
         except Exception:   # noqa - Zeichnen geht vor
             pass
         self.byid = {o.id: o for o in self.objs}
@@ -5861,8 +6019,11 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         self._sync_list()
         vis = self._deform_vis([o for o in self.objs if not o.hidden])
         neu_ = self._dupl_prev() if self.dupl is not None else ()         # Duplikation: Vorschau beim Ziehen
-        schatten = vis if neu_ else None                                 # ... der Schatten bleibt solange der alte (kostet nichts)
-        vis = self._display_objs(self._dupl_split(vis) if neu_ else vis)
+        schatten = vis                                                   # Schatten der einzelnen Teile: derselbe wie der des vereinigten Koerpers
+        frist, self._union_frist = self._union_frist, 0.05
+        vis = self._display_objs(self._dupl_split(vis) if neu_ else vis, frist)
+        if self._union_offen and self._union_job is None:
+            self._union_bild, self._union_job = time.perf_counter(), self.after(1, self._union_weiter)
         if neu_:
             vis = list(vis) + neu_
         if self.hl_ghosts and not (self.drag and self.drag.get('mode') in DRAG_MODES):
@@ -5879,7 +6040,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                 g.xray = self.view_mode == 'xray'
                 g.draw_edges = bool(self.edges_var.get())
                 g.interacting = bool(self._interacting or (self.drag and self.drag.get('mode') in DRAG_MODES))
-                g.decals = self._build_decals(vis if schatten is None else schatten)
+                g.decals = self._build_decals(schatten)
                 c = self.canvas
                 pres = self._presenter
                 if pres is None and self._presenter_ok:
@@ -5937,9 +6098,19 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                     self._photo = render.ImageTk.PhotoImage(img)
                     c.create_image(0, 0, anchor='nw', image=self._photo)
             except Exception as ex:  # noqa
+                if not self.__dict__.get('_gpu_pech'):  # ein Bild ging schief: Sammelpuffer von vorn und noch einmal; erst beim zweiten Mal in Folge
+                    self._gpu_pech = True               # zeichnet der Prozessor
+                    try:
+                        self.gpu.stapel.leeren()
+                        print('Bild wird wiederholt:', ex, file=sys.stderr)
+                        self.request_redraw()
+                        return
+                    except Exception:   # noqa
+                        pass
                 print('GPU-Renderer deaktiviert:', ex, file=sys.stderr)
                 self.gpu = None
             else:
+                self._gpu_pech = False
                 self._overlays_draw()
                 return
         if self.aa:
@@ -5994,13 +6165,39 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         return {k: tuple(v) for k, v in res.items()} or None
 
     # ---- korrekte Darstellung ineinander geschobener Koerper
-    def _display_objs(self, vis):
-        """Ueberlappende Volumenkoerper werden fuer die Anzeige per CSG vereinigt (wie in Tinkercad)."""
+    def _display_objs(self, vis, frist=None):
+        """Ueberlappende Volumenkoerper werden fuer die Anzeige per CSG vereinigt (wie in Tinkercad).
+        frist: laenger als so viele Sekunden rechnet das Bild nicht an neuen Vereinigungen, der Rest folgt in _union_weiter (0.191.0;
+        vorher stand das Fenster, bis alle fertig waren: 1500 Teile duplizieren 16 s)"""
         solids = [o for o in vis if not o.hole]
         holes = [o for o in vis if o.hole]
-        n = len(solids)
-        if n < 2:
+        self._union_offen = []
+        if len(solids) < 2:
             return vis
+        stand = [(o.id, o.version) for o in solids]
+        groups = self.__dict__.get('_ugruppen')
+        if groups is None or groups[0] != stand:                 # welche Teile sich beruehren: nur neu suchen, wenn sich eines geaendert hat
+            groups = self._ugruppen = stand, self._ueberlappende([o.aabb() for o in solids])
+        out = []
+        cache, jetzt, sel = self.__dict__.setdefault('_ucache', {}), set(), {o.id for o in self.sel}
+        bis = None if frist is None else time.perf_counter() + frist
+        for nr in groups[1]:
+            if len(nr) == 1 or (self.gpu is not None and len(nr) > 8):
+                out.extend([solids[i] for i in nr])
+                continue
+            comp = [solids[i] for i in nr]
+            u = self._union_display(comp, sel, jetzt, bis)
+            out.extend([u] if u is not None else comp)
+        # alles Gezeigte bleibt gemerkt, dazu die letzten zwoelf anderen (0.191.0; vorher war bei zwoelf Schluss: ab 13 solchen Gruppen
+        # rechnete jedes Bild alle neu)
+        for k in [k for k in cache if k not in jetzt][:-12] if len(cache) > len(jetzt) + 12 else ():
+            del cache[k]
+        return out + holes
+
+    @staticmethod
+    def _ueberlappende(boxes):
+        """Huellen -> Listen der Nummern, die ueber Ueberschneidungen zusammenhaengen"""
+        n = len(boxes)
         parent = list(range(n))
 
         def find(i):
@@ -6009,7 +6206,6 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                 i = parent[i]
             return i
 
-        boxes = [o.aabb() for o in solids]
         e = 1e-6
         order = sorted(range(n), key=lambda i: boxes[i][0][0])
         for oi, i in enumerate(order):
@@ -6022,20 +6218,32 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                     parent[find(i)] = find(j)
         groups = {}
         for i in range(n):
-            groups.setdefault(find(i), []).append(solids[i])
-        out = []
-        for comp in groups.values():
-            if len(comp) == 1 or (self.gpu is not None and len(comp) > 8):
-                out.extend(comp)
-                continue
-            u = self._union_display(comp)
-            out.extend([u] if u is not None else comp)
-        return out + holes
+            groups.setdefault(find(i), []).append(i)
+        return list(groups.values())
 
-    def _union_display(self, comp):
-        sel = {o.id for o in self.sel}
+    def _union_weiter(self):
+        """Vereinigungen, fuer die im Bild keine Zeit blieb, in Stuecken von 30 ms nachholen: das Fenster bleibt dabei bedienbar"""
+        self._union_job = None
+        offen, sel, t0 = self._union_offen, {o.id for o in self.sel}, time.perf_counter()
+        while offen and time.perf_counter() - t0 < 0.03:
+            u = self._union_display(offen.pop(), sel)
+            if u is not None and self.gpu is not None:
+                self.gpu.vorbereiten(u)
+        if offen and t0 - self._union_bild < 0.25:               # gezeichnet wird nur ab und zu: ein Bild kostet bei vielen Teilen selbst 30 ms
+            self._union_job = self.after(1, self._union_weiter)
+        else:
+            self._union_frist = 0.0
+            self.request_redraw()
+
+    def _union_display(self, comp, sel, jetzt=None, bis=None):
+        """sel: Nummern der gewaehlten Teile, jetzt: Menge der in diesem Bild gebrauchten Kennungen, bis: Ende der Zeit (_display_objs)"""
+        a = comp[0]
+        if all(o.pos == a.pos and o.color == a.color and self._xy_form(o) == self._xy_form(a) for o in comp[1:]):
+            return next((o for o in comp if o.id in sel), a)     # gleiche Teile genau aufeinander (eben dupliziert): eines genuegt
         key = tuple(sorted((o.id, o.version, o.id in sel) for o in comp))
-        cache = self.__dict__.setdefault('_ucache', {})
+        if jetzt is not None:
+            jetzt.add(key)
+        cache = self._ucache
         if key in cache:
             return cache[key]
         if self._interacting or self.place or (self.drag and self.drag.get('mode') in DRAG_MODES):
@@ -6044,6 +6252,9 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         total = sum(len(o.base_polys()) for o in comp)          # nur zaehlen (keine Weltpolygone berechnen)
         if total > (60000 if csg.HAVE_MANIFOLD else 4000):
             cache[key] = None
+            return None
+        if bis is not None and time.perf_counter() > bis:
+            self._union_offen.append(comp)
             return None
 
         def tint(col):
@@ -6071,7 +6282,10 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                         fld = None
                 # Der vereinigte Koerper haengt nur von den Teilen ab, nicht von der Auswahl: einmal rechnen, beim Anklicken nur neu aufhellen
                 # (0.181.0 - vorher stand das Fenster nach jedem Anklicken kurz)
-                geo = self.__dict__.setdefault('_ugeo', {})
+                geo = self.__dict__.get('_ugeo')
+                if geo is None:
+                    from . import npmesh
+                    geo = self._ugeo = npmesh.Vorrat(1000000)
                 gkey = tuple((o.id, o.version) for o in comp)
                 g_ = geo.get(gkey) if fld is not None or not selA else None
                 if g_ is not None:
@@ -6087,9 +6301,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                     res = csg.array_evaluate(solids, [])
                     g_ = dict(col=colidx, res=res, kanten={})
                     if res is not None and (fld is not None or not selA):
-                        if len(geo) > 12:
-                            geo.clear()
-                        geo[gkey] = g_
+                        geo.merken(gkey, g_, len(res[0]))
                 if res is not None and len(res[0]):
                     Au, ci = res
                     colors = [None] * len(colidx)
@@ -6111,8 +6323,6 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                     u.base = sc.base_from_arrays(Au, np.clip(ci, 0, len(colors) - 1), colors, c0, s0)
                     u.id = -1
                     u.kanten = g_['kanten']                  # dieselben Kantenlinien bei jeder Auswahl (glrender._edge_geo)
-                    if len(cache) > 12:
-                        cache.clear()
                     cache[key] = u
                     return u
             except Exception:  # noqa
@@ -6137,8 +6347,6 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
             u = None
         if u is not None:
             u.id = -1
-        if len(cache) > 12:
-            cache.clear()
         cache[key] = u
         return u
 
@@ -6151,14 +6359,10 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
             c.create_rectangle(x0, y0, x1, y1, outline='#ffffff', dash=(4, 4), tags='band')
 
     def _sel_aabb(self):
-        mn = [1e18] * 3
-        mx = [-1e18] * 3
-        for o in self.sel:
-            a, b = o.aabb()
-            for i in range(3):
-                mn[i] = min(mn[i], a[i])
-                mx[i] = max(mx[i], b[i])
-        return mn, mx
+        if not self.sel:
+            return [1e18] * 3, [-1e18] * 3
+        ab, bis = zip(*[o.aabb() for o in self.sel])
+        return [min(w) for w in zip(*ab)], [max(w) for w in zip(*bis)]
 
     def _move_arrow_polys(self, tp, hx, hy):
         """Umrisse der Verschiebe-Pfeile am Punkt tp (Bildschirm): [(Name, Farbe, [x0, y0, x1, y1, ...])]."""
@@ -6569,36 +6773,35 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         """Konvexe Huelle (X/Y, numpy Nx2) eines Objekts; je Objekt gecacht (bis zur naechsten Aenderung)."""
         import numpy as np
         h = o._cache.get('hullxy')
-        if h is not None:
-            return h
-        from . import npmesh
-        base = o.base_polys()
-        if o.kind in ('mesh', 'group') and len(base) > npmesh.NP_LIMIT:
-            R = np.asarray(o.rot_mat(), dtype=float)
-            s = np.asarray([o.size[i] * o.flip[i] for i in range(3)], dtype=float)
-            A = ((npmesh.hull(base).astype(float) * s) @ R.T + np.asarray(o.pos, dtype=float))[:, :2]
-        else:
-            P = [(p[0], p[1]) for poly, _c in o.world_polys() for p in poly]
-            A = np.asarray(P, dtype=float) if P else np.zeros((0, 2))
-        if len(A) >= 3:
-            try:
-                from scipy.spatial import ConvexHull
-                A = A[ConvexHull(A).vertices]
-            except Exception:  # noqa
-                mn, mx = A.min(0), A.max(0)
-                A = np.asarray([(mn[0], mn[1]), (mx[0], mn[1]), (mx[0], mx[1]), (mn[0], mx[1])])
-        o._cache['hullxy'] = A
-        return A
+        if h is None:
+            from . import npmesh
+            base, h = o.base_polys(), np.zeros((0, 2))
+            if len(base):
+                h = npmesh.outline(base, o.rot_mat(), [o.size[i] * o.flip[i] for i in range(3)], o.pos)
+                if len(h) < 3:                                   # von oben nur ein Strich
+                    (x0, y0, _z0), (x1, y1, _z1) = o.aabb()
+                    h = np.asarray([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+            o._cache['hullxy'] = h
+        return h
 
     @staticmethod
     def _xy_key(o):
         """Schluessel fuer alles, was nur von der Draufsicht abhaengt: aendert sich beim reinen Anheben (Z) nicht."""
-        try:
-            par = tuple(sorted((k, v) for k, v in o.params.items()))
-        except TypeError:
-            par = o.version
-        return (o.id, round(o.pos[0], 5), round(o.pos[1], 5), tuple(round(v, 5) for v in o.size),
-                tuple(round(v, 5) for v in o.rot), tuple(o.flip), id(o.base_polys()), par)
+        return o.id, round(o.pos[0], 5), round(o.pos[1], 5), App._xy_form(o)
+
+    @staticmethod
+    def _xy_form(o):
+        """Groesse, Drehung, Spiegelung, Netz und Einstellungen als Schluessel; je Bild fuer jedes Teil gefragt, darum am Teil gemerkt (auch
+        ueber das Verschieben hinweg)"""
+        stand = (*o.rot, *o.size, *o.flip, _kennung(o.base_polys()))
+        c = o._cache.get('xyform')
+        if c is None or c[0] != stand:
+            try:
+                par = tuple(sorted((k, v) for k, v in o.params.items()))
+            except TypeError:
+                par = o.version
+            c = o._cache['xyform'] = stand, (*(round(v, 5) for v in stand[:6]), *stand[6:], par)
+        return c[1]
 
     def _footprint_xy(self, sel):
         """Umriss (konvexe Huelle, X/Y) der Auswahl - fuer den hellblauen Umriss auf der Platte."""
@@ -6618,11 +6821,10 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         pts = [p for p in pts if len(p)]
         if not pts:
             return []
+        from . import npmesh
         A = np.concatenate(pts)
-        try:
-            from scipy.spatial import ConvexHull
-            hull = [tuple(A[i]) for i in ConvexHull(A).vertices]
-        except Exception:  # noqa
+        hull = [tuple(p) for p in npmesh.huelle2d(A)]
+        if len(hull) < 3:
             mn, mx = A.min(0), A.max(0)
             hull = [(mn[0], mn[1]), (mx[0], mn[1]), (mx[0], mx[1]), (mn[0], mx[1])]
         self._lift_foot = (key, hull)
@@ -6644,15 +6846,15 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
             out.extend(self._ruler_decals())
         return out
 
-    def _decal_cached(self, key, build):
+    def _decal_cached(self, key, build, netze=()):
+        """netze: kleine Netze, deren id() im Schluessel steckt - sie bleiben, solange der Eintrag bleibt (sonst bekaeme ein neues dieselbe)"""
         cache = self.__dict__.setdefault('_decal_cache', {})
         v = cache.get(key)
         if v is None:
-            v = build()
             if len(cache) > 8:
                 cache.pop(next(iter(cache)))
-            cache[key] = v
-        return v
+            v = cache[key] = build(), netze
+        return v[0]
 
     def _shadow_fast(self):
         """Schnelle Ersatzform fuer den Schatten? Nur waehrend an einem Griff gezogen wird, der die Draufsicht aendert
@@ -6688,77 +6890,79 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                 pass
         return [[(float(x), float(y)) for x, y in self._hull_xy(o)]]
 
-    def _sil_mask(self, o, ppm):
-        """Maske (PIL 'L') der Draufsicht eines Objekts, je Objekt gecacht und unabhaengig von der Lage: beim reinen Verschieben
-        wird nur noch eingefuegt (kein Neuzeichnen aller Dreiecke). -> (px, py, Maske) relativ zur Plattenmitte oder None."""
-        from PIL import Image, ImageDraw
+    def _sil_masks(self, objs, ppm):
+        """Draufsicht jedes Objekts als Maske (PIL 'L'): [(px, py, Maske)], Lage in Bildpunkten ab der linken oberen Ecke der Platte.
+        Jedes Teil merkt sich seine Maske selbst und unabhaengig von der Lage (beim Verschieben wird nur noch eingefuegt), gleiche Teile
+        teilen sich eine (0.191.0; vorher ein Speicher mit 400 Plaetzen: ab 401 Teilen zeichnete jede Bewegung alle neu, 0.7 s je Schritt)"""
         pw, pd = Renderer.plane_wd(self.plane)
-        fast = self._shadow_fast()
-        try:
-            par = tuple(sorted((k, v) for k, v in o.params.items()))
-        except TypeError:
-            par = o.version
-        key = (o.id, tuple(round(v, 5) for v in o.size), tuple(round(v, 5) for v in o.rot), tuple(o.flip),
-               id(o.base_polys()), par, round(ppm, 4), fast)
-        sc_ = self.__dict__.setdefault('_sil_cache', {})
-        c = sc_.get(o.id)
-        if (c is None or c[0] != key) and self.gpu is not None and len(o.base_polys()) > SHADOW_GPU_MIN:
+        x0, y1 = -pw / 2.0, pd / 2.0
+        art, gleich, offen, out = (round(ppm, 4), self._shadow_fast()), {}, [], []
+        for o in objs:
+            key, c = (self._xy_form(o), art), o._cache.get('sil')
+            if c is not None and c[0] == key:
+                gleich[key] = c
+            else:
+                offen.append((o, key))
+        for o, key in offen:
+            if key not in gleich:
+                gleich[key] = key, self._sil_mask(o, ppm)
+            o._cache['sil'] = gleich[key]
+        for o in objs:
+            m = o._cache['sil'][1]
+            if m is not None:
+                out.append((int(round((m[0] + o.pos[0] - x0) * ppm)), int(round((y1 - m[1] - o.pos[1]) * ppm)), m[2]))
+        return out
+
+    def _sil_mask(self, o, ppm):
+        """Maske der Draufsicht eines Objekts -> (x, y, Maske), x und y der linken oberen Ecke in mm ab der Objektmitte, oder None"""
+        from PIL import Image, ImageDraw
+        (ax0, ay0, _z0), (ax1, ay1, _z1) = o.aabb()
+        if not (ax1 - ax0) * (ay1 - ay0) * ppm * ppm < SHADOW_MAX_PX:      # (20 m: 3 GB Speicher; 100 m: das Fenster stand)
+            return None
+        if self.gpu is not None and len(o.base_polys()) > SHADOW_GPU_MIN:
             # viele Flaechen (gerundete Teile, Netze, Gruppen): die Grafikkarte zeichnet die Draufsicht - genau und schnell,
             # auch beim Drehen, wo die Maske je Bild neu entsteht (sonst PIL, ein Vieleck je Dreieck: 40 ms bei 40 000 Dreiecken)
             try:
-                (ax0, ay0, _z0), (ax1, ay1, _z1) = o.aabb()
                 w, h = max(2, int((ax1 - ax0) * ppm) + 2), max(2, int((ay1 - ay0) * ppm) + 2)
                 im = self.gpu.top_mask(o, ax0, ay1, w, h, ppm)
             except Exception:  # noqa
                 im = None
             if im is not None:
-                sc_[o.id] = c = (key, (ax0, ay1, o.pos[0], o.pos[1], im))
-                if len(sc_) > 400:
-                    sc_.pop(next(iter(sc_)))
-        if c is None or c[0] != key:
-            sil = self._silhouette(o, fast)
-            polys = sil if hasattr(sil, 'shape') else [p for p in sil if len(p) >= 3]
-            if hasattr(sil, 'shape'):                       # Feld (n, 3, 2): viele Dreiecke auf einmal umrechnen
-                xmin, ymin = (float(v) for v in sil.reshape(-1, 2).min(0))
-                xmax, ymax = (float(v) for v in sil.reshape(-1, 2).max(0))
-                w, h = max(2, int((xmax - xmin) * ppm) + 2), max(2, int((ymax - ymin) * ppm) + 2)
-                im = Image.new('L', (w, h), 0)
-                dr = ImageDraw.Draw(im)
-                px = sil.copy()
-                px[..., 0] = (px[..., 0] - xmin) * ppm
-                px[..., 1] = (ymax - px[..., 1]) * ppm
-                for t in px.reshape(-1, 6).tolist():
-                    dr.polygon(t, fill=255)
-                sc_[o.id] = c = (key, (xmin, ymax, o.pos[0], o.pos[1], im))
-                if len(sc_) > 400:
-                    sc_.pop(next(iter(sc_)))
-            elif not polys:
-                sc_[o.id] = c = (key, None)
-            else:
-                xs = [x for p in polys for x, _y in p]
-                ys = [y for p in polys for _x, y in p]
-                xmin, xmax, ymin, ymax = min(xs), max(xs), min(ys), max(ys)
-                w, h = max(2, int((xmax - xmin) * ppm) + 2), max(2, int((ymax - ymin) * ppm) + 2)
-                im = Image.new('L', (w, h), 0)
-                dr = ImageDraw.Draw(im)
-                for p in polys:
-                    dr.polygon([((x - xmin) * ppm, (ymax - y) * ppm) for x, y in p], fill=255)
-                sc_[o.id] = c = (key, (xmin, ymax, o.pos[0], o.pos[1], im))
-                if len(sc_) > 400:
-                    sc_.pop(next(iter(sc_)))
-        if c[1] is None:
-            return None
-        xmin, ymax, px0, py0, im = c[1]
-        x0, y1 = -pw / 2.0, pd / 2.0
-        return (int(round((xmin + o.pos[0] - px0 - x0) * ppm)), int(round((y1 - (ymax + o.pos[1] - py0)) * ppm)), im)
+                return ax0 - o.pos[0], ay1 - o.pos[1], im
+        sil = self._silhouette(o, self._shadow_fast())
+        if hasattr(sil, 'shape'):                                # Feld (n, 3, 2): viele Dreiecke auf einmal umrechnen
+            (xmin, ymin), (xmax, ymax) = sil.reshape(-1, 2).min(0).tolist(), sil.reshape(-1, 2).max(0).tolist()
+            px = sil.copy()
+            px[..., 0] = (px[..., 0] - xmin) * ppm
+            px[..., 1] = (ymax - px[..., 1]) * ppm
+            polys = px.reshape(-1, 6).tolist()
+        else:
+            sil = [p for p in sil if len(p) >= 3]
+            if not sil:
+                return None
+            xs, ys = [x for p in sil for x, _y in p], [y for p in sil for _x, y in p]
+            xmin, xmax, ymin, ymax = min(xs), max(xs), min(ys), max(ys)
+            polys = [[((x - xmin) * ppm, (ymax - y) * ppm) for x, y in p] for p in sil]
+        im = Image.new('L', (max(2, int((xmax - xmin) * ppm) + 2), max(2, int((ymax - ymin) * ppm) + 2)), 0)
+        dr = ImageDraw.Draw(im)
+        for p in polys:
+            dr.polygon(p, fill=255)
+        return xmin - o.pos[0], ymax - o.pos[1], im
 
     def _shadow_decal(self, vis):
         """Weicher Schatten aller sichtbaren Volumenkoerper senkrecht nach unten auf die Platte."""
         objs = [o for o in vis if not o.hole and not getattr(o, 'ghost', False) and not o.hidden and o.aabb()[1][2] > 0.01]   # nichts komplett unter der Platte
         if not objs:
+            self._schatten = None
             return None
         pw, pd = Renderer.plane_wd(self.plane)
-        key = ('shadow', THEME_NAME, pw, pd, self._shadow_fast(), tuple(self._xy_key(o) for o in objs))
+        from .stapel import gleich, zustand
+        sel = {o.id for o in self.sel}
+        stand = THEME_NAME, pw, pd, self._shadow_fast(), [(o.id, *zustand(o, o.id in sel)) for o in objs]
+        alt = self.__dict__.get('_schatten')
+        if alt is not None and gleich(alt[0], stand):            # nichts bewegt (Ansicht drehen): der Schatten von eben
+            return alt[1]
+        key = ('shadow', *stand[:4], tuple(self._xy_key(o) for o in objs))
 
         def build():
             import numpy as np
@@ -6767,10 +6971,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
             W, H = max(8, int(pw * ppm)), max(8, int(pd * ppm))
             x0, y1 = -pw / 2.0, pd / 2.0
             mask = Image.new('L', (W, H), 0)
-            for o in objs:
-                m = self._sil_mask(o, ppm)
-                if m is not None:
-                    mask.paste(255, (m[0], m[1], m[0] + m[2].size[0], m[1] + m[2].size[1]), m[2])
+            for x, y, im in self._sil_masks(objs, ppm):
+                mask.paste(255, (x, y, x + im.size[0], y + im.size[1]), im)
             soft = max(1.2, SHADOW_BLUR_MM * ppm)
             m, q = int(3 * soft) + 3, mask.getbbox()               # nur der Ausschnitt mit Schatten (0.190.0): beim Ziehen entsteht er je Bild neu
             u0, v0, u1, v1 = (max(0, q[0] - m), max(0, q[1] - m), min(W, q[2] + m), min(H, q[3] + m)) if q else (0, 0, 8, 8)
@@ -6780,8 +6982,11 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
             rgba[..., 0:3] = (0, 0, 0) if THEME_NAME == 'dark' else (24, 34, 58)
             rgba[..., 3] = a.astype(np.uint8)
             return Image.fromarray(rgba, 'RGBA'), (x0 + u0 * pw / W, y1 - v1 * pd / H, x0 + u1 * pw / W, y1 - v0 * pd / H)
-        img, rect = self._decal_cached(key, build)
-        return dict(key='shadow', img=img, rect=rect, z=0.03)
+        netze = [o.base_polys() for o in objs]
+        img, rect = self._decal_cached(key, build, [b for b in netze if type(b) is list])
+        d = dict(key='shadow', img=img, rect=rect, z=0.03)
+        self._schatten = stand, d, netze
+        return d
 
     def _foot_decal(self):
         """Hellblauer, durchsichtiger Umriss des angehobenen Objekts auf der Platte (hinter dem Objekt) - wie bei Tinkercad
@@ -6898,7 +7103,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         self.after(30, _focus)
 
     def _lift_commit(self):
-        if not self._lift_entry:
+        if not self._lift_entry or busy.active():
             return
         e, var = self._lift_entry
         txt = var.get()
@@ -7106,12 +7311,14 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         Bis 0.130.1 hielten sie jedes einmal gezeigte Netz fest, bis 400 bis 3000 andere kamen - gemessen je neuem Netz mit
         300 000 Dreiecken rund 100 MB, die auch beim Leeren des Verlaufs nicht frei wurden. Behalten wird, was gezeigt wird (der
         Entwurf, beim Blick in den Verlauf auch der Entwurf dahinter) und die Netze der letzten beiden Rueckgaengig-Schritte."""
-        from . import npmesh
-        self._trim_job = None
-        keep = set()
+        from . import npmesh, scene as sc
+        self._trim_job = self._schatten = None
+        keep, leise, zeigt = set(), [], {id(o._cache) for o in self.objs}
 
         def add(o, shown):
             keep.add(id(o.base))
+            if not shown:
+                leise.append(o)
             if shown and not o.hidden:
                 try:
                     keep.add(id(o.base_polys()))                 # so zeichnet die Ansicht es (verformt, ausgehoehlt ...)
@@ -7129,9 +7336,17 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         for snap in self.undo_stack[-2:] + self.redo_stack[-1:]:
             for o in snap[0]:
                 add(o, False)
+        for objs in [s[0] for s in reversed(self.undo_stack[:-2] + self.redo_stack[:-1])] + [e.get('objs') or () for e in reversed(getattr(self, 'hist', None) or ())]:
+            for o in objs:
+                leise += [o, *(o.children or ()), *(o.merge_members or ())]
+        sc.merker_grenze(leise, keep)
+        for o in leise:                                          # (Kopien desselben Standes teilen sich den Speicher mit dem gezeigten Teil)
+            if id(o._cache) not in zeigt:
+                for k in sc.SCHWER:
+                    o._cache.pop(k, None)
         g = getattr(self, 'gpu', None)
         if g is not None and hasattr(g, 'trim'):
-            keep = g.trim(keep)
+            keep = g.trim(keep, teile=sum(not o.hidden for o in self.objs))
         npmesh.trim(keep)
 
     def _set_dirty(self, v):
@@ -7591,6 +7806,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         self.request_redraw()
 
     def _nudge_field(self, key, direction):
+        if busy.active():
+            return 'break'
         try:
             v = float(self.var[key].get().replace(',', '.'))
         except ValueError:
@@ -7614,7 +7831,19 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         self._commit_field(key)
         return 'break'
 
+    def _panel_danach(self, erneut=False):
+        """Felder auffrischen, sobald die laufende Rechnung fertig ist (after_idle kaeme mitten in ihr dran und rechnete die Toleranz noch einmal)"""
+        if erneut or not getattr(self, '_panel_offen', False):
+            self._panel_offen = busy.active()
+            if self._panel_offen:
+                self.after(50, self._panel_danach, True)
+            else:
+                self._sync_panel()
+
     def _commit_field(self, key):
+        if busy.active():                         # mitten in einer Rechnung bleibt alles, wie es ist: danach zeigt das Feld wieder den echten Wert
+            self._panel_danach()
+            return
         if not self.sel or key not in self.var:
             return
         sel = self.sel
@@ -8285,6 +8514,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         return (self._parse_plane(w) or 200.0, self._parse_plane(d) or 200.0)
 
     def _on_plane(self, ev=None):
+        if busy.active():
+            return
         wt, dt = self.plane_w_cb.get(), self.plane_d_cb.get()
         if re.search(r'[x\u00d7*]', wt.lower()):  # "256x200" im Breite-Feld
             self.set_plane(wt, save=False)
@@ -8350,6 +8581,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         self._int_job = None
         self._interacting = False
         sc.FAST = False
+        if self.gpu is not None and self.gpu.stapel.angesammelt():      # viele Teile lange an der Groesse gezogen
+            self._mem_trim_later()
         self.request_redraw()
 
     def _toggle_aa(self):
@@ -8358,13 +8591,17 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         save_settings(self.settings)
         self.request_redraw()
 
-    def _new_obj(self, entry):
+    @staticmethod
+    def _lib_obj(entry):
         if entry[1] == 'mech' and entry[2].get('style') == 'relief':         # rechnet laenger: sofort grob, das Fenster macht es fertig
             from . import mechgen as mg
-            o = mg.quick_obj(entry[2], entry[0])
+            return mg.quick_obj(entry[2], entry[0])
+        return sc.new_from_lib(entry)
+
+    def _new_obj(self, entry):
+        o = self._lib_obj(entry)
+        if entry[1] == 'mech' and entry[2].get('style') == 'relief':
             self._mech_new_id = o.id
-            return o
-        o = sc.new_from_lib(entry)
         return o
 
     def add_shape(self, entry, at):
@@ -8469,6 +8706,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
             for o in self.sel:
                 c = o.clone(new_id=True)
                 c.touch()
+                c._cache.update(o._huelle_mit())
                 new.append(c)
                 pairs.append(({'pos': list(o.pos), 'rot': list(o.rot), 'size': list(o.size)}, c.id))
             self.rep = pairs
@@ -8512,18 +8750,20 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         if any(o.kind == 'image' for o in self.sel):
             self.nein('Bild-Ebenen sind Vorlagen und lassen sich nicht gruppieren')
             return
+        self._gen_zu(self.sel)                    # ein Generator-Fenster gehoert zu einem dieser Teile: seine letzte Aenderung kommt noch mit
         if push:
             self.push_undo()
+        sel = list(self.sel)                      # der Stand von jetzt: bei grossen Teilen laeuft das Fenster waehrend der Rechnung weiter
         self.configure(cursor='watch')
         self.update_idletasks()
         msgs = []
         csg.REPAIRS.clear()                       # kleine Netzfehler, die beim Rechnen geflickt werden (Hinweis unten)
         try:
             g = None
-            rounded = [o for o in self.sel if o.fillet_src is not None]
+            rounded = [o for o in sel if o.fillet_src is not None]
             srcs = None
             if rounded:
-                srcs = [sc.sharp_equiv(o) for o in self.sel]
+                srcs = [sc.sharp_equiv(o) for o in sel]
                 if any(x is None for x in srcs):
                     srcs = None
             if srcs is not None:
@@ -8536,10 +8776,17 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                         msgs.append('Rundung des ersten gerundeten Objekts (%s mm) f\u00fcr alles' % fmt(r0))
                     g = self._round_src(g0, r0, st0, g0, msgs, fillet)
                     if g.fillet_src is not None:
-                        g.merge_members = [o.clone(new_id=True) for o in self.sel]
+                        g.merge_members = [o.clone(new_id=True) for o in sel]
                         g.name = 'Gruppe'
             else:
-                g = sc.make_group(self.sel)
+                g = self._gruppe_bauen(sel)
+        except busy.Cancelled:
+            if push:
+                self.undo_stack.pop()
+            self.hint('Gruppieren abgebrochen - alles wie vorher')
+            if not push:                          # Teil eines groesseren Schritts (cmd_member_out): der nimmt den Rest zurueck
+                raise
+            return
         except Exception as ex:  # noqa
             g = None
             messagebox.showerror('Gruppieren', 'Fehler bei der Berechnung:\n%s' % ex)
@@ -8551,10 +8798,10 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
             self.hint('Gruppe ist leer (Loch entfernt alles)')
             return
         if merge:
-            first = next((o for o in self.sel if not o.hole), self.sel[0])
+            first = next((o for o in sel if not o.hole), sel[0])
             g.set_color(first.color)
             g.name = 'Zusammengefügt'
-        ids = {o.id for o in self.sel}
+        ids = {o.id for o in sel}
         self.objs = [o for o in self.objs if o.id not in ids] + [g]
         self.sel = [g]
         self._selection_changed()
@@ -8642,6 +8889,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         if not parts or max(idxs) >= len(parts):
             return
         self.push_undo()
+        vorher = self.objs, self.sel
         chosen = [parts[i] for i in idxs]
         rest = [p for i, p in enumerate(parts) if i not in idxs]
         was_merge = o.name.startswith('Zusammen')
@@ -8652,20 +8900,27 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         if len(rest) >= 2:
             self.objs.extend(rest)
             self.sel = list(rest)
-            self.cmd_group(merge=was_merge, push=False)
-            g = self.sel[0] if self.sel else None
-            if g is not None:
-                if was_merge:
-                    g.set_color(o.color)
-                if o.fillet_src is not None and not sc.has_round(g) and o.fillet_r > 0:
-                    from . import fillet
-                    try:
-                        g2 = self._fillet_one(g, o.fillet_r, [], fillet, o.fillet_steps)
-                        self.objs = [g2 if q is g else q for q in self.objs]
-                        g = g2
-                    except Exception:  # noqa
-                        pass
-                new_sel.append(g)
+            try:
+                self.cmd_group(merge=was_merge, push=False)
+                g = self.sel[0] if self.sel else None
+                if g is not None:
+                    if was_merge:
+                        g.set_color(o.color)
+                    if o.fillet_src is not None and not sc.has_round(g) and o.fillet_r > 0:
+                        from . import fillet
+                        try:
+                            g2 = self._fillet_one(g, o.fillet_r, [], fillet, o.fillet_steps)
+                            self.objs = [g2 if q is g else q for q in self.objs]
+                            g = g2
+                        except Exception:  # noqa
+                            pass
+                    new_sel.append(g)
+            except busy.Cancelled:                # abgebrochen: das zusammengefuegte Objekt bleibt, wie es war
+                self.objs, self.sel = vorher
+                self.undo_stack.pop()
+                self._selection_changed()
+                self.hint('Gruppieren abgebrochen - alles wie vorher')
+                return
         else:
             self.objs.extend(rest)
             new_sel.extend(rest)
@@ -8712,7 +8967,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
             self.canvas.focus_set()
 
     def _ang_commit(self):
-        if not self._ang_entry:
+        if not self._ang_entry or busy.active():
             return
         e, ax, var = self._ang_entry
         txt = var.get()
@@ -8855,7 +9110,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
             self.canvas.focus_set()
 
     def _dim_commit(self):
-        if not self._dim_entry:
+        if not self._dim_entry or busy.active():
             return
         e, axis, var = self._dim_entry
         txt = var.get()
@@ -11498,7 +11753,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
             g.params = {k_: v for k_, v in src.params.items() if k_ not in ('rnda', 'rndg')}
             if r > 0:
                 g.params['rnda'] = (float(r), int(steps))
-            if not sc.regroup(g):
+            if not self._gruppe_bauen(g, sc.regroup):
                 return None
             return g
         return None
@@ -11537,7 +11792,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         self.hint('Kanten des ganzen K\u00f6rpers werden berechnet ...')
         self.update_idletasks()
         try:
-            ok = sc.regroup(q)
+            ok = self._gruppe_bauen(q, sc.regroup)
         except Exception:  # noqa
             ok = False
         st = sc.GROUP_ROUND
@@ -12030,6 +12285,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
     # ================================================================= Dateien
     def _confirm_discard(self):
         self._live_finish()                          # offenes Generator-Fenster: letzte Aenderung uebernehmen
+        if self._hist_win is not None:               # Verlauf offen: gefragt und gespeichert wird der Entwurf, nicht der angesehene alte Stand
+            self._hist_close()
         if getattr(self, '_projects', False):
             self._auto_flush()                       # Projekte werden von selbst gesichert: keine Rueckfrage noetig
         if not self.dirty or not self.objs:
@@ -12075,7 +12332,10 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         try:
             self.configure(cursor='watch')
             self.update_idletasks()
-            objs, plane = sc.load_scene(p)
+            objs, plane = self._szene_lesen(p)
+        except busy.Cancelled:
+            self.hint('Öffnen abgebrochen')
+            return
         except Exception as ex:  # noqa
             messagebox.showerror('Öffnen', 'Datei konnte nicht gelesen werden:\n%s' % ex)
             return
@@ -12106,6 +12366,8 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
 
     def _save(self, p):
         self._auto_wait()
+        if self._hist_win is not None:               # Verlauf offen: der Entwurf kommt in die Datei, nicht der angesehene alte Stand
+            self._hist_close()
         try:
             sc.save_scene(p, self.objs, self.plane)
         except Exception as ex:  # noqa
@@ -12236,6 +12498,11 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         b.focus_set()
 
     def destroy(self):
+        from . import stallrec
+        stallrec.aus(self)
+        if getattr(self, '_preload_halt', None) is not None:         # Vorladen im Hintergrund beenden
+            self._preload_halt.set()
+            self._preload_thread.join(1.0)
         # laufende Zeitgeber (Biene, automatisches Speichern) abbestellen, sonst meldet Tk sie nach dem Schliessen als Fehler
         for nm in ('_bee_job', '_auto_job'):
             j = getattr(self, nm, None)

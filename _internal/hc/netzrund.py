@@ -234,7 +234,8 @@ class _Prozess:
         try:
             if not os.path.exists(self.fout):
                 return None
-            with np.load(self.fout, allow_pickle=True) as z:
+            from . import worker
+            with worker.geduldig(np.load, self.fout, allow_pickle=True) as z:
                 d = {k: z[k] for k in z.files}
             return self.lesen(d) if bool(d['ok']) else None
         except Exception:  # noqa
@@ -525,7 +526,7 @@ def _angaben(s, r, polys=None):
 def _cli_suche(fin, fout):
     """Hilfsprozess 'netzrund': die ganze Suche. Jedes bessere Ergebnis steht sofort in <Ausgabe>.bestes - dauert es zu lange, nimmt der
     Aufrufer das."""
-    from . import csg, tmpdir
+    from . import csg, tmpdir, worker
     tmpdir.hilfe(fin)                                       # (die weiteren Hilfsprozesse raeumt der Aufrufer mit weg)
     with np.load(fin, allow_pickle=True) as z:
         T0, E, r, st, fase, lang = z['tris'], list(z['kanten']), float(z['r']), int(z['steps']), bool(z['fase']), float(z['lang'])
@@ -539,7 +540,7 @@ def _cli_suche(fin, fout):
         info['zeiten'] = LAST.get('zeiten', [])
         with open(name + '.neu', 'wb') as f:
             np.savez(f, ok=s is not None, tris=s.T if s is not None else np.zeros((0, 3, 3)), info=json.dumps(info))
-        os.replace(name + '.neu', name)
+        worker.geduldig(os.replace, name + '.neu', name)
     schreibe(_suchen(T0, E, r, st, fase, polys, lang, LAST['t0'], lambda s: schreibe(s, fout + '.bestes') if s.s <= GEHT else None), fout)
 
 

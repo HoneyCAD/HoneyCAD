@@ -110,6 +110,11 @@ class DockMixin:
         self.canvas.configure(cursor='arrow')
         self.hint('Andocken ausgeschaltet')
         self.request_redraw()
+        self._dock_vergessen()
+
+    def _dock_vergessen(self, ms=5000):
+        """Zwischenspeicher des Andockens etwas spaeter freigeben, wenn es dann noch aus ist (0.191.0)"""
+        self.after(ms, lambda: self.dock is None and dock.vergessen())
 
     # ---- Geometrie
     def _dock_movers(self):

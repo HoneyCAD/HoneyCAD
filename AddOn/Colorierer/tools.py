@@ -75,6 +75,7 @@ class PaintTools:
         self.win.update_idletasks()
         try:
             s = ss.Session(self.obj)
+            s.project = self.project
             s.level, s.gap = float(self.st['level']), float(self.st['gap'])
             self.pgl = pg.PaintGL(app.gpu, s.mesh)
             self.view = v = View3D(app, self.mid, self.pgl, s.mesh, app.plane)

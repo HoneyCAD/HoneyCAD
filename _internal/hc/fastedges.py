@@ -8,6 +8,8 @@ import math
 
 import numpy as np
 
+from . import rustcore
+
 DARK = 0.30                       # Helligkeit (0..1), unter der eine Flaeche als dunkel gilt
 ON_DARK = (0.50, 0.57, 0.68)      # Linie auf dunklen Flaechen: helles Graublau
 ON_MIXED = (0.36, 0.42, 0.52)     # an der Grenze dunkel / hell: mittleres Graublau (auf beiden Seiten zu sehen)
@@ -28,13 +30,20 @@ def edge_colors(lo, hi, edge_rgb):
     return out
 
 
-def feature_edges(tris, colors=None, min_deg=28.0, max_edges=250000, tol=1e-5):
-    """tris (n, 3, 3), colors (n, 3) Werte 0..1 oder None -> (A (m,3), B (m,3), lo (m,), hi (m,)) oder None.
+def feature_edges(tris, colors=None, min_deg=28.0, max_edges=250000, tol=1e-5, size=(1.0, 1.0, 1.0), dicht=False):
+    """tris (n, 3, 3) mal size, colors (n, 3) Werte 0..1 oder None -> (A (m,3), B (m,3), lo (m,), hi (m,)) oder None.
     Eine Kante zaehlt, wenn sich an ihr Flaechen um mehr als min_deg abknicken oder verschiedene Farben treffen.
     Offene Raender (nur eine Flaeche) zaehlen nicht - an T-Stoessen gaebe das Striche mitten in ebenen Flaechen.
-    None, wenn es mehr als max_edges waeren (z. B. Reliefs: lauter Striche, langsam)."""
+    None, wenn es mehr als max_edges waeren (z. B. Reliefs: lauter Striche, langsam), und mit dicht auch bei offenen Raendern (dort
+    fehlten an T-Stoessen Kanten). Seit 0.191.0 rechnet hc_rust.crease (dieselben
+    Zahlen, 600 000 Dreiecke in 52 statt 1320 ms); der Rest dieser Funktion gilt ohne das Modul."""
+    if hasattr(rustcore.R, 'crease'):
+        t = np.asarray(tris)
+        t = np.ascontiguousarray(t, dtype=np.float32 if t.dtype == np.float32 else np.float64).reshape(-1, 3, 3)
+        c = None if colors is None or len(colors) != len(t) else np.ascontiguousarray(colors, dtype=np.float64).reshape(-1, 3)
+        return rustcore.R.crease(t, tuple(float(x) for x in size), c, math.cos(math.radians(min_deg)), max_edges, tol, dicht)
     from . import deform as df
-    tris = np.asarray(tris, dtype=np.float64).reshape(-1, 3, 3)
+    tris = np.asarray(tris, dtype=np.float64).reshape(-1, 3, 3) * np.asarray(size, dtype=np.float64)
     if len(tris) == 0:
         return None
     v, f, ok = df.weld(tris, tol)
@@ -54,6 +63,8 @@ def feature_edges(tris, colors=None, min_deg=28.0, max_edges=250000, tol=1e-5):
     ks, fs = key[order], fidx[order]
     starts = np.flatnonzero(np.r_[True, ks[1:] != ks[:-1]])
     cnt = np.diff(np.r_[starts, len(ks)])
+    if dicht and (cnt < 2).any():
+        return None
     first = np.repeat(fs[starts], cnt)
     # haarfeine Dreiecke (Splitter und winzige Stufen boolescher Rechnungen, 0.185.1) stehen oft quer und gaeben Striche mitten in glatten
     # Flaechen: knicken sie gegen ihren Nachbarn an der laengsten Seite ab, bekommen sie dessen Richtung

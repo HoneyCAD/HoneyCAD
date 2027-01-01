@@ -27,7 +27,7 @@ KINDS = (('part', 'Zapfen am Teil, Loch im Körper'), ('body', 'Zapfen am Körpe
          ('fil', 'Stück Filament (1.75 mm) als Stift'), ('none', 'Ohne Verbinder (nur kleben)'))
 SHAPES = (('square', 'Vierkant'), ('round', 'Rund'), ('hex', 'Sechskant'))
 NOTES = {'thin': 'Für einen gedruckten Zapfen ist es hier zu schmal: Beide Seiten bekommen ein Loch für ein Stück Filament (1.75 mm).',
-         'small': 'Der Zapfen passt, die Wand darum ist aber dünner als 1 mm.',
+         'small': 'Der Zapfen passt, er oder die Wand darum ist hier aber dünn.',
          'flip': 'Hier sitzt der Zapfen auf der anderen Seite, weil dort zu wenig Platz für das Loch ist.',
          'none': 'Hier ist kein Platz für einen Verbinder: bitte kleben.',
          'stuck': 'Beim Zusammenstecken könnte dieses Teil anstoßen.',
@@ -302,6 +302,8 @@ class SepWin(SepTools, SeamTool, MagicTool):
         self.v_guard = tk.BooleanVar(value=self.s is None or self.s.guard)
         self._check(L, 'Nie Stützen im Gesicht', self.v_guard, lambda: self.set_guard(self.v_guard.get()) if self.s is not None else None)
         self.b_face = self._btn(L, 'Gesicht zeigen', self.point_face, 'Stimmt die rosa Stelle nicht? Hier klicken und dann auf die Nase der Figur.')
+        self.l_thin = self._label(L, col=self.warn_col())
+        self.l_thin.pack_forget()                                 # nur da, wenn es etwas zu warnen gibt
         self.l_lay = self._label(L, col=U.MUTED)
         self._head(L, 'Ansicht')
 
@@ -460,6 +462,20 @@ class SepWin(SepTools, SeamTool, MagicTool):
         r = self.f_grow_b = tk.Frame(f, bg=P)
         r.pack(fill='x', padx=5, pady=(0, 5))
         self.b_grow = {}
+        self.mid.bind('<Configure>', lambda _e: self._grow_fit(), add='+')
+
+    def _grow_fit(self):
+        """Vorschlag an die Breite der Ansicht anpassen: Text umbrechen, Knoepfe notfalls untereinander"""
+        if self.closed or not self.f_grow_b.winfo_exists():       # das Fenster geht gerade zu
+            return
+        B = self.f_grow_b.winfo_children()
+        if not B:
+            return
+        room = max(200, self.mid.winfo_width() - int(30 * self.k))
+        self.l_grow.configure(wraplength=min(int(620 * self.k), room - 16))
+        side = 'left' if sum(b.winfo_reqwidth() + 2 for b in B) + 14 <= room else 'top'
+        for b in B:
+            b.pack_configure(side=side, pady=0 if side == 'left' else 1)
 
     # ------------------------------------------------------------------ Auffrischen
     def refresh(self):
@@ -486,11 +502,21 @@ class SepWin(SepTools, SeamTool, MagicTool):
         self._lit(self.b_face, self.facing)
         self.v_guard.set(self.s.guard)
         self._on(self.b_other, self.laid and self.cur in self.s.laid)
+        t, W = [], self.s.thin() if self.laid else {}
+        for u, q in list(W.items())[:1]:
+            t.append(T('Achtung, „%s“: Die orange Stelle ist nur %s mm dünn und trägt beim Drucken %s mm Höhe allein. Dort kann das Teil abbrechen. „Andere Lage“ probieren oder kräftige Stützen setzen.') %
+                     (self.s.title(u), fmt(q['thick'], 1), fmt(q['height'], 0)))
+        if len(W) > 1:
+            t.append(T('So eine Stelle haben auch: %s.') % ', '.join(self.s.title(u) for u in list(W)[1:]))
+        self.l_thin.configure(text='\n'.join(t))
+        if t:
+            self.l_thin.pack(fill='x', before=self.l_lay)
+        else:
+            self.l_thin.pack_forget()
         if not self.laid:
             self.l_lay.configure(text='')
             return
-        r = self.s.lay_sum()
-        t = []
+        r, t = self.s.lay_sum(), []
         if r['before'] > 1:
             t.append(T('Sichtbare Stützstellen %s, Stützen %s gegenüber der Haltung der Figur.') % (change(r['seen'], r['seen_before']), change(r['volume'], r['before'])))
         if r['hidden'] > 1:
@@ -749,6 +775,8 @@ class SepWin(SepTools, SeamTool, MagicTool):
 
     @staticmethod
     def trouble_text(r):
+        if r.get('stuck'):                                        # ein Teil aus vielen getrennten Stellen
+            return T('An einer Stelle klemmt das Teil beim Herausziehen.') if r['stuck'] == 1 else T('An %d Stellen klemmt das Teil beim Herausziehen.') % r['stuck']
         return T(TROUBLE[r['trouble']])
 
     def proof_text(self, j, r):
@@ -797,6 +825,7 @@ class SepWin(SepTools, SeamTool, MagicTool):
             self.b_grow[h['wall']] = self._btn(self.f_grow_b, text, lambda z=h['scale']: self.set_scale(z),
                                                'Vergrößert die ganze Figur auf den vorgeschlagenen Wert. Strg+Z nimmt es zurück.', side='left', main=h is H[-1])
         self.b_keep = self._btn(self.f_grow_b, 'So lassen', self.no_grow, 'Die Figur bleibt, wie sie ist.', side='left')
+        self._grow_fit()
         self.f_grow.place(relx=0.5, rely=1.0, y=-12, anchor='s')
         self.f_grow.lift()
 

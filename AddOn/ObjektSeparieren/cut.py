@@ -65,19 +65,35 @@ def split(V, F, psi, src=None):
     s2 = np.concatenate([src[keep], src[mix], src[mix], src[mix]])
     up = s[i]
     st, en = np.where(up, pij, pik), np.where(up, pik, pij)
-    nxt = dict(zip(st.tolist(), en.tolist()))
-    loops = []
-    while nxt:
-        c0, c = nxt.popitem()
-        lp = [c0]
-        while c != c0:
-            lp.append(c)
-            c = nxt.pop(c, None)
-            if c is None:
-                raise CutError('Die Naht ist nicht geschlossen.')
-        loops.append(np.array(lp))
+    loops = _rings(st, en)
     loops.sort(key=lambda q: -_length(V2[q]))
     return V2, F2, np.concatenate([psi, np.zeros(len(P))]), s2, (a, b, t), loops
+
+
+def _rings(st, en):
+    """Kanten von st nach en zu geschlossenen Umlaeufen verbinden. Wo sich die Haut selbst beruehrt (gleiche Ecken), gehen mehrere durch denselben
+    Punkt; ein Dreieck, das zum Strich zusammengefallen ist, gibt keine Kante"""
+    k = st != en
+    nxt = {}
+    for a, b in zip(st[k].tolist(), en[k].tolist()):
+        nxt.setdefault(a, []).append(b)
+    loops = []
+    while nxt:
+        c0, q = nxt.popitem()
+        c, lp = q.pop(), [c0]
+        if q:
+            nxt[c0] = q
+        while c != c0:
+            lp.append(c)
+            q = nxt.get(c)
+            if q is None:
+                raise CutError('Die Naht ist nicht geschlossen.')
+            n = q.pop()
+            if not q:
+                del nxt[c]
+            c = n
+        loops.append(np.array(lp))
+    return loops
 
 
 def _length(P):
@@ -114,16 +130,18 @@ def _at(P, t, x):
     return np.stack([np.interp(x, np.r_[t, 1.0], np.r_[P[:, j], P[0, j]]) for j in range(3)], 1)
 
 
-def film(loop, pad=None, phi=None, sh=None):
+def film(loop, pad=None, phi=None, sh=None, way=None):
     """Glatte Flaeche in der Schleife loop (n, 3), auf Wunsch mit dem ebenen Vieleck pad (k, 3) als Loch in der Mitte.
     -> (neue Punkte, Dreiecke); Nummern: 0..n-1 Schleife, dann pad (falls da), dann neue Punkte. Die Schleife wird vorwaerts durchlaufen.
-    sh = Trennflaeche als Hoehenfeld (sheet.Sheet): dann liegt die Flaeche genau darauf"""
+    sh = Trennflaeche als Hoehenfeld (sheet.Sheet): dann liegt die Flaeche genau darauf; way: Hoehenfeld in dieser Richtung oder None"""
     if sh is not None:
         r = _sheet(loop, pad, sh)
         sh.ok = r is not None
         if sh.ok:
             return r
-    r = _sheet(loop, pad)
+    r = _sheet(loop, pad, None, way)
+    if r is None and way is not None:
+        return None
     if r is None:
         r = _disc(loop, pad)
     X, F = r
@@ -138,15 +156,15 @@ def spans(loop, sh):
     return g.is_valid or shapely.Polygon(net.untangle(A)).is_valid
 
 
-def _sheet(loop, pad, sh=None):
+def _sheet(loop, pad, sh=None, way=None):
     """Von vorn gesehen ohne Ueberschneidung: Hoehenfeld ueber einer Ebene - kann sich nicht falten. Sonst None"""
     d = area_vector(loop)
     ln = np.linalg.norm(d)
     if ln < 1e-9:
         return None
     if sh is None:
-        u, v = frame(d / ln)
-        d = d / ln
+        d = d / ln if way is None else way if d @ way > 0 else -way
+        u, v = frame(d)
         o = loop.mean(0)
     else:
         o, u, v = sh.o, sh.u, sh.v if d @ sh.d > 0 else -sh.v
@@ -162,9 +180,11 @@ def _sheet(loop, pad, sh=None):
     try:
         import shapely
         g = shapely.Polygon(A[:n], [A[n:]] if pad is not None else None)
-        if not g.is_valid and sh is not None:
-            A[:n] = net.untangle(A[:n], None if pad is None else A[n:])      # nur zum Vernetzen, der Rand selbst bleibt
-            g = shapely.Polygon(A[:n], [A[n:]] if pad is not None else None)
+        if not g.is_valid:
+            q = net.untangle(A[:n], None if pad is None else A[n:])      # nur zum Vernetzen, der Rand selbst bleibt
+            if sh is not None or np.linalg.norm(q - A[:n], axis=1).max() < (0.02 if way is None else 0.08) * np.sqrt(ln):      # ohne Trennflaeche nur, was winzig ist
+                A[:n] = q
+                g = shapely.Polygon(A[:n], [A[n:]] if pad is not None else None)
         if not g.is_valid or g.area <= 0:
             return None
         shapely.prepare(g)
@@ -612,6 +632,13 @@ def caps(loop, plug, gap=0.0, phi=None, sh=None):
     return dict(part=part, body=body, pin=pin_mesh(plug) if kd == 'pin' else None)
 
 
+def hooked(loop, cap, d):
+    """So viel der Schnittflaeche cap = (Punkte, Dreiecke) zeigt beim Stecken in Richtung d zur falschen Seite (mm2, von vorn gesehen): dort hakt sie"""
+    T = np.concatenate([loop, cap[0]])[cap[1]]
+    h = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]) @ np.asarray(d, float) / 2
+    return float(np.maximum(-h if h.sum() > 0 else h, 0).sum())
+
+
 def pin_mesh(plug):
     """Loser Stift, steht in beiden Loechern; an beiden Enden 0,3 mm kuerzer als die Loecher ohne Luft"""
     L = plug.depth - 0.3
@@ -683,11 +710,12 @@ def rub(g, A, B, dirs, way):
     return out
 
 
-def seat(g, loop, A, B, opt, taken=(), way=None, X=None, sides=(), sh=None):
+def seat(g, loop, A, B, opt, taken=(), way=None, X=None, sides=(), sh=None, beside=None):
     """Bester Sitz fuer den Verbinder. A, B = Wuerfel des Teils und des Koerpers, opt = dict(kind, shape, tol, size, depth, wall),
     taken = schon vergebene Verbinder (Plug), way = feste Steckrichtung (sonst wird sie gesucht), X = Punkte der Schnittflaeche,
     sh = Trennflaeche als Hoehenfeld: der Verbinder sucht eine ebene Stelle,
-    sides = Flaechenvektoren weiterer Schnittflaechen desselben Teils: auch die muessen sich in Steckrichtung loesen.
+    sides = Flaechenvektoren weiterer Schnittflaechen desselben Teils: auch die muessen sich in Steckrichtung loesen,
+    beside = Wuerfel weiterer Teile, an denen es auch liegt: auch die sollen beim Stecken nicht im Weg sein
     -> Plug (kind 'none', wenn nichts passt)"""
     d0 = area_vector(loop)
     d0 = d0 / max(np.linalg.norm(d0), 1e-12)
@@ -715,8 +743,10 @@ def seat(g, loop, A, B, opt, taken=(), way=None, X=None, sides=(), sh=None):
                 hi = 0.0
             elif t.kind == 'body':
                 lo = 0.0
-            s = np.clip(v @ t.d, lo, hi)
-            far = np.minimum(far, np.linalg.norm(v - s[:, None] * t.d, axis=1) - t.a * reach(t.shape) - t.tol)
+            s = v @ t.d
+            r = np.linalg.norm(v - s[:, None] * t.d, axis=1) - t.a * reach(t.shape) - t.tol
+            s = np.maximum(s - hi, lo - s)                        # er endet flach, nicht rund: sonst sperrt er auch, was hinter ihm liegt
+            far = np.minimum(far, np.where((r > 0) & (s > 0), np.hypot(r, s), np.maximum(r, s)))
         E[J[:, 0], J[:, 1], J[:, 2]] = np.minimum(E[J[:, 0], J[:, 1], J[:, 2]], np.maximum(far, 0.0))
     con = cone(d0) if way is None else [(0.0, way)]
     D = np.array([c[1] for c in con])
@@ -727,10 +757,15 @@ def seat(g, loop, A, B, opt, taken=(), way=None, X=None, sides=(), sh=None):
     cost = 0.004 * np.array([c[0] for c in con]) + 60.0 * cl      # gerade stecken ist schoen, aber nichts darf im Weg sein
     free = np.flatnonzero(cl <= cl.min() + 0.01)
     cost[free] += 30.0 * rub(full, A, B, D[free], min(deep, 8.0) + 3.0)
+    if beside is not None and len(free) > 1:
+        cost[free] += 60.0 * clash(full, A, beside, D[free]) + 30.0 * rub(full, A, beside, D[free], min(deep, 8.0) + 3.0)
     order = [i for i in np.argsort(cost, kind='stable') if cl[i] <= cl.min() + 0.01][:10]
     if way is None and opt.get('ways') is not None:
         opt['ways'][:] = [D[i] for i in np.argsort(cost, kind='stable') if cl[i] <= cl.min() + 0.01]
-    ce = X[np.argsort(-g.sample(E, X))][:160]                     # dort ist am meisten Fleisch
+    e = g.sample(E, X)
+    i = np.argsort(-e)                                            # dort ist am meisten Fleisch, und dazu Stellen ueberall sonst, wo genug ist
+    k = i[160:][e[i[160:]] > 0.35 * e[i[0]]]
+    ce = X[np.r_[i[:160], k[::max(1, -(-len(k) // 120))]]]
     tol = opt['tol']
     kind = opt['kind']
     mid = X.mean(0)
@@ -749,6 +784,42 @@ def seat(g, loop, A, B, opt, taken=(), way=None, X=None, sides=(), sh=None):
         return free_r[i, sg]
     SIDES = {'part': (-1.0,), 'body': (1.0,)}
 
+    AX, LONG = {}, [deep] + [q for q in (13.0, 11.0, 9.5, 8.0, 7.0, 6.0, 5.0, 4.5, 4.0, 3.5, 3.0, 2.6, 2.2) if q < deep]
+    SS = np.round(np.r_[0.0, 0.8, 1.5, np.array(LONG[::-1]) + END], 3)
+
+    def hole(i, sg, shape, C, A_, S, fine=False):
+        """Kleinster Abstand zur Aussenhaut an der Lochwand und im Loch: Mitten C, halbe Breiten A_, Tiefen S -> (n, m, k). Genauer als ein freier
+        Halbmesser um die Achse: unter dem Lochboden reicht die Wand selbst (Zapfen in einer Platte)"""
+        p, n = outline(shape, 1.0)
+        q = slice(None, None, 2 if fine else 6)
+        p, n, (u, v) = p[q], n[q], frame(D[i], _long(loop, D[i]))
+        Q = np.array([np.concatenate([[[0.0, 0.0]], 0.5 * a * p[::3], a * p + tol * n]) for a in A_])      # (m, r, 2)
+        W = Q[..., :1] * u + Q[..., 1:] * v
+        return g.sample(E, C[:, None, None, None] + W[None, :, None] + sg * S[None, None, :, None, None] * D[i]).min(3) - 0.35 * g.h
+
+    def flat(kind, shape, wall, least, r0):
+        """Wie best, aber mit der wirklichen Lochwand gerechnet; r0 = Ergebnis von best (oder None). -> ebenso"""
+        f, res, cap = reach(shape), r0 and r0[3] >= least and (r0[0] - 0.03, *r0[1:]) or None, min(6.0, 0.45 * rin)
+        A_ = np.geomspace(cap, 0.8, 9) if cap > 0.9 else np.array([cap])
+        w = wall * (0.5 + 0.5 * np.minimum(1.0, SS / 1.5))
+        for i in order[:4]:
+            if (i, kind, shape) not in AX:
+                AX[i, kind, shape] = np.minimum.reduce([hole(i, sg, shape, ce, A_, SS) for sg in SIDES.get(kind, (-1.0, 1.0))])
+            M = np.minimum.accumulate(AX[i, kind, shape] - w, 2)
+            for L in LONG:
+                m = M[:, :, min(int(np.searchsorted(SS, L + END - 1e-6)), len(SS) - 1)]
+                k = np.where((m >= 0).any(1), (m >= 0).argmax(1), -1)
+                j, n = np.arange(len(m)), np.maximum(k - 1, 0)
+                a = A_[k] + np.where(k > 0, (A_[n] - A_[k]) * m[j, k] / np.maximum(m[j, k] - m[j, n], 1e-9), 0.0)
+                a = np.where(k < 0, -1.0, np.minimum(np.minimum(a, room / f), np.minimum((0.72 * L / steep - tol - MOUTH) / f, L / 1.7)))
+                sc = a * min(1.0, (L / max(2.0 * a.max(), 1e-6)) ** 0.5) - cost[i] * cap - 0.02 * np.linalg.norm(ce - mid, axis=1) \
+                    - 0.05 * bend - 0.25 * np.maximum(bend - 0.5 * L, 0.0)
+                j = int(np.argmax(np.where(a > 0, sc, -9.0)))
+                if a[j] >= least and (res is None or sc[j] > res[0]):
+                    res = (float(sc[j]), ce[j] + lift[j] * D[i], D[i], float(a[j]), L, float(cl[i]), None,
+                           float((a[j] * f + tol + MOUTH) * steep[j] / 0.72), i)
+        return r0 if res is None or len(res) < 9 else res
+
     def best(kind, shape, wall, fixed=None):
         f, res = reach(shape), None
         sides = SIDES.get(kind, (-1.0, 1.0))
@@ -757,7 +828,7 @@ def seat(g, loop, A, B, opt, taken=(), way=None, X=None, sides=(), sh=None):
         for i in order:
             R = np.minimum.reduce([radii(i, sg) for sg in sides]) - w
             R = np.minimum.accumulate(R, 1)                       # freier Radius bis zu dieser Tiefe
-            for L in [deep] + [q for q in (13.0, 10.0, 8.0, 6.5, 5.0, 4.0, 3.0, 2.2) if q < deep]:
+            for L in LONG:
                 C = R[:, min(int(np.ceil((L + END) / (st[1] - st[0]))), len(st) - 1)]
                 a = np.minimum(np.minimum(C - tol, room) / f, cap)  # auch das Feld um das Loch muss innerhalb der Naht bleiben
                 a = np.minimum(a, (0.72 * L / steep - tol - MOUTH) / f)      # je steiler, desto schlanker: der Zapfen schaut ueberall heraus
@@ -793,6 +864,17 @@ def seat(g, loop, A, B, opt, taken=(), way=None, X=None, sides=(), sh=None):
         if fixed:
             return Plug(c, d, frame(d)[0], a, L, shape, kind, tol, wall + C - tol - a, k)
         z = opt.get('size', 1.0)
+        if C is None:                                             # mit der wirklichen Lochwand gerechnet (flat): hier noch einmal fein, und so breit wie gewuenscht
+            S = np.arange(0.0, L + END + 1e-9, 0.5)
+            w = wall * (0.5 + 0.5 * np.minimum(1.0, S / 1.5))
+            A_ = np.maximum(np.linspace(a * z, 0.6 * min(a, a * z), 15), min(0.8, a))
+            M = np.minimum.reduce([hole(r[8], sg, shape, c[None], A_, S, True) for sg in SIDES.get(kind, (-1.0, 1.0))])[0]
+            j = np.flatnonzero((M - w).min(1) > -0.1)
+            if not len(j):
+                return None
+            a, wd = float(A_[j[0]]), float(M[j[0], S >= 1.5].min())
+            L = float(np.clip(min(L, max(2.2, 2.6 * a, r[7])) * opt.get('depth', 1.0), 1.5, L))
+            return Plug(c, d, frame(d, _long(loop, d))[0], a, L, shape, kind, tol, wd, k)
         a = max(0.8, a * z) if z <= 1 else min((C - tol) / f, a * z)
         L = float(np.clip(min(L, max(2.2, 2.6 * a, r[7])) * opt.get('depth', 1.0), 1.5, L))
         return Plug(c, d, frame(d, _long(loop, d))[0], a, L, shape, kind, tol, wall + C - tol - a * f, k)
@@ -805,10 +887,15 @@ def seat(g, loop, A, B, opt, taken=(), way=None, X=None, sides=(), sh=None):
         empty.tight = empty.need != 1.0
         for w, least in TRY:
             r = best(kind, shape, w)
-            if r is not None and r[3] >= least:
-                p = make(r, kind, shape, w)
-                p.need, p.safe, p.tight = empty.need, empty.safe, empty.need != 1.0 and w < GOOD_WALL
-                return p
+            for r in (None if opt.get('plain') else flat(kind, shape, w, least, r), r):
+                p = make(r, kind, shape, w) if r is not None and r[3] >= least else None
+                if p is not None and p.a >= 0.9 * least * min(1.0, opt.get('size', 1.0)):      # duenner nur, wenn so gewuenscht
+                    if w >= GOOD_WALL:
+                        p.need, p.safe = 1.0, 1.0 if w >= SAFE_WALL else empty.safe
+                    else:
+                        p.need, p.safe = empty.need, empty.safe
+                    p.tight = p.need != 1.0 and w < GOOD_WALL
+                    return p
     r = best('fil', 'round', 0.6, 0.875)                          # zu duenn fuer einen gedruckten Zapfen: Stueck Filament als Stift
     out = None
     if r is not None:

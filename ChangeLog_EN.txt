@@ -2,6 +2,24 @@ HoneyCAD - Changes
 ==================
 (Latest version first. Only new features and important changes, each described briefly. German version: ChangeLog_DE.txt)
 
+0.192.0 - 2027-01-01
+Split object:
+- Thin tips (wings, hair, claws) point upwards when parts are oriented and grow last. Long, thin attachments such as braids and blades lie
+  down instead of standing. If something could still break off in a position, the spot is shown in orange and you get a warning.
+- The print position is calculated exactly from 1000 directions instead of being estimated.
+- Faces are recognised more reliably, even before splitting: also on hanging heads, under hats and with capes. No support goes there.
+- “Split automatically” finds more sensible parts, for example both braids, both wings and both legs instead of just one, and leaves no thin
+  shreds at the seam.
+- Pegs in flat parts are larger and sit closer to the middle. When plugging parts together, the other neighbouring parts are no longer in the
+  way either.
+- Magic brush: new button “Mark all matching spots”. Mark one rivet or one window, the others are added.
+- Cutting out many spots at once, hollowing and checking are much faster on large figures. Window openings come out smooth and exact when
+  hollowing.
+- Emblems can also be cut from round handles. No holes appear in thin walls.
+- Colours are kept for models that are repaired when opened, too.
+Start menu:
+- Preview images show full build plates completely.
+
 0.191.0 - 2026-12-31
 - HoneyCAD runs much faster and needs far less memory, especially with large models and on older computers. A figure with 2.5 million
   triangles now needs little more than 1 GB instead of 7 GB.

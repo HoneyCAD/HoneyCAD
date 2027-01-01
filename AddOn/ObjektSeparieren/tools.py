@@ -722,6 +722,7 @@ class SepTools:
         self.pgl.set_extra(pins)
         self.pgl.under = self.laid
         self.pgl.faces = self.s.faces if self.s.guard and (self.laid or self.facing) else {}
+        self.pgl.thin = self.s.thin_marks() if self.laid else {}
         off, cur = self.pgl.off, self.pgl.rot
         for u in list(off):
             if u not in want:
@@ -857,7 +858,9 @@ class SepTools:
         self.refresh()
         self.spread()
         self.fit_if_needed()
-        self.say(T('„%s“: Lage %d von %d, Stützen etwa %s cm³.') % (self.s.title(self.cur), n + 1, len(L), num1(L[n]['volume'] / 1000)))
+        q = self.s.thin(self.cur)
+        self.say(T('„%s“: Lage %d von %d, Stützen etwa %s cm³.') % (self.s.title(self.cur), n + 1, len(L), num1(L[n]['volume'] / 1000)) +
+                 ('' if q is None else ' ' + T('Achtung: Die orange Stelle ist nur %s mm dünn und trägt %s mm allein.') % (num1(q['thick']), num1(q['height']))))
 
     def set_guard(self, on):
         """Goldene Regel an oder aus: nie eine Stuetze ins Gesicht"""
@@ -874,7 +877,10 @@ class SepTools:
             self.s.guard = True
             self.set_preview(False)
             self.clear()
-            self.s.find_faces()
+            try:
+                self._wait(self.s.find_faces, 'Das Gesicht wird gesucht …')
+            except SepError:                                      # Fenster inzwischen geschlossen
+                return
             self.say('Jetzt auf die Nase klicken. Umschalt = weiteres Gesicht, Strg + Mausrad = Größe der rosa Fläche.')
         self.view.canvas.configure(cursor='target' if self.facing else 'crosshair' if self.st['tool'] in ('line', 'seam') else 'arrow')
         self.refresh()
@@ -890,7 +896,7 @@ class SepTools:
 
     def _face_size(self, n):
         for i, L in self.s.faces.items():
-            self.s.faces[i] = [(c, f, r * 1.08 ** n, m) for c, f, r, m in L]
+            self.s.faces[i] = [(c, f, r * 1.08 ** n, *m) for c, f, r, *m in L]
             self.s.sure[i] = 'user'
         self.pgl.faces = self.s.faces
         self.redraw()

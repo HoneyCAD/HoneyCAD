@@ -4,8 +4,8 @@
 """Objekt separieren - HoneyCAD-Add-on: eine Figur in Koerperteile zerlegen, die genau an ihren natuerlichen Falten getrennt sind und sich mit
 Zapfen und Loch wieder zusammenstecken lassen. Von Hand im grossen Fenster, automatisch oder durch eine KI (MCP).
 
-Aufbau: voxel.py (Wuerfelgitter, Spitzen), seams.py (Uebergaenge finden), body.py (Koerper, feine Naht, Trennen), cut.py (Schnittflaeche,
-Zapfen, Loch), near.py (oertlicher Ausschnitt), magic.py + marks.py + inlay.py (Magischer Pinsel), cavity.py (Hohlraum hinter Fenstern),
+Aufbau: voxel.py (Wuerfelgitter, Spitzen), seams.py (Uebergaenge finden), refine.py (Empfehlungen pruefen und ergaenzen), body.py (Koerper, feine Naht, Trennen), cut.py (Schnittflaeche,
+Zapfen, Loch), near.py (oertlicher Ausschnitt), magic.py + marks.py + alike.py + inlay.py + many.py (Magischer Pinsel, gleiche Stellen, viele Stellen auf einmal), cavity.py (Hohlraum hinter Fenstern),
 farm.py (Rechenfaeden), session.py (eine Sitzung), gl.py + view.py (Grafik), window.py + tools.py + magictool.py (Fenster), commit.py
 (Uebernehmen), mcplist.py + mcp.py (KI-Werkzeuge), texts.py (Englisch). Verfahren und Recherche: Claude-Context/WISSEN/Objekt_separieren.md."""
 import sys

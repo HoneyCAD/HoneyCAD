@@ -496,17 +496,19 @@ def _mesh(M):
 
 def set_no_support(o, zones):
     """Stellen eines Objekts merken, an denen der Slicer keine Stützen setzen darf (Gesicht einer Figur): zones = [(Mitte, Richtung
-    nach außen, Radius, Grenze)] in Welt-mm - alles im Umkreis, dessen Fläche in diese Richtung zeigt (Kosinus über der Grenze).
+    nach außen, Radius, Grenze[, oben])] in Welt-mm - alles im Umkreis, dessen Fläche in diese Richtung zeigt (Kosinus über der Grenze).
+    oben: wo an der Figur oben ist - unter dem Kinn und an der Kehle bleiben Stützen dann erlaubt, sonst druckt der Drucker dort in die Luft.
     Gespeichert in Einheitskoordinaten: Verschieben, Drehen und Vergrößern nehmen die Stellen mit."""
     s = np.array([o.size[i] * o.flip[i] for i in range(3)], dtype=np.float64)
     R, pos = np.asarray(o.rot_mat(), dtype=np.float64), np.asarray(o.pos, dtype=np.float64)
     unit = lambda p: ['%.6g' % v for v in (R.T @ (np.asarray(p, dtype=np.float64) - pos)) / s]
-    o.params['no_support'] = ';'.join(' '.join(unit(c) + unit(np.asarray(c, dtype=np.float64) + np.asarray(f, dtype=np.float64) * r) + ['%.4g' % lim])
-                                      for c, f, r, lim in zones)      # als Text: params müssen als Schlüssel für Zwischenspeicher taugen
+    to = lambda c, d, r: unit(np.asarray(c, dtype=np.float64) + np.asarray(d, dtype=np.float64) * r)
+    o.params['no_support'] = ';'.join(' '.join(sum([to(c, u, r) for u in up], unit(c) + to(c, f, r) + ['%.4g' % lim]))
+                                      for c, f, r, lim, *up in zones)      # als Text: params müssen als Schlüssel für Zwischenspeicher taugen
 
 
 def no_support(o):
-    """Stützensperren eines Objekts (auch der Teile einer Gruppe) in Welt-mm: [(Mitte, Richtung, Radius, Grenze)]"""
+    """Stützensperren eines Objekts (auch der Teile einer Gruppe) in Welt-mm: [(Mitte, Richtung, Radius, Grenze[, oben])]"""
     out = []
     for p in ([q[0] for q in _leaves(o)] if o.kind == 'group' else [o]):
         zones = (p.params or {}).get('no_support')
@@ -517,7 +519,8 @@ def no_support(o):
                 c, e = R @ (np.array(z[:3]) * s) + pos, R @ (np.array(z[3:6]) * s) + pos
                 r = float(np.linalg.norm(e - c))
                 if r > 1e-6:
-                    out.append((c, (e - c) / r, r, float(z[6])))
+                    up = [R @ (np.array(z[7:10]) * s) + pos - c] if len(z) > 9 else []
+                    out.append((c, (e - c) / r, r, float(z[6]), *(u / max(float(np.linalg.norm(u)), 1e-9) for u in up)))
     return out
 
 
@@ -528,8 +531,11 @@ def _shield(V, F, zones):
         A = V[F]
         P, N = A.mean(1), np.cross(A[:, 1] - A[:, 0], A[:, 2] - A[:, 0])
         N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-30)
-        for c, f, r, lim in zones:
-            m |= (((P - c) ** 2).sum(1) < r * r) & (N @ f > lim)
+        for c, f, r, lim, *up in zones:
+            k = (((P - c) ** 2).sum(1) < r * r) & (N @ f > lim)
+            for u in up:                                          # unter dem Kinn sieht man eine Stütze nicht
+                k &= ~(((P - c) @ u < -0.22 * r) & (N @ u < -0.45))
+            m |= k
     return m
 
 

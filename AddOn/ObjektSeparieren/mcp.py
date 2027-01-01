@@ -20,7 +20,7 @@ from .tools import brush, lay_pose, line_choice
 from .view import fit_camera
 
 NAMES = {v: k for k, v in KINDS.items()}
-NOTES = {'thin': 'zu schmal für einen gedruckten Zapfen: Loch für 1.75-mm-Filament als Stift', 'small': 'Zapfen passt, Wand aber unter 1 mm',
+NOTES = {'thin': 'zu schmal für einen gedruckten Zapfen: Loch für 1.75-mm-Filament als Stift', 'small': 'Zapfen passt, er (unter 2.2 mm dick) oder die Wand darum (unter 1 mm) ist aber dünn',
          'flip': 'Zapfen sitzt auf der anderen Seite, weil dort kein Platz für das Loch ist', 'none': 'kein Platz für einen Verbinder: kleben',
          'stuck': 'könnte beim Zusammenstecken anstoßen', 'tiny': 'sehr feines Detail, mit einer 0.4-mm-Düse kaum sauber zu drucken',
          'flat': 'Detail liegt nur glatt auf, tiefer geht es hier nicht: kleben', 'shallow': 'Detail reicht nicht so tief hinein wie gewünscht (Figur dünn oder stark gewölbt)',
@@ -324,17 +324,17 @@ def _view(p, view=None, yaw=None, pitch=None, mode='parts', explode=None, part=N
     from PIL import ImageDraw
     s, g = p.s, p.gl
     s_ = p.ready()
-    keep = dict(off=g.off, hidden=g.hidden, sel=g.sel, pre=g.pre, glow=g.glow, rot=g.rot, under=g.under, faces=g.faces, extra=g.extra, own=g.own, marks=g.marks)
+    keep = dict(off=g.off, hidden=g.hidden, sel=g.sel, pre=g.pre, glow=g.glow, rot=g.rot, under=g.under, faces=g.faces, thin=g.thin, extra=g.extra, own=g.own, marks=g.marks)
     away = (1.0 if mode == 'parts' else 0.0) if explode is None else max(0.0, float(explode))
     try:
         g.off = {i * ss.STEP + k: v for i, q in enumerate(s_.figs) if q.body is not None for k, v in q.body.offsets(away).items()}
         g.glow, g.sel, g.pre, g.own, g.marks = None, None, 0.0, 1.0 if mode in ('colors', 'marks') else 0.0, {}
-        g.rot, g.under, g.faces, g.extra = {}, False, {}, None
+        g.rot, g.under, g.faces, g.thin, g.extra = {}, False, {}, {}, None
         if mode == 'print':
             s.lay(p.pump_tick)
             g.sync()
             g.off, g.rot, pins = lay_pose(s, g, commit.home(p.app, s))
-            g.under, g.faces = True, s.faces if s.guard else {}
+            g.under, g.faces, g.thin = True, s.faces if s.guard else {}, s.thin_marks()
             g.set_extra(pins)
         if part is not None:
             u = _uid(p, part)
@@ -943,7 +943,7 @@ def t_check(_a, part=None):
                       'scraps und bare_at mit split_view ansehen, bevor du etwas änderst.'}
 
 
-def t_mark(_a, points=None, pixels=None, brush_mm=None, not_part=False, edges=None, steps=None, delete=False, part=None, view_id=None, return_view=True):
+def t_mark(_a, points=None, pixels=None, brush_mm=None, not_part=False, edges=None, steps=None, delete=False, alike=False, part=None, view_id=None, return_view=True):
     p = _cur()
     s = p.ready()
     if points is not None and pixels is not None:
@@ -989,8 +989,8 @@ def t_mark(_a, points=None, pixels=None, brush_mm=None, not_part=False, edges=No
         s.mark_set(_err(s.mark_stroke, fi, want % ss.STEP, np.array(X), r / s.scale, bool(not_part), edges or 'auto', N))
     elif edges is not None and s.active is not None:
         s.mark_set(_err(s.mark_kind, edges))
-    elif steps is None or s.active is None:
-        raise ValueError('Bitte points oder pixels angeben – oder zu dem, was markiert ist, steps, edges oder delete.')
+    elif (steps is None or s.active is None) and not (alike and s.marks):
+        raise ValueError('Bitte points oder pixels angeben – oder zu dem, was markiert ist, steps, edges, alike oder delete.')
     if steps and s.active is not None and not delete:
         for i in range(min(20, abs(int(steps)))):
             q = _err(s.mark_level, 1 if steps > 0 else -1)
@@ -999,12 +999,19 @@ def t_mark(_a, points=None, pixels=None, brush_mm=None, not_part=False, edges=No
                     raise ValueError('%s geht es an dieser Stelle nicht.' % ('Größer' if steps > 0 else 'Kleiner'))
                 break
             s.mark_set(q)
+    more = None
+    if alike and s.marks and not delete:
+        q, more = _err(s.mark_alike)
+        if more:
+            s.mark_set(q)
     if p.win is not None and not p.win.closed and not p.win.magic_on():      # der Nutzer sieht, was markiert ist
         p.win.set_tool('magic')
     p.at = None
     p.shown()
     out = {'marked': _marks(p), 'next': 'Noch ist nichts getrennt. Weitere Striche gehören zum selben Teil. Übergelaufen: not_part=true auf die falsche Stelle; zu klein oder zu groß: steps. '
            'split_mark_cut trennt es heraus, erst danach beginnt das nächste Teil.'}
+    if more is not None:
+        out['matching_spots_added'] = more
     return _pic(p, out, 'marks') if return_view and s.marks else out
 
 
@@ -1080,15 +1087,29 @@ def _orient(p):
     for u in s.laid:
         L, n = s.lay_list(u)
         rows.append({'part': u, 'name': T_('Stift') if isinstance(u, str) else s.title(u), 'choice': n + 1, 'choices': [
-            {'choice': i + 1, 'joint_tilt_deg': round(r['tilt']), 'visible_support_mm2': round(r['seen']), 'hidden_support_mm2': round(r['hidden']), 'face_overhang_mm2': round(r['face'], 1),
-             'visible_on_plate_mm2': round(r['flat'], 1), 'support_cm3': round(r['volume'] / 1000, 1), 'height_mm': round(r['height'], 1), 'direction': _r(r['down'], 3)} for i, r in enumerate(L)]})
+            {'choice': i + 1, 'joint_tilt_deg': round(r['tilt']), 'visible_support_mm2': round(r['seen']), 'hidden_support_mm2': round(r['hidden']), 'face_overhang_mm2': round(r['hang'], 1),
+             'visible_on_plate_mm2': round(r['flat'], 1), 'support_cm3': round(r['volume'] / 1000, 1), 'height_mm': round(r['height'], 1), 'direction': _r(r['down'], 3), **_thin(p, r)} for i, r in enumerate(L)]})
     q = s.lay_sum()
     out = {'oriented': True, 'parts': rows, 'total': {'visible_support_mm2': round(q['seen']), 'visible_before_mm2': round(q['seen_before']), 'hidden_support_mm2': round(q['hidden']),
                                                      'support_cm3': round(q['volume'] / 1000, 1), 'support_before_cm3': round(q['before'] / 1000, 1), 'face_overhang_mm2': round(q['face'], 1), 'face_overhang_before_mm2': round(q['face_before'], 1)},
            'fits_on_plate': q['fits'], 'faces': _face_info(p)}
     if any(not v for v in s.sure.values()) and s.guard:
         out['warning'] = 'Das Gesicht wurde nicht sicher erkannt. Bild ansehen (rosa Fläche) und mit split_face auf die Nase zeigen.'
+    W = s.thin()
+    if W:
+        out['thin_warning'] = 'Kann beim Drucken abbrechen (orange im Bild, thin_spot): %s. Andere choice ohne thin_spot nehmen, direction so wählen, dass die Spitze nach oben zeigt, oder den Nutzer auf kräftige Stützen dort hinweisen.' % ', '.join(s.title(u) for u in W)
     return out
+
+
+def _thin(p, r):
+    """Duenne Stelle einer Lage, die lange alles darueber allein traegt"""
+    from . import lay
+    t = r.get('thin')
+    if not t or t[0]['danger'] < lay.WARN:
+        return {}
+    t = t[0]
+    return {'thin_spot': {'thick_mm': round(t['thick'], 1), 'carries_mm': round(t['height'], 1), 'height_over_plate_mm': round(t['up'], 1), 'position': _r(_to_world(p, t['at'] / p.s.scale)),
+                          'danger': round(t['danger'], 1)}}
 
 
 def T_(t):
@@ -1099,7 +1120,7 @@ def T_(t):
 def _face_info(p):
     s = p.s
     return {'protected': s.guard, 'list': [{'figure': i, 'center': _r(_to_world(p, c)), 'direction': _r(f, 3), 'radius_mm': round(float(r) * s.scale, 1), 'sure': bool(s.sure.get(i))}
-                                           for i, F in s.faces.items() for c, f, r, _m in F]}
+                                           for i, F in s.faces.items() for c, f, r, *_m in F]}
 
 
 def t_orient(_a, on=True, part=None, choice=None, direction=None, return_view=True):

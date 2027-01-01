@@ -73,6 +73,15 @@ class Patch:
         self.ways.append((at, r))
         return r
 
+    def tone(self):
+        """Farbe je Punkt (L* a* b*, Helligkeit zaehlt weniger)"""
+        if not hasattr(self, '_tone'):
+            X, w = seams.lab(self.rgb), np.repeat(self.ar + 1e-12, 3)
+            X[:, 0] *= 0.6
+            at = self.T.ravel()
+            self._tone = np.stack([np.bincount(at, weights=w * np.repeat(X[:, j], 3), minlength=self.n) for j in range(3)], 1) / np.maximum(np.bincount(at, weights=w, minlength=self.n), 1e-30)[:, None]
+        return self._tone
+
     def _edges(self, C):
         n = self.n
         self.E, a, b, one = bigmesh.edge_pairs(self.T, n)
@@ -121,9 +130,9 @@ class Patch:
         g = np.sqrt(2.0 * np.bincount(E.ravel(), weights=np.repeat(d, 2), minlength=self.n) / np.maximum(np.bincount(E.ravel(), minlength=self.n), 1)) * s * 2.5
         return np.clip((g - 6.0) / 14.0, 0.0, 1.0).astype(np.float32)
 
-    def edges(self, r, kind='auto', gain=1.0, plain=False):
+    def edges(self, r, kind='auto', gain=1.0, plain=False, side=0):
         """Wie deutlich ist hier ein Rand? 0 bis 1 je Punkt. r = Pinselhalbmesser: gibt die Groessen vor, in denen gesucht wird; gain: Empfindlichkeit;
-        plain: nur die Form"""
+        plain: nur die Form; side: 1 nur Falten, -1 nur Kanten, 0 beides"""
         a = 1.5 * self.step
         fine, wide = max(a, 0.05 * r), max(2.0 * a, 0.16 * r)
         S = {'hard': (fine,), 'soft': (wide, 1.8 * wide), 'auto': (fine, (fine * wide) ** 0.5, wide)}[kind]
@@ -131,8 +140,10 @@ class Patch:
         H = self.valleys(S)
         for h in H:
             t = max(NOISE * float(np.average(np.abs(h), weights=self.va)), WEAK) / gain      # unruhige Haut: nur was sich deutlich abhebt
-            x = np.maximum(h, -RIDGE * h) / t
-            np.maximum(out, x * x / (1.0 + x * x), out)
+            for q, sign, top in ((h, 1, 1.0), (-RIDGE * h, -1, CREST if side == 0 else 1.0)):
+                if side * sign >= 0:
+                    x = np.maximum(q, 0.0) / t
+                    np.maximum(out, top * (x * x / (1.0 + x * x)), out)
         self.form, self.wide, self.h = out, wide, H[-1]
         if self.rgb is not None and not plain:
             if not hasattr(self, 'hue'):
@@ -142,6 +153,8 @@ class Patch:
 
 
 NOISE, WEAK, RIDGE, HUE = 2.0, 0.02, 0.55, 0.8
+CREST = 0.85                  # ein Grat zaehlt nie ganz so viel wie eine Falte: Der Rand eines aufgesetzten Stuecks liegt unten in der Falte
+MINE = 0.2                    # so deutlich muss ein Stueck wie das Detail (oder wie seine Umgebung) aussehen, damit es allein danach geht
 STEP = 1.08                   # so viel mehr Flaeche hat die naechste Moeglichkeit mindestens
 SURE = 0.55                   # so gut muss die Form allein einen Rand belegen, damit sie gegen die Farbe gilt
 GAINS = (1.0, 2.5, 6.0)       # findet sich kein klarer Rand, wird empfindlicher gesucht
@@ -173,7 +186,7 @@ class Net:
         self.rim = np.bincount(self.lb, weights=p.rim, minlength=self.n) > 0
 
     def cut(self, src, snk, mu):
-        """Kleinster Schnitt zwischen src und snk mit Innendruck mu (1/mm; negativ: Aussendruck) -> bool je Knoten"""
+        """Kleinster Schnitt zwischen src und snk mit Innendruck mu (1/mm; negativ: Aussendruck; oder ein Wert in mm je Knoten) -> bool je Knoten"""
         ix = np.where(src, 0, np.where(snk, 1, -1)).astype(np.int64)
         fr = np.flatnonzero(ix < 0)
         ix[fr] = np.arange(len(fr)) + 2
@@ -181,7 +194,9 @@ class Net:
         k = p != q
         unit = 1000.0 / max(float(self.w.mean()), 1e-12)
         A, B, C = p[k], q[k], self.w[k]
-        if mu and len(fr):
+        if np.ndim(mu):
+            A, B, C = np.r_[A, np.where(mu[fr] > 0, 0, 1)], np.r_[B, ix[fr]], np.r_[C, np.abs(mu[fr])]
+        elif mu and len(fr):
             A, B, C = np.r_[A, np.full(len(fr), 0 if mu > 0 else 1)], np.r_[B, ix[fr]], np.r_[C, abs(mu) * self.va[fr]]
         return bigmesh.mincut(len(fr) + 2, A, B, np.minimum(np.rint(C * unit), 2 ** 28))[ix]
 
@@ -229,6 +244,8 @@ class Find:
         if not plain and self.p.rgb is not None and float(self.p.hue.max()) > 0.1:
             self._shape(Find(V, F, at, r, rgb, *more_args, plain=True, patches=patches))
         if not plain:
+            if like is None:
+                self._whole()
             self._apart()
 
     def _apart(self):
@@ -243,6 +260,89 @@ class Find:
                     last = a
         keep.sort()
         self.sets, self.by, self.best = [self.sets[i] for i in keep], [self.by[i] for i in keep], keep.index(self.best)
+
+    def _whole(self):
+        """Unter fast gleich grossen Moeglichkeiten die richtige waehlen: Fehlt der gewaehlten nur ein Stueck in derselben Farbe (eine Facette des Steins),
+        gilt die groessere; blieb an ihr etwas in der Farbe der Umgebung haengen (die Kralle, die den Stein haelt), die kleinere; laeuft ihr Rand
+        irgendwo quer ueber eine glatte Flaeche, die mit dem rundum deutlichen Rand"""
+        near = [k for k in range(len(self.sets)) if k != self.best and max(self.sets[k][2], self.sets[self.best][2]) < 1.35 * min(self.sets[k][2], self.sets[self.best][2])]
+        if not near:
+            return
+        p = max((self.by[k].p for k in near + [self.best]), key=lambda p: p.n)      # alle im groessten Ausschnitt vergleichen
+        g, shape = p.edges(self.r, self.kind), p.edges(self.r, self.kind, plain=True)
+
+        def look(k):
+            """-> (Randlaenge, Beleg im Mittel, Beleg am schwaechsten Zehntel, Flaeche, Auswahl)"""
+            q, m = self.by[k].p, self.sets[k][0]
+            if q is not p:
+                i, m = p.new[q.ix[m]], np.zeros(p.n, bool)
+                m[i[i >= 0]] = True
+            c = np.flatnonzero(m[p.E[:, 0]] != m[p.E[:, 1]])
+            e, w = np.maximum(g[p.E[c, 0]], g[p.E[c, 1]]), p.dl[c]
+            o = np.argsort(e)
+            part = np.clip(0.1 * w.sum() - np.r_[0.0, np.cumsum(w[o])[:-1]], 0.0, w[o])
+            return float(w.sum()), float((w * e).sum() / max(w.sum(), 1e-12)), float((part * e[o]).sum() / max(part.sum(), 1e-12)), self.sets[k][2], m
+
+        def like(D, m):
+            """Wem gleicht das Stueck D zwischen beiden Raendern? 1 = ganz wie das Detail m, -1 = ganz wie seine Umgebung, 0 = weiss nicht"""
+            if p.rgb is None:
+                return 0.0
+            C, c = p.tone(), np.flatnonzero((m | D)[p.E].sum(1) == 1)
+            if not len(c):
+                return 0.0
+            out = np.isfinite(cKDTree(p.P[p.E[c, 0]]).query(p.P, workers=_many(p.n), distance_upper_bound=self.r)[0]) & ~m & ~D      # einen Pinsel weit neben dem Rand
+            a, b, c = [(C[q] * p.va[q, None]).sum(0) / max(float(p.va[q].sum()), 1e-12) for q in (D, m & ~D, out)]
+            x, y = np.linalg.norm(a - b), np.linalg.norm(a - c)
+            return float((y - x) / max(x + y, 1e-9)) if np.linalg.norm(b - c) > 8.0 else 0.0
+
+        def held(a, b):
+            """Wie gut belegt die Form den Rand der Auswahl a dort, wo b anders laeuft? Eine Farbgrenze mitten auf einer glatten Flaeche: gar nicht"""
+            c = np.flatnonzero((a[p.E[:, 0]] != a[p.E[:, 1]]) & (b[p.E[:, 0]] == b[p.E[:, 1]]))
+            return float((np.maximum(shape[p.E[c, 0]], shape[p.E[c, 1]]) * p.dl[c]).sum() / max(float(p.dl[c].sum()), 1e-12)) if len(c) else 1.0
+        first = self.best
+        old = look(first)
+        for k in sorted(near, key=lambda k: abs(k - first)):
+            new = look(k)
+            if (new[4] & p.rim).any():
+                continue
+            big, small = (new, old) if new[3] > old[3] else (old, new)
+            D, nest = big[4] & ~small[4], float(p.va[small[4] & ~big[4]].sum()) < 0.03 * small[3]
+            s = like(D, small[4]) if D.any() else 0.0
+            if nest and new is big and new[0] < 1.02 * old[0] and new[1] > old[1] - 0.02 and s > -0.1 or \
+                    (nest and new is small and new[1] > old[1] - 0.03 and s < -0.25 or new[2] > old[2] + 0.15 and new[1] > old[1] - 0.02 and (new is small or s > -0.3)) and \
+                    held(new[4], old[4]) > held(old[4], new[4]) - 0.15:
+                self.best, old = k, new
+        if p.rgb is not None:
+            self._mix(p, g, old, [look(k)[4] for k in near + [first] if k != self.best], next(f for f in [self] + self.by if f.p is p), held)
+
+    def _mix(self, p, g, old, Q, by, held):
+        """Was nur in der gewaehlten Auswahl liegt oder nur in einer fast gleich grossen anderen (Q), stueckweise nach der Farbe entscheiden: An der einen
+        haengt noch die Kralle, die den Stein haelt, der anderen fehlt dafuer ein Streifen des Steins"""
+        C, m, on = p.tone(), old[4], old[1]
+        for q in Q:
+            D = m ^ q
+            if not D.any() or (q & p.rim).any():
+                continue
+            c = np.flatnonzero((m | q)[p.E].sum(1) == 1)
+            out = np.isfinite(cKDTree(p.P[p.E[c, 0]]).query(p.P, workers=_many(p.n), distance_upper_bound=self.r)[0]) & ~m & ~q
+            a, b = [(C[k] * p.va[k, None]).sum(0) / max(float(p.va[k].sum()), 1e-12) for k in (m & q, out)]
+            if np.linalg.norm(a - b) < 20.0:                      # Detail und Umgebung sehen aehnlich aus
+                continue
+            x, y, w = np.linalg.norm(C - a, axis=1), np.linalg.norm(C - b, axis=1), p.va * D
+            s = p.spread(np.stack([w * (y - x) / np.maximum(x + y, 1e-9), w], 1), 0.25 * self.r)
+            s = D * s[:, 0] / np.maximum(s[:, 1], 1e-12)
+            new = m.copy()
+            for side, far in ((False, m & (s < -MINE)), (True, ~m & (s > MINE))):
+                cc = bigmesh.mask_comps(p.E[:, 0], p.E[:, 1], far)[1]
+                new[far & (np.bincount(cc, weights=p.va * far)[cc] > 0.25 * self.r ** 2)] = side
+            if (new == m).all():
+                continue
+            k = np.flatnonzero(new[p.E[:, 0]] != new[p.E[:, 1]])
+            e = float((np.maximum(g[p.E[k, 0]], g[p.E[k, 1]]) * p.dl[k]).sum() / max(float(p.dl[k].sum()), 1e-12))
+            if e > on - 0.03 and held(new, m) > held(m, new) - 0.15:
+                m, on = new, e
+        if m is not old[4]:
+            self.sets[self.best], self.by[self.best] = (m, self.sets[self.best][1], float(p.va[m].sum())), by
 
     def _shape(self, f):
         """Farben helfen nur: f hat allein nach der Form gesucht. Laeuft eine Farbgrenze quer durch ein Stueck, das die Form klar umrandet (Fleck,
@@ -399,7 +499,17 @@ class Find:
         k = int(np.argmax(v))
         self.best = next(i for i in range(len(out)) if v[i] >= v[k] - (0.1 if self.like is None and out[i][2] < 0.5 * out[k][2] else 0.004))      # deutlich kleiner und fast so gut belegt: eher das
         self.value = v[self.best]
-        self.more = any(w and on > self.value + 0.05 for _y, on, _ar, w in out)      # der bessere Rand laeuft aus dem Ausschnitt hinaus
+        self.more = any(w and on > self.value + 0.05 for _y, on, _ar, w in out) or self._torn(out[self.best][0])      # der bessere Rand laeuft aus dem Ausschnitt hinaus
+
+    def _torn(self, m):
+        """Laeuft der Rand von m weit aussen quer ueber eine glatte Flaeche? Dann ist das Detail wohl laenger als der Ausschnitt"""
+        n = self.net
+        c = m[n.a] != m[n.b]
+        w = n.l[c] * (n.e[c] < 0.6 * float((n.l[c] * n.e[c]).sum() / max(float(n.l[c].sum()), 1e-12)))
+        if w.sum() < 0.04 * n.l[c].sum():
+            return False
+        d = np.bincount(n.lb, weights=self.p.off(self.at)[0], minlength=n.n) / np.maximum(np.bincount(n.lb, minlength=n.n), 1)
+        return float((d[n.a[c]] * w).sum()) > 0.7 * self.p.R * float(w.sum())
 
     # ------------------------------------------------------------------ feine Linie
     def line(self, k=None):

@@ -237,7 +237,7 @@ def _load(f, cache):
 def serve(lines=None):
     """Hilfsprozess: Auftraege abarbeiten, bis die Eingabe endet"""
     import scipy.sparse.linalg  # noqa: F401 - gleich laden, waehrend das Fenster noch vorbereitet
-    from . import body, seams
+    from . import body, many, seams
     cache = {}
     for line in lines if lines is not None else sys.stdin.buffer:
         q = line.decode('utf-8').rstrip('\r\n').split('\t')
@@ -246,8 +246,11 @@ def serve(lines=None):
         try:
             with open(q[0], 'rb') as h:
                 f, job, it = pickle.load(h)
-            d = _load(f, cache)
-            r = (True, _pack(body.job_trace(d, *it) if job == 'trace' else seams.JOBS[job](d, it)))
+            if job == 'spots':                                    # Stellen einer grossen Figur heraustrennen (many.py)
+                r = (True, _pack(many.work(it)))
+            else:
+                d = _load(f, cache)
+                r = (True, _pack(body.job_trace(d, *it) if job == 'trace' else seams.JOBS[job](d, it)))
         except Exception as ex:   # noqa
             r = (False, '%s: %s' % (type(ex).__name__, ex))
         with open(q[1] + '.t', 'wb') as h:

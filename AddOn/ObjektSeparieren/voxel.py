@@ -129,6 +129,12 @@ class Grid:
         g.G, g.o, g.h = None, self.o + np.asarray(lo) * self.h, self.h
         return g
 
+    def window(self, a, b):
+        """Ausschnitt der Wuerfel a bis b (nur was Details brauchen)"""
+        g, s = Grid.__new__(Grid), tuple(slice(i, j) for i, j in zip(a, b))
+        g.G, g.E, g.o, g.h = self.G[s], self.E[s], self.o + np.asarray(a) * self.h, self.h
+        return g
+
     def pos(self, c):
         return self.ijk[c] * self.h + self.o
 

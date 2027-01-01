@@ -10,11 +10,12 @@ from scipy import ndimage as ndi
 from scipy import sparse as sp
 from scipy.spatial import Delaunay, cKDTree
 
-from . import cut, sheet
+from . import cut, near, sheet
 
 DEEP, TOL = 2.0, 0.15         # Vorgaben in mm: Tiefe des Fusses, Spiel rundum
 THIN = 0.5                    # flacher als das lohnt kein Fuss
 WALL = 0.8                    # so viel Stoff bleibt hinter und neben der Tasche
+BACK = 0.5                    # in duennen Platten hinter ihr etwas weniger, aber nie weniger als das
 FLOOR = 0.15                  # Luft unter dem Fuss fuer Kleber
 EDGE = 0.3                    # Fase unten am Fuss: die erste Schicht quillt sonst ueber
 
@@ -61,8 +62,12 @@ def _area(Q):
     return 0.5 * float(np.dot(x, np.roll(y, -1)) - np.dot(np.roll(x, -1), y))
 
 
-def shrink(polys, g):
-    """Umriss (aussen links herum, Loecher rechts herum) um g kleiner -> je Schleife ein Ring mit gleich vielen Punkten oder None, wenn er dabei zerfaellt"""
+GONE = 4.0                    # wandert ein Punkt weiter als so viel Mal g, gibt es den Umriss dort nicht mehr (schmale Zunge)
+
+
+def shrink(polys, g, far=None):
+    """Umriss (aussen links herum, Loecher rechts herum) um g kleiner -> je Schleife ein Ring mit gleich vielen Punkten oder None, wenn er dabei
+    zerfaellt. far = Ringe (je Schleife): Diese Punkte gelten dort, wo der Umriss verschwaende, zum Beispiel in einer schmalen Zunge"""
     import manifold3d as mf
     if g <= 0:
         return [q.copy() for q in polys]
@@ -71,7 +76,7 @@ def shrink(polys, g):
         a = _area(q)
         if len(polys) > 1 and abs(a) < 12.0 * g * g + 1e-6 and abs(a) < 0.05 * max(abs(_area(k)) for k in polys):
             tiny[i] = q.mean(0) + (0.5 if a > 0 else 1.2) * (q - q.mean(0))
-    all_, polys = polys, [q for i, q in enumerate(polys) if i not in tiny]
+    all_, polys, far = polys, [q for i, q in enumerate(polys) if i not in tiny], far and [q for i, q in enumerate(far) if i not in tiny]
     cs = mf.CrossSection([np.asarray(q, float) for q in polys], mf.FillRule.Positive).offset(-g, mf.JoinType.Miter, 2.5)
     R = [np.asarray(q, float) for q in cs.to_polygons()]
     R = sorted((q for q in R if abs(_area(q)) > 0.02 * g), key=lambda q: -abs(_area(q)))
@@ -86,9 +91,25 @@ def shrink(polys, g):
         if k is None:
             return None
         left.remove(k)
-        out.append(_follow(q, R[k]))
+        r = _follow(q, R[k])
+        if far is None and np.linalg.norm(r - q, axis=1).max() > GONE * g:
+            return None
+        out.append(r if far is None else _keep(far[len(out)], q, r, GONE * g))
     out = iter(out)
     return [tiny[i] if i in tiny else next(out) for i in range(len(all_))]
+
+
+def _keep(e, q, r, most):
+    """Ring r der Schleife q; wo er weiter als most von ihr weg ist, gilt e (und ein Stueck daneben)"""
+    bad = np.linalg.norm(r - q, axis=1) > most
+    if not bad.any():
+        return r
+    s = np.r_[0.0, np.cumsum(np.linalg.norm(np.roll(q, -1, 0) - q, axis=1))]
+    n, at = s[-1], s[:-1]
+    p = at[bad]
+    i = np.searchsorted(p, at)
+    d = np.minimum(np.abs(at - p[i % len(p)]), np.abs(at - p[i - 1]))      # Weg entlang der Schleife bis zur naechsten solchen Stelle
+    return np.where((np.minimum(d, n - d) < most)[:, None], e, r)
 
 
 def _follow(q, r):
@@ -113,6 +134,13 @@ def _follow(q, r):
     lq = np.r_[0.0, np.cumsum(np.linalg.norm(np.roll(q, -1, 0) - q, axis=1))]
     even = a[0] + s[-1] * lq[:n] / lq[-1]
     return at(0.97 * a + 0.03 * even)
+
+
+def simple(polys):
+    """Ueberschneidet sich der Umriss nirgends?"""
+    import manifold3d as mf
+    a = np.array([_area(q) for q in polys])
+    return abs(mf.CrossSection([np.asarray(q, float) for q in polys], mf.FillRule.Positive).area() - a.sum()) < 0.002 * np.abs(a).max()
 
 
 def _cover(R, cuts, most):
@@ -230,6 +258,14 @@ def _free(phi, solid, X, d, most, wall):
     A, o, h = phi
     s = np.arange(0.15, most + 0.1, 0.15)
     out, ok = np.zeros(len(X)), np.ones(len(X), bool)
+    thick, on, was = np.full(len(X), np.inf), np.zeros(len(X), bool), np.zeros(len(X))      # so dick ist die Figur hier in Steckrichtung
+    for t in np.arange(0.0, most + wall + FLOOR + 0.15, 0.15):
+        v = ndi.map_coordinates(A, ((X - t * d - o) / h).T, order=1, mode='constant', cval=-9.0)
+        end = on & (v < 0.0) & (thick == np.inf)
+        thick[end] = t - 0.15 * np.clip(v / np.minimum(v - was, -1e-9), 0.0, 1.0)[end]
+        was, on = v, on | (v > 0.0)
+        if t > 1.5 * h:                                           # bis hier nie in der Figur: darunter ist Luft
+            thick[~on] = 0.0
     v0 = ndi.map_coordinates(A, ((X - o) / h).T, order=1, mode='constant', cval=-9.0)
     off = np.clip(-v0, 0.0, 0.7 * h)                              # Wuerfel sind grob: an Stufen liegt der Punkt rechnerisch schon draussen
     for t in s:
@@ -245,7 +281,7 @@ def _free(phi, solid, X, d, most, wall):
         out[ok] = t
         if not ok.any():
             break
-    return out
+    return np.minimum(out, np.maximum(thick - FLOOR - np.clip(0.35 * thick, BACK, wall), 0.0))
 
 
 class Bed:
@@ -281,6 +317,12 @@ class Bed:
 # Kosten: genug Material zaehlt vor einem ebenen Boden, ein ebener Boden vor der vollen Tiefe
 DEPTHS = ((1.0, 0.0), (0.7, 0.5), (0.45, 1.1), (0.25, 2.6))
 SLOPES = ((0.0, 0.0), (0.2, 1.2), (0.45, 1.5))
+STEEP = 0.9, 1.4, 2.0         # geht es nur schraeg zur Flaeche heraus (Scheibe hinter einer Figur): eine schraege Platte statt eines tiefen Klotzes
+
+
+def block(deep):
+    """Ab dieser Tiefe (mm) ist der Fuss ein Klotz"""
+    return 2.0 * deep + 1.0
 
 
 def make(V, F, up, loops, phi, solid=None, deep=DEEP, tol=TOL, force=False, way=None):
@@ -294,24 +336,36 @@ def make(V, F, up, loops, phi, solid=None, deep=DEEP, tol=TOL, force=False, way=
     d0 = axis(V, F, up, P) if way is None else way
     few = S[np.linspace(0, len(S) - 1, min(len(S), 2500)).astype(int)]
 
+    T = V[F[up]]
+    N = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+    w = np.linalg.norm(N, axis=1)
+    d1 = d0 if way is not None else near.way(N / np.maximum(w, 1e-30)[:, None], w)      # senkrecht auf der Platte
+
     def plan(d):
         s = _plan(P, few, cuts, d, phi, solid, deep)
-        if s is not None:
-            s.score += 0.8 * (1.0 - float(d @ d0))
+        if s is not None:                                         # wenig gekippt und nicht unnoetig tief
+            s.score += 0.8 * (1.0 - float(max(d @ d0, d @ d1))) + 0.25 * max(0.0, s.why[3] / deep - 1.2)
         return s
     best = plan(d0)
+    if d1 @ d0 < 0.996:
+        best = min([s for s in (best, plan(d1)) if s is not None], key=lambda s: s.score, default=None)
     if way is None and (best is None or best.score > GOOD):                         # gekippt besser?
         with ThreadPoolExecutor(8) as ex:
             R = [s for s in ex.map(plan, tilts(d0)) if s is not None] + ([] if best is None else [best])
         best = min(R, key=lambda s: s.score, default=None)
     if best is None:
         raise InlayError('around')
+    if best.score > POOR and way is not None:                     # eine andere Richtung gibt es nicht
+        low = _plan(P, few, cuts, way, phi, solid, deep, True)
+        if low.score <= LAST:
+            return _build(low, V, S, si, L, cuts, tol)
     if best.score > POOR and not force:
-        raise InlayError('thin')
+        raise InlayError('slim' if 40.0 * best.why[2] > POOR else 'thin')      # dahinter fehlt Platz / es klemmt
     return _build(best, V, S, si, L, cuts, tol)
 
 
 GOOD, POOR = 0.6, 3.2         # Note des Einsatzes: bis hier nicht weitersuchen / ab hier lohnt kein Fuss
+LAST = 4.8                    # steht die Steckrichtung fest, ist auch ein flacher, schraeger Fuss besser als keiner
 
 
 def tilts(d):
@@ -327,8 +381,9 @@ class _Plan:
     pass
 
 
-def _plan(P, S, cuts, d, phi, solid, deep):
-    """Geht es in Steckrichtung d? -> Umriss, Boden und eine Note (0 = eben, volle Tiefe, nichts klemmt) oder None"""
+def _plan(P, S, cuts, d, phi, solid, deep, fixed=False):
+    """Geht es in Steckrichtung d? -> Umriss, Boden und eine Note (0 = eben, volle Tiefe, nichts klemmt) oder None. fixed: es gibt keine andere Richtung,
+    dann lieber ein flacher Fuss als einer, der irgendwo durchstoesst"""
     import manifold3d as mf
     s, n = _Plan(), len(P)
     s.d = d
@@ -354,6 +409,8 @@ def _plan(P, S, cuts, d, phi, solid, deep):
     a, b = cKDTree(s.suv).query(s.uv[pick], k=min(12, len(S)))
     a, b = a.reshape(len(pick), -1), b.reshape(len(pick), -1)
     low = np.minimum(low, np.where(a < 0.6, s.sz[b], np.inf).min(1))
+    a, b = cKDTree(s.uv).query(s.uv[pick], k=min(24, n), distance_upper_bound=0.6)
+    low = np.minimum(low, np.where(np.isfinite(a), np.r_[s.z, np.inf][b], np.inf).min(1))      # laeuft der Rand senkrecht hoch, zaehlt sein tiefster Punkt
     top = np.concatenate([low, np.minimum(s.sz[inner], zr[inner])])      # erhabene Details: es zaehlt der Rand, nicht die Kuppe
     span = float(np.ptp(top))
     X = np.concatenate([P[pick] + (low - s.z[pick])[:, None] * d, S[inner] + (top[len(pick):] - s.sz[inner])[:, None] * d])
@@ -361,7 +418,7 @@ def _plan(P, S, cuts, d, phi, solid, deep):
     k = min(5, len(X))
     free = np.median(free[cKDTree(q).query(q, k=k)[1].reshape(len(X), -1)], 1)      # einzelne Ausreisser zaehlen nicht
     D = np.sqrt(((q[:, None].astype(np.float32) - q[None].astype(np.float32)) ** 2).sum(2))
-    room, best = np.maximum(free, 0.4), None
+    room, best, much = np.maximum(free, 0.4), None, 160.0 if fixed else 40.0
     for part, ca in DEPTHS:
         full = max(0.4, part * deep)
         for slope, cb in SLOPES:
@@ -371,11 +428,23 @@ def _plan(P, S, cuts, d, phi, solid, deep):
             depth = top - ((c[None] + slope * D).min(1) if slope else c.min())
             out = depth - room                                    # so weit ragt der Boden ueber den vorhandenen Platz hinaus
             bad = float(np.mean(out > 0.35)) + float(np.quantile(out, 0.995) > 1.0) * 0.1
-            v = ca + cb + 40.0 * max(0.0, bad - 0.01) + 2.0 * float(np.mean(depth < 0.6 * full))
+            v = ca + cb + much * max(0.0, bad - 0.01) + 2.0 * float(np.mean(depth < 0.6 * full))
             if best is None or v < best[0]:
                 best = v, (q, c, slope), (part, slope, bad, float(np.median(depth)))
+    if best[2][3] > block(deep):
+        for slope in STEEP:
+            full = deep * np.sqrt(1.0 + slope * slope)            # quer zur Platte gemessen bleibt es bei deep
+            c = top - np.minimum(full, room)
+            depth = top - (c[None] + slope * D).min(1)
+            out = depth - room
+            bad = float(np.mean(out > 0.35)) + float(np.quantile(out, 0.995) > 1.0) * 0.1
+            v = much * max(0.0, bad - 0.01) + 2.0 * float(np.mean(depth < 0.6 * full))
+            if np.median(depth) < 0.6 * best[2][3] and v < best[0] + 0.5:
+                best = best[0], (q, c, slope), (1.0, slope, bad, float(np.median(depth)))
+                if best[2][3] <= block(deep):
+                    break
     s.bed = best[1]
-    shut = _shut(phi, X, d, span) if best[0] < POOR else 0.0
+    shut = _shut(phi, X, d, span) if best[0] < LAST else 0.0
     s.score = best[0] + 25.0 * under + 6.0 * shut
     s.why = best[2] + (under, shut)
     return s
@@ -414,8 +483,8 @@ def _build(s, V, S, si, L, cuts, tol):
     bed = s.bed
     hp, gap = bed.at(ring), FLOOR + bed.slope * tol
     r.deep, r.least = float(np.median(z - hp)), float((z - hp).min())
-    foot = shrink(s.polys, r.tol + EDGE) if bed.flat and r.least > 2 * EDGE else None
-    foot = None if foot is None else np.concatenate(foot)
+    foot = shrink(s.polys, r.tol + EDGE, ends) if bed.flat and r.least > 2 * EDGE else None
+    foot = None if foot is None or not simple(foot) else np.concatenate(foot)
     most = max(0.4, float(np.ptp(uv, axis=0).max()) / 60)
 
     def side(R, h, off, chamfer):
@@ -444,9 +513,26 @@ def _build(s, V, S, si, L, cuts, tol):
     return r
 
 
-def shell(V, si, L, Y, T, phi, solid, deep, tol):
+SIDE = 0.35, 0.7              # so weit muss die Flaeche in Steckrichtung zeigen (Kosinus), damit der Fuss beginnt / seine volle Tiefe hat
+
+
+def plate(W, T, h):
+    """Duenne Platte hinter der Flaeche W, T: reicht ueberall h tief hinein -> (Punkte, Dreiecke, Flaeche)"""
+    k, T = np.unique(T, return_inverse=True)
+    W, T = W[k], T.reshape(-1, 3)
+    a = np.cross(W[T[:, 1]] - W[T[:, 0]], W[T[:, 2]] - W[T[:, 0]])
+    N = np.stack([np.bincount(T.ravel(), weights=np.repeat(a[:, k], 3), minlength=len(W)) for k in range(3)], 1)
+    N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-30)
+    m, E = len(W), np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]])
+    k0, k1 = E[~np.isin(E[:, 0] * m + E[:, 1], E[:, 1] * m + E[:, 0])].T      # Rand: nur in einer Richtung belaufen
+    F = np.concatenate([T, T[:, ::-1] + m, np.stack([k1, k0, m + k0], 1), np.stack([k1, m + k0, m + k1], 1)])
+    return np.concatenate([W, W - h * N]), F, 0.5 * float(np.linalg.norm(a, axis=1).sum())
+
+
+def shell(V, si, L, Y, T, phi, solid, deep, tol, way=None):
     """Stark gewoelbtes Detail: gleichmaessig dicke Schale statt Fuss mit geraden Waenden. L = Schnittlinie (Nummern in V), Y, T = glatte Flaeche hinein
-    (Punkte, Dreiecke wie am Koerper), si = Punkte des Details -> Inlay"""
+    (Punkte, Dreiecke wie am Koerper), si = Punkte des Details. way = Steckrichtung: Die Waende laufen in diese Richtung, und der Fuss reicht nur dort
+    in die Figur, wo die Flaeche nach vorn zeigt; an den Seiten (Arme eines Kreuzes um einen Stab) liegt er glatt auf -> Inlay"""
     n = len(L)
     P = V[L]
     W = np.concatenate([P, Y])
@@ -471,7 +557,10 @@ def shell(V, si, L, Y, T, phi, solid, deep, tol):
     G *= A[k]
     G /= np.maximum(G.sum(1, keepdims=True), 1e-12)
     r = Inlay()
-    r.d, r.flat, r.tol, r.tight = unit(a.sum(0)[None])[0], False, tol, False
+    r.d, r.flat, r.tol, r.tight = unit(a.sum(0)[None])[0] if way is None else way, False, tol, False
+    D = N if way is None else np.tile(way, (m, 1))
+    full = deep if way is None else deep * np.clip((N @ way - SIDE[0]) / (SIDE[1] - SIDE[0]), 0.0, 1.0)
+    foot = np.ones(m, bool) if way is None else full > 0.5 * deep
 
     e = np.roll(P, -1, 0) - P                                     # in der Flaeche nach innen, ueber ein Stueck Rand gemittelt
     s = np.cross(0.5 * (N[:n] + np.roll(N[:n], -1, 0)), e)
@@ -492,23 +581,72 @@ def shell(V, si, L, Y, T, phi, solid, deep, tol):
     S, near = drawn(V[si])
     r.move = si[near], S[near]
 
-    room = _free(phi, solid, W, N, deep + 0.15, WALL)
-    t = G @ np.clip(room, 0.4, deep)[T[k]].mean(1)
-    for _ in range(12):                                           # enge Woelbung: dort duenner, bevor sich der Boden faltet
-        b = (cross(W - (t + FLOOR)[:, None] * N) * a).sum(1) < 0.15 * (a * a).sum(1)
-        b |= (cross(U - t[:, None] * N) * a).sum(1) < 0.1 * (a * a).sum(1)
-        if not b.any():
-            break
-        t[np.unique(T[b])] *= 0.75
-        t = np.minimum(t, 0.5 * t + 0.5 * (M @ t))
-    r.deep, r.least = float(np.median(t)), float(t.min())
-    r.rough = float(np.mean(t < 0.35 * r.deep))                   # Anteil gefalteter Stellen
+    room = _free(phi, solid, W, D, deep + 0.15, WALL)
+    E = np.concatenate([E, np.stack([np.full(m, m), np.arange(m)], 1)])
+    ln = np.linalg.norm(W[E[:-m, 0]] - W[E[:-m, 1]], axis=1)
+
+    def even(t, steep=1.0):                                       # die Tiefe aendert sich nie steiler als 1 : 1, sonst wird der Rand zur Saege
+        q = sp.csr_matrix((np.r_[steep * ln, t + 1e-9], (E[:, 0], E[:, 1])), shape=(m + 1, m + 1))
+        return np.minimum(t, sp.csgraph.dijkstra(q.maximum(q.T), directed=False, indices=m)[:m])
+    t = None
+    if way is not None and foot.any() and A[(a @ way < 0.0) & foot[T].any(1)].sum() < 0.02 * A.sum():      # von vorn gesehen faltet sich nichts
+        t = _level(W @ way - _lie(W, way, foot), lambda most: _free(phi, solid, W, D, most, WALL), full, foot, even, deep)
+    r.flat = t is not None
+    if t is None:
+        t = even(np.minimum(G @ np.clip(room, 0.4, deep)[T[k]].mean(1), full))
+        for _ in range(12):                                       # enge Woelbung: dort duenner, bevor sich der Boden faltet
+            b = (cross(W - t[:, None] * D - FLOOR * N) * a).sum(1) < 0.15 * (a * a).sum(1)
+            b |= (cross(U - t[:, None] * D) * a).sum(1) < 0.1 * (a * a).sum(1)
+            if not b.any():
+                break
+            t[np.unique(T[b])] *= 0.75
+            t = even(np.minimum(t, 0.5 * t + 0.5 * (M @ t)))
+    r.deep, r.least = float(np.median(t[foot])) if foot.mean() > 0.2 else 0.0, float(t.min())
+    r.rough = float(np.mean(t[foot] < 0.35 * r.deep)) if foot.any() else 1.0      # Anteil der Stellen, an denen er duenn bleiben muss
     k0 = np.arange(n)
     k1 = np.r_[k0[1:], 0]
     B = np.concatenate([np.stack([k0, k1, n + k1], 1), np.stack([k0, n + k1, n + k0], 1), n + T])
-    r.part = U - t[:, None] * N, B[:, ::-1]
-    r.body = W - (t + FLOOR)[:, None] * N, B
+    gap = FLOOR * N
+    if r.flat:                                                    # unter dem Fuss gerade nach unten, an Schraegen so viel mehr, wie das Spiel zur Seite ausmacht
+        h, (i, j) = W @ way, E[:-m].T
+        s = np.abs((h - t)[i] - (h - t)[j]) / np.sqrt(np.maximum(ln ** 2 - (h[i] - h[j]) ** 2, 0.0025))
+        s = np.maximum(np.bincount(i, weights=s > 1.0, minlength=m), np.bincount(j, weights=s > 1.0, minlength=m)) > 0
+        q = np.clip(t / 0.3, 0.0, 1.0)[:, None]
+        gap = (FLOOR + 3.0 * tol * q * s[:, None]) * unit((1.0 - q) * N + q * way)
+    r.part = U - t[:, None] * D, B[:, ::-1]
+    r.body = W - t[:, None] * D - gap, B
     return r
+
+
+def _lie(W, way, foot):
+    """Hoehe der Ebene, auf der das Detail liegt (bis 14 Grad schief zur Steckrichtung), an jedem Punkt W: Parallel dazu ist ueberall gleich viel Platz"""
+    u, v = cut.frame(way)[:2]
+    X, h = np.stack([W @ u, W @ v, np.ones(len(W))], 1), W @ way
+    X[:, :2] -= X[foot, :2].mean(0)
+    k = foot & (h <= np.quantile(h[foot], 0.6))
+    for _ in range(5):
+        c = np.linalg.lstsq(X[k], h[k], rcond=None)[0]
+        q = np.abs(X @ c - h)
+        k = foot & (q < max(0.3, 1.5 * float(np.median(q[k]))))
+    return X[:, :2] @ c[:2] if np.hypot(c[0], c[1]) < 0.25 else np.zeros(len(W))
+
+
+def _level(h, room, full, foot, even, deep):
+    """Ebener Boden fuer shell(), damit das Teil darauf stehend gedruckt werden kann: Tiefe je Punkt (h = Hoehe der Flaeche in Steckrichtung) oder None,
+    wenn er zu tief reichte. Wo dahinter kein Platz ist (duenne Spitzen), laeuft er nach oben aus"""
+    top = float(np.quantile(h[foot], 0.02))
+    if float(np.median(h[foot])) - top > 1.5 * deep:             # auf einer Rundung reichte er in der Mitte viel zu tief
+        return None
+    room = room(min(float(h[foot].max()) - top + deep + 0.15, 3.0 * block(deep)))
+    high = h - np.where(full > 0.0, np.where(room < 0.4, 0.0, room), 0.0)
+    fit, c = float(np.quantile(high[foot], 0.9)), float(high.max())      # bis hier ist fast ueberall Platz
+    for part in (1.0, 0.7, 0.45):
+        low = max(top - part * deep, min(fit, top - 0.45 * deep))
+        t = np.maximum(h - np.maximum(low, c - even(c - high, 3.0)), 0.0)      # Schraegen so steil, dass sie ohne Stuetzen gelingen
+        good = t > 0.6 * part * deep
+        if float(np.median(t[foot])) <= 1.5 * deep and good[foot].mean() > 0.85:
+            return t
+    return None
 
 
 def _tri(polys):

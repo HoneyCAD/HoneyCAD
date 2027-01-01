@@ -1004,6 +1004,17 @@ class ProjectMixin:
         cam.fit([min(l[i] for l in los) for i in range(3)], [max(h[i] for h in his) for i in range(3)])
         cam.dist *= 0.74                                         # das Objekt soll die Kachel gut fuellen
         cam.set_size(size[0], size[1])
+        X = np.array([[(l, h)[i >> k & 1][k] for k in range(3)] for l, h in zip(los, his) for i in range(8)], float)
+        for _i in range(20):                                     # volle Druckplatte: nichts darf aus dem Bild ragen (bis 0.191.0 fehlte unten ein Stueck)
+            v = (X - cam.eye) @ np.array([cam.r, cam.u, cam.f]).T
+            q = v[:, :2] / np.maximum(v[:, 2:], 1.0)
+            lo, hi, half = q.min(0), q.max(0), 0.5 * np.array(size) / cam.k
+            if max(hi.max(initial=-1, where=hi > 0.98 * half), (-lo).max(initial=-1, where=-lo > 0.98 * half)) < 0:
+                break
+            m = 0.5 * (lo + hi) * cam.dist
+            cam.target = [cam.target[i] + m[0] * cam.r[i] + m[1] * cam.u[i] for i in range(3)]
+            cam.dist *= max(1.0, float((0.5 * (hi - lo) / (0.96 * half)).max()))
+            cam.update()
         plane = plane if plane is not None else self.plane
         g = getattr(self, 'gpu', None)
         try:

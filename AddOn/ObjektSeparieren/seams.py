@@ -160,6 +160,8 @@ class Coarse:
         if not (m & ~band).any():                                 # Streifen verschluckt das Teil: Kern behalten
             return m
         e = np.flatnonzero((band[a] | band[b]))
+        if not len(e):                                            # ganz fuer sich, ohne Nachbarn: nichts zu schneiden
+            return m
         ix = np.full(n, -1, np.int64)
         nod = np.flatnonzero(band)
         ix[nod] = np.arange(len(nod)) + 2                         # 0 = Quelle (Teil), 1 = Senke (Rest)
@@ -378,13 +380,14 @@ def lab(rgb):
 
 class Part:
     """Vorschlag: Bereich der Oberflaeche mit einer guten Naht"""
-    __slots__ = ('m', 'q', 'open', 'length', 'share', 'held', 'nr', 'level', 'seed', 'tip', 'center', 'r', 'core', 'was', 'stand', 'limb', 'bar', 'spare')
+    __slots__ = ('m', 'q', 'open', 'length', 'share', 'held', 'nr', 'level', 'seed', 'tip', 'center', 'r', 'core', 'was', 'stand', 'limb', 'bar', 'spare', 'want')
 
     def __init__(self, sk, m, seed=None, tip=False):
         self.m = m
         self.q, self.open, self.length, self.share = sk.rate(m)
         self.nr, self.level, self.seed, self.tip, self.was, self.stand, self.bar = 0, 0, seed, tip, None, False, None      # stand: Sockel samt Beinen, bar: Schritt, bleibt am Koerper (base.py)
         self.spare = False                                        # Reserve: nur zum Anklicken oder als Ersatz (complete)
+        self.want = None                                          # refine.py: auf jeden Fall (True) oder auf keinen Fall (False) von sich aus trennen
         self.r = min(sk.thick(m), self.length / (2 * np.pi))      # an einer Kugel reicht die Schnittstelle bis zur Mitte: dicker als der Umfang erlaubt ist sie nie
         self.limb = self.share * sk.tot * 4 * np.pi / max(self.length, 1e-9) ** 2      # Oberflaeche im Verhaeltnis zur Schnittstelle: Hals 12, Kugelhaelfte 2
         self.held = sk.held(m, self.q)
@@ -394,6 +397,8 @@ class Part:
     @property
     def sure(self):
         """Trennt "Automatisch" das von sich aus? Deutliche Naht oder ein weit abstehendes Glied mit rundem, engem Hals ganz ohne Falte"""
+        if self.want is not None:
+            return self.want
         return self.level == 1 and (self.q <= AUTO or self.q <= SMOOTH and self.limb >= STICK and self.length < 1.25 * 2 * np.pi * self.r and not self.held)
 
     def turn(self, sk):
@@ -745,14 +750,17 @@ def pairs(sk, parts, shown):
     """Nachbarglieder mit einer gemeinsamen Naht (beide Beine unter dem Rock): ein Teil mit einem Verbinder statt zwei. Nur wenn diese Naht
     mindestens so sauber ist wie die einzelnen und kaum etwas vom Rumpf mitkommt. -> [(Part, [einzelne Parts])]"""
     one = [p for p in shown if p.sure and not p.stand]
+    low = sk.P[:, 2].min() + 0.04 * np.ptp(sk.P, axis=0).max()
+    foot = {id(p): bool(sk.P[p.m, 2].min() < low) for p in one}     # steht auf dem Boden: Beine haben kein Gegenstueck unter den Armen
 
     def far(a, b):                                                # Unterschied in Groesse und Nahtlaenge
         return abs(np.log(a.share / b.share)) + abs(np.log(a.length / b.length))
 
     def twins(a, b):
         """Zwei gleiche Glieder: keins von beiden hat woanders ein aehnlicheres Gegenstueck (Fluegel und Fluegel, nicht Hals und Fluegel)"""
-        d = far(a, b)
-        return min(a.share, b.share) > 0.7 * max(a.share, b.share) and all(min(far(c, a), far(c, b)) >= d for c in one if c is not a and c is not b)
+        d, legs = far(a, b), foot[id(a)] and foot[id(b)]
+        return min(a.share, b.share) > 0.7 * max(a.share, b.share) and \
+            all(min(far(c, a), far(c, b)) >= d for c in one if c is not a and c is not b and (foot[id(c)] or not legs))
 
     def way(p):
         """Richtung, in die ein Glied von seiner Naht weg zeigt"""

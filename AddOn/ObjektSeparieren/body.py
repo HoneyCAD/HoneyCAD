@@ -17,7 +17,7 @@ from scipy.spatial import cKDTree
 
 from hc import bigmesh
 
-from . import base, cavity, cut, inlay, near, review, seams, sheet, voxel
+from . import base, cavity, cut, inlay, many, near, refine, review, seams, sheet, voxel
 from .mcplist import SHAPES          # noqa: F401
 
 COLORS = [(0.90, 0.27, 0.25), (0.20, 0.58, 0.95), (0.27, 0.75, 0.36), (0.98, 0.68, 0.13), (0.64, 0.37, 0.86), (0.10, 0.74, 0.75),
@@ -31,6 +31,16 @@ STEPS = 60                    # so viele Schritte lassen sich zuruecknehmen
 FACE = 0.6                    # zeigt so viel eines Details in eine Richtung, ist es keine gewoelbte Schale
 SPOT = 2.0                    # mm2: so grosse Stellen einer Markierung bleiben immer erhalten
 LEFT = 0.35, 0.995              # so viel der Markierung muss uebrig bleiben, wenn Verdecktes wegfaellt; ist fast nichts verdeckt, hilft es nicht
+AROUND = 'Das Detail reicht zu weit um die Figur herum und ließe sich nicht herausnehmen. Bitte in kleineren Stücken markieren.'
+SLIM = 'Hinter dem Detail ist die Figur zu dünn. Beim Heraustrennen entstünde dort ein Loch.'
+OVER = 0.05                   # bleibt so viel mehr uebrig, wenn nur Verdecktes hinter anderen Teilen wegfaellt, ueberhaengt die Markierung sich selbst
+BACK = inlay.BACK             # mm: so dick bleibt die Figur hinter jedem Detail mindestens
+NEXT = 5.0                    # mm: kommt hinter einem Loch so bald wieder Figur, ist es nur ein Hohlraum
+SHEET = 2.4                   # mm: duenner ist die Figur zu duenn fuer einen Fuss
+FEW = 0.01, 0.03, 2.0, 4.0    # Details: so viel vom Inhalt darf beim Einsetzen / Herausziehen anstossen, aber nie mehr als so viele mm³
+FLAP = 0.5, 1.2, 0.42, 0.5     # Lappen an der Naht: duenner als das (mm), weiter als das von der Naht weg (mm), flacher als das (Steigung); ab so viel (mm2) lohnt es
+HOOK = 1.5, 0.005, 0.85, 0.5   # so viel mm2 (oder dieser Anteil) der Schnittflaeche darf wegen des ebenen Felds um den Zapfen beim Stecken haken; sonst Schritt fuer Schritt schmaler, hoechstens bis hierhin
+CRUMB = 3.0, 0.05             # mm3, Anteil an der groessten Stelle: so winzige Kruemel bleiben beim Heraustrennen vieler Stellen an der Figur
 TINY = 0.3                    # mm: so duenn (2 x Rauminhalt / Oberflaeche) wird ein Detail mit einer 0.4er Duese unsicher
 KINDS = ('part', 'body', 'pin', 'fil', 'none')                    # Zapfen am Teil / am Koerper / loser Stift / Filamentstift / ohne
 
@@ -41,6 +51,12 @@ class SepError(ValueError):
 
 class NoFoot(SepError):
     """Kein Einsatz moeglich"""
+
+
+def room(area):
+    """So viel mm³ darf beim Uebernehmen freigeschnitten werden (session.ease): 12, an grossen Schnittflaechen (area mm²) im Mittel ein Zehntel mm.
+    Zu sehen ist davon nichts: Was beim Herausziehen anstoesst, liegt zusammengesteckt hinter dem Rand, an dem es anstoesst"""
+    return max(12.0, 0.1 * area)
 
 
 def weld(T, tol=1e-6, rows=False):
@@ -54,6 +70,23 @@ def weld(T, tol=1e-6, rows=False):
     F = inv.reshape(-1, 3)
     ok = (F[:, 0] != F[:, 1]) & (F[:, 1] != F[:, 2]) & (F[:, 2] != F[:, 0])
     return (P[first], F[ok], np.flatnonzero(ok)) if rows else (P[first], F[ok])
+
+
+def origin(T, V, F):
+    """Herkunft nach einer Rechnung mit Koerpern: je Dreieck von (V, F) die Nummer seines Dreiecks in T (n, 3, 3). Die meisten sind unveraendert; ein
+    geteiltes bekommt das naechste von denen, die es nicht mehr gibt"""
+    C, D = T.mean(1), V[F].mean(1)
+    lo, h = C.min(0), max(float(np.ptp(C, axis=0).max()) * 2e-6, 1e-9)
+    q = np.clip(np.rint((np.concatenate([C, D]) - lo) / h), 0, 2 ** 21 - 1).astype(np.int64)
+    _u, first, inv = bigmesh.uniq((q[:, 0] << 42) | (q[:, 1] << 21) | q[:, 2])
+    out = first[inv[len(C):]]
+    new = np.flatnonzero(out >= len(C))
+    if len(new):
+        free = np.ones(len(C), bool)
+        free[out[out < len(C)]] = False
+        o = np.flatnonzero(free) if free.any() else np.arange(len(C))
+        out[new] = o[cKDTree(C[o]).query(D[new], workers=-1)[1]]
+    return out
 
 
 def shells(V, F):
@@ -220,6 +253,9 @@ def job_trace(b, m, bar=None):
 
 
 class Body:
+    patch, others = False, ()                                     # nur ein Ausschnitt einer grossen Figur (many.py) und seine fertigen Nachbarstellen
+    slim, tried = False, ()                                       # Details: War die Figur dahinter zu duenn? Welche Zuschnitte gingen schon nicht?
+
     def __init__(self, V, F, name='Körper', stop=None, progress=None, rgb=None):
         """V, F = geschlossenes, verschweisstes Netz in mm (eine Huelle), rgb = Farbe je Dreieck (0 bis 1) als Hilfe oder None"""
         tick = progress or (lambda f: None)
@@ -316,7 +352,7 @@ class Body:
         P = find(self.skin, self.tips)
         main, spare = [p for p in P if not p.spare], [p for p in P if p.spare]
         r = base.stand(self.skin, main, lambda s: [p for p in find(s, voxel.tips(s.grid)) if not p.spare])      # Sockel: Beine bleiben daran, der Koerper kommt herunter
-        self.parts, self.shown = (r[0] + spare, r[1]) if r else seams.complete(self.skin, main, spare)
+        self.parts, self.shown = refine.suggest(self.skin, main, spare, r)      # zweiter Blick: gleiche Glieder gleich hoch, verdeckte Teile, nichts Zerfranstes
         return self.shown
 
     def adapt(self, psi, pid):
@@ -533,10 +569,10 @@ class Body:
         return used
 
     # ------------------------------------------------------------------ Schneiden
-    def cut(self, psi, pid, opt=None, name=None, flat=False, keep=(), legs=None):
+    def cut(self, psi, pid, opt=None, name=None, flat=False, keep=(), legs=None, push=None):
         """Teil pid entlang psi = 0 trennen; psi > 0 wird das neue Glied. -> Nummer des neuen Teils. Vorher mark() aufrufen.
         keep = [(Mitte, Richtung, Radius, Tiefe)]: dort soll spaeter ein Verbinder hinein, die Schnittflaeche weicht aus
-        legs: Vorschlag "Sockel mit Beinen" - alle Stellen in eine Richtung stecken, an jedem Bein ein Verbinder"""
+        legs: Vorschlag "Sockel mit Beinen" - alle Stellen in eine Richtung stecken, an jedem Bein ein Verbinder; push = feste Steckrichtung (ways_out)"""
         fi = np.flatnonzero(self.lab == pid)
         s = (psi > 0)[self.F[fi]].sum(1)
         if not ((s > 0) & (s < 3)).any():
@@ -544,7 +580,8 @@ class Body:
         opt = dict(OPT, **(opt or {}))
         way = None
         if not flat:
-            psi, way = self.settle(psi, pid, opt, keep, legs)
+            psi, way = self.settle(psi, pid, opt, keep, legs, push)
+            psi = self._trim(psi, pid, way)
         V2, F2, src, (a, b, t), loops, up = self._halves(psi, fi)
         new = self.count
         F = np.concatenate([self.F[self.lab != pid], F2])
@@ -584,16 +621,21 @@ class Body:
             j.id, j.group, j.loop, j.a, j.b, j.opt = self.jcount, self.gcount, lp, new, pid, opt
             j.plug, j.caps, j.main, j.note, j.flat, j.inner = None, None, i == int(np.argmax(areas)), '', flat, None
             j.way, j.lean, j.keep = way if leans[i] else None, leans[i] or None, keep
-            j.push = way if legs is not None and len(loops) > 1 else None      # Sockel mit Beinen: die gemeinsame Richtung gilt auch ohne Hoehenfeld
+            j.push = way if legs is not None and len(loops) > 1 else push      # Sockel mit Beinen: die gemeinsame Richtung gilt auch ohne Hoehenfeld
             j.sides = [cut.area_vector(V2[q]) for k, q in enumerate(loops) if k != i] if j.main else ()
             j.peg = j.main or legs is not None and areas[i] > PEG * max(areas)
             self.joints.append(j)
             self.fit(j)
         return new
 
-    def cut_detail(self, psi, pid, opt=None, name=None, deep=inlay.DEEP, tol=inlay.TOL, way=None, clean=False):
+    def _wide(self):
+        """Lohnt es, Stellen in einem eigenen Ausschnitt zu rechnen?"""
+        return not self.patch and len(self.F) > near.BIG
+
+    def cut_detail(self, psi, pid, opt=None, name=None, deep=inlay.DEEP, tol=inlay.TOL, way=None, clean=False, whole=False, how='any'):
         """Kleines Detail (Auge, Emblem, Schnalle) entlang psi = 0 herausloesen, ohne Verbinder: Es reicht deep mm in die Figur hinein und steckt in einer
-        passenden Tasche. way = feste Steckrichtung (sonst wird sie gesucht); clean: psi hat keine Kruemel. -> Nummer des neuen Teils. Vorher mark() aufrufen."""
+        passenden Tasche. way = feste Steckrichtung (sonst wird sie gesucht); clean: psi hat keine Kruemel; whole: auch bei grossen Figuren mit dem ganzen
+        Netz rechnen; how (nur mit way): 'foot' = nur mit Fuss, 'flush' = nur glatt aufliegend. -> Nummer des neuen Teils. Vorher mark() aufrufen."""
         fi = np.flatnonzero(self.lab == pid)
         T = self.F[fi]
         s = bigmesh.tri_count(T, psi > 0)
@@ -602,18 +644,22 @@ class Body:
         if not clean:
             psi = self._whole_psi(psi, fi, SPOT)
         if way is None:
+            self.slim = False
             c = bigmesh.tri_comps(T, len(self.V), psi > 0)[1]
             T = T[bigmesh.tri_count(T, psi > 0) == 3]
             n = np.bincount(c[T[:, 0]], minlength=int(c.max()) + 1) if len(T) else np.zeros(1, int)
-            if (n > 0).sum() > 1:
+            if (n > 0).sum() > (0 if self._wide() and not whole else 1):
                 return self._detail_many(psi, c, np.argsort(-n)[:(n > 0).sum()], pid, opt, name, deep, tol)
-            r = self._clear(psi, fi, deep)
-            if r is not None and r[2] < 0.9:                      # ein gutes Stueck haengt hinter anderem fest: gleich gerade und ohne das Verdeckte
-                back = self._state()
+            r, self.tried = None, []
+            for r in self._clears(psi, fi, deep)[:1]:
+                if r[2] >= 0.9:
+                    break
+                back = self._state()                              # ein gutes Stueck haengt hinter anderem fest: gleich gerade und ohne das Verdeckte
                 try:
                     return self._detail_clear(r, pid, opt, name, deep, tol)
                 except SepError:
                     self._restore(back)
+                    self.tried.append(r[2])
         V2, F2, src, (a, b, t), loops, up = self._halves(psi, fi)
         z = self.scale
         new, j = self.count, Joint()
@@ -624,9 +670,11 @@ class Body:
         j.pull = way
         back = self._state()
         try:
+            if how == 'flush':
+                raise NoFoot('')
             self._inlay(j, V2 * z, F2, up)
         except NoFoot:
-            return self._detail_other(psi, pid, fi, opt, name, back, deep, tol, way)
+            return self._detail_other(psi, pid, fi, opt, name, back, deep, tol, way, how)
         old = [(k, 'part' if k.a == pid else 'body') for k in self.joints if pid in (k.a, k.b)]
         S = up[self._first_face(F2, len(V2), [k.loop for k, _s in old])] if old else []
         cells = self.pieces[pid].cells
@@ -654,15 +702,19 @@ class Body:
         self.joints.append(j)
         if not self.loose(new, pid):
             self._restore(back)
-            return self._detail_other(psi, pid, fi, opt, name, back, deep, tol, way)
-        if way is None and (j.plug.depth > 2.0 * deep + 1.0 or self.clash[2] > 0.03):      # nur stark gekippt (das wird ein Klotz) oder weiter vorn
-            now = self._state()                                   # ist etwas im Weg: lieber gerade und ohne das Verdeckte
+            return self._detail_other(psi, pid, fi, opt, name, back, deep, tol, way, how)
+        if way is None and (j.plug.depth > inlay.block(deep) or self.clash[2] > 0.03):      # nur stark gekippt (das wird ein Klotz) oder weiter vorn
+            now, hits = self._state(), self.clash[2] > 0.03       # ist etwas im Weg: lieber gerade und ohne das Verdeckte
             self._restore(back)
             try:
+                r = r or self._clear(psi, fi, deep, 0.05, True)
                 if r is None:
                     raise NoFoot('')
                 return self._detail_clear(r, pid, opt, name, deep, tol)
             except SepError:
+                if clean and hits:                                # eine von vielen Stellen: Was sich nicht einsetzen laesst, bleibt lieber an der Figur
+                    self._restore(back)
+                    raise NoFoot(self._why())
                 self._restore(now)
         self._detail_note(new)
         return new
@@ -671,17 +723,25 @@ class Body:
         """Mehrere getrennte Stellen (Nummer je Punkt in c) als EIN Teil: Jede bekommt ihren eigenen Fuss und geht in ihrer eigenen Richtung heraus. Was sich
         nicht herausnehmen laesst, bleibt an der Figur (missed = seine Punkte)"""
         new, at, miss = None, len(self.splits), []
-        n0 = len(psi)
+        n0, todo, most = len(psi), order, 0.0
         tell, self.tell = self.tell, None                         # die Stuecke einer einzelnen Stelle zaehlen nicht mit
-        for nr, k in enumerate(order):
+        if self._wide():                                          # grosse Figur: jede Stelle im eigenen Ausschnitt; was dort nicht geht, folgt unten
+            new, miss, todo = many.cut(self, psi, c, order, pid, opt, name, deep, tol, tell)
+        for nr, k in enumerate(todo):
             if tell is not None:
-                tell(nr + 1, len(order))
+                tell(len(order) - len(todo) + nr + 1, len(order))
             x = np.where(c == k, psi, np.minimum(psi, -1e-3))
             for p, q, t in self.splits[at:]:                      # Punkte, die durch die vorigen Schnitte dazukamen
                 x = np.concatenate([x, x[p] + (x[q] - x[p]) * t])
             x[n0:] = np.minimum(x[n0:], -1e-3)
+            back = self._state()
             try:
-                i = self.cut_detail(x, pid, opt, name, deep, tol, clean=True)
+                i = self.cut_detail(x, pid, opt, name, deep, tol, clean=True, whole=True)
+                size = self.bulk(i)
+                most = max(most, size)
+                if size < min(CRUMB[0], CRUMB[1] * most):
+                    self._restore(back)
+                    raise SepError('Diese Stelle ist zu klein.')
             except SepError as ex:
                 miss.append((np.flatnonzero((c == k) & (psi > 0)), ex))
                 continue
@@ -700,6 +760,12 @@ class Body:
         self._detail_note(new)
         return new
 
+    def bulk(self, a):
+        """Rauminhalt des Teils a in mm3"""
+        V, F = self.mesh(a)
+        n, _a, c = bigmesh.tri_shape(V, F)
+        return abs(float((n * (c - V[F[0, 0]])).sum())) / 6.0 * self.scale ** 3
+
     def _own(self, j):
         """Dreiecke des Details, die zur Verbindung j gehoeren (bei getrennten Stuecken nur seines)"""
         m = self.lab == j.a
@@ -709,16 +775,22 @@ class Body:
             m[m] = c[self.F[m][:, 0]] == c[j.loop[0]]
         return m
 
-    def isles(self, a):
-        """Getrennte Stuecke eines Details -> [(seine Verbindungen, V, F geschlossen)]; bei den meisten eines"""
+    def isles(self, a, side='part'):
+        """Getrennte Stuecke eines Details -> [(seine Verbindungen, V, F geschlossen)]; bei den meisten eines. side='body': mit dem Boden der Tasche
+        statt mit seinem Fuss, also alles, was es dem Koerper nimmt"""
         J = [j for j in self.joints if j.a == a and j.detail]
-        if len(J) < 2:
+        if side == 'body':
+            J = [j for j in J if j.caps is not None]
+        elif len(J) < 2:
             return [(J,) + tuple(self.mesh(a))]
         f = self.lab == a
         c = bigmesh.tri_comps(self.F[f], len(self.V), np.ones(len(self.V), bool))[1]
         L = {}
         for j in J:
             L.setdefault(int(c[j.loop[0]]), []).append(j)
+        if side == 'body':
+            return [(Q,) + self._close(self.V, self.F[f][c[self.F[f][:, 0]] == k], [(j.loop, j.caps[side], True) for j in Q],
+                                       [(j, side) for j in self.joints if j.b == a and int(c[j.loop[0]]) == k]) for k, Q in L.items()]
         if len(L) < 2:
             return [(J,) + tuple(self.mesh(a))]
         V, F, out = self.V, self.F[f], []
@@ -731,42 +803,52 @@ class Body:
             out.append((Q,) + self._close(V, F[c[F[:, 0]] == k], [], old))
         return out
 
-    def _detail_clear(self, r, pid, opt, name, deep, tol):
-        """Detail ohne das, was verdeckt ist (r von _clear), gerade heraus"""
+    def _detail_clear(self, r, pid, opt, name, deep, tol, how='foot'):
+        """Detail ohne das, was verdeckt ist (r von _clear), gerade heraus; how wie bei cut_detail"""
         F = self.F[self.lab == pid]
         c, t = bigmesh.tri_comps(F, len(self.V), r[0] > 0)[1], bigmesh.tri_count(F, r[0] > 0) == 3
         n = np.bincount(c[F[t][:, 0]], minlength=int(c.max()) + 1) if t.any() else np.zeros(1, int)
         if (n > 0).sum() > 1:                                     # etwas davor teilt das Fenster in mehrere sichtbare Stuecke
             new = self._detail_many(r[0], c, np.argsort(-n)[:(n > 0).sum()], pid, opt, name, deep, tol)
         else:
-            new = self.cut_detail(r[0], pid, opt, name, deep, tol, r[1])
+            new = self.cut_detail(r[0], pid, opt, name, deep, tol, r[1], how=how)
         for j in self.joints:
             if j.a == new and j.b == pid:
                 j.left = r[2]
         self._detail_note(new)
         return new
 
-    def _detail_other(self, psi, pid, fi, opt, name, back, deep, tol, way):
+    def _detail_other(self, psi, pid, fi, opt, name, back, deep, tol, way, how):
         """Der gerade Einsatz ging nicht. Haengt die Stelle nur hinter anderen Teilen der Figur fest (Fensterscheibe hinter Masswerk), bleibt das
-        Verdeckte an der Figur und der Rest wird ein Einsatz; sonst eine Schale"""
-        if way is not None:
-            raise NoFoot('Das Detail reicht zu weit um die Figur herum und ließe sich nicht herausnehmen. Bitte in kleineren Stücken markieren.')
-        r = self._clear(psi, fi, deep, 0.05)
-        first = r is not None and (r[2] > LEFT[0] or r[3] > FACE)
-        for shell in (not first, first):                          # zeigt fast alles nach vorn, ist es keine Schale, sondern steckt hinter etwas
-            try:
-                if shell:
-                    return self._detail_shell(psi, pid, fi, opt, name, back, deep, tol)
-                if r is not None:
-                    return self._detail_clear(r, pid, opt, name, deep, tol)
-            except SepError as ex:
-                self._restore(back)
-                bad = ex
-        raise bad
+        Verdeckte an der Figur und der Rest wird ein Einsatz; sonst eine Schale. Erst wenn beides nicht geht, liegt das Detail nur glatt auf"""
+        if way is not None:                                       # Steckrichtung steht fest: ein Fuss, der an Stellen ohne Platz auslaeuft
+            return self._detail_shell(psi, pid, fi, opt, name, back, deep, tol, way, how)
+        R, tried = self._clears(psi, fi, deep, 0.05), self.tried
+        todo = R[:1] + [None]
+        if R and R[0][2] <= LEFT[0] and R[0][3] <= FACE:          # sonst zeigt fast alles nach vorn: dann ist es keine Schale
+            todo.reverse()
+        for L in (todo, R[1:]):
+            for kind in ('foot', 'flush'):
+                for r in L:
+                    if kind == 'foot' and r is not None and r[2] in tried:
+                        continue
+                    try:
+                        if r is None:
+                            return self._detail_shell(psi, pid, fi, opt, name, back, deep, tol, None, kind)
+                        return self._detail_clear(r, pid, opt, name, deep, tol, kind)
+                    except SepError:
+                        self._restore(back)
+        raise NoFoot(self._why(psi, fi))
 
-    def _clear(self, psi, fi, deep, least=LEFT[0]):
+    def _clears(self, psi, fi, deep, least=LEFT[0]):
+        """Wie _clear, als Liste (beste zuerst): Ueberhaengt die Markierung sich selbst (freistehender Stein in einer Fassung), zaehlt erst nur, was hinter
+        anderen Teilen liegt. Laeuft sie rund um die Figur (Guertel), geht das nicht; dann zaehlt auch das, was sie selbst verdeckt"""
+        a, b = (self._clear(psi, fi, deep, least, own=k) for k in (True, False))
+        return [r for r in ((b, a) if a is not None and b is not None and b[2] > a[2] + OVER else (a,)) if r is not None]
+
+    def _clear(self, psi, fi, deep, least=LEFT[0], free=False, own=True):
         """Haengt die Markierung stellenweise hinter anderen Teilen der Figur fest? -> (beschnittene Markierung, Steckrichtung, uebriger Anteil,
-        Anteil der Flaeche, die in diese Richtung zeigt) oder None"""
+        Anteil der Flaeche, die in diese Richtung zeigt) oder None. free: auch wenn nichts im Weg ist (gerade heraus); own wie bei near.hidden"""
         F, V = self.F[fi], self.V * self.scale
         up = bigmesh.tri_count(F, psi > 0) >= 2
         if not up.any():
@@ -774,31 +856,67 @@ class Body:
         n, ar, _c = bigmesh.tri_shape(V, F[up])
         n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-30)
         d = near.way(n, ar)
-        r = near.clear(V, F, up, psi, d, deep + 3.2)              # so weit prueft auch session.check
-        return None if r is None or not least < r[1] < LEFT[1] else (r[0], d, r[1], float(ar[n @ d > 0.3].sum() / ar.sum()))
+        r = near.clear(V, F, up, psi, d, deep + 3.2, own=own)     # so weit prueft auch session.check
+        if r is not None and free and r[1] >= LEFT[1]:
+            r = psi, 1.0
+        elif r is None or not least < r[1] < LEFT[1]:
+            return None
+        return r[0], d, r[1], float(ar[n @ d > 0.3].sum() / ar.sum())
 
-    def _detail_shell(self, psi, pid, fi, opt, name, back, deep, tol):
-        """Stark gewoelbtes Detail oder mehrere Stellen: gleichmaessig dicke Schale, notfalls nur glatt aufliegend. Es muss frei sitzen und herausgehen"""
+    def _detail_shell(self, psi, pid, fi, opt, name, back, deep, tol, way=None, how='any'):
+        """Stark gewoelbtes Detail oder mehrere Stellen: gleichmaessig dicke Schale, notfalls nur glatt aufliegend (how wie bei cut_detail). Es muss frei
+        sitzen und herausgehen"""
+        if how == 'any':
+            try:
+                return self._detail_shell(psi, pid, fi, opt, name, back, deep, tol, way, 'foot')
+            except SepError:
+                how = 'flush'
+        if how == 'flush':
+            F, V = self.F[fi], self.V * self.scale
+            n, ar, _c = bigmesh.tri_shape(V, F[bigmesh.tri_count(F, psi > 0) >= 2])
+            psi = near.even(V, F, psi, near.way(n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-30), ar) if way is None else way)
         try:
             new = self.cut(self._whole_psi(psi, fi, SPOT), pid, dict(opt or {}, kind='none', tol=float(tol)), name, flat=True)
         except SepError:
             new = None
         for j in self.joints if new is not None else ():
             if j.a == new and j.b == pid:
-                j.detail, j.want = True, float(deep)
-        if new is not None and self.fit_detail(new):
+                j.detail, j.want, j.pull = True, float(deep), way
+        if new is not None and self.fit_detail(new, how):
             return new
         self._restore(back)
-        raise NoFoot('Das Detail reicht zu weit um die Figur herum und ließe sich nicht herausnehmen. Bitte in kleineren Stücken markieren.')
+        raise NoFoot(self._why())
 
-    def fit_detail(self, a):
-        """Fuss des Details a neu bauen (want = gewuenschte Tiefe, opt = Spiel): so tief, wie es frei sitzt und sich herausziehen laesst -> ging es?"""
+    def _why(self, psi=None, fi=None):
+        """Warum laesst sich das Detail nicht heraustrennen? psi = Markierung, fi = Dreiecke des Teils: dann zaehlt auch, wie dick die Figur dahinter ist"""
+        if not self.slim and psi is not None:
+            T = self.F[fi][bigmesh.tri_count(self.F[fi], psi > 0) == 3]
+            if len(T):
+                T = T[::max(1, len(T) // 2000)]
+                n, ar, _c = bigmesh.tri_shape(self.V, T)
+                n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-30)
+                X, in_ = self.V[T].mean(1) * self.scale, np.ones(len(T), bool)
+                for t in np.arange(0.6, SHEET + 0.1, 0.3):
+                    in_ &= self._in(X - t * n)
+                self.slim = float(ar[~in_].sum()) > 0.5 * float(ar.sum())
+        return SLIM if self.slim else AROUND
+
+    def _in(self, X):
+        """Liegen die Punkte X (mm) in der Figur? (an den Wuerfeln gemessen)"""
+        A, o, h = self._phi()
+        return ndi.map_coordinates(A, ((X - o) / h).T, order=1, mode='constant', cval=-9.0) > 0
+
+    def fit_detail(self, a, how='any'):
+        """Fuss des Details a neu bauen (want = gewuenschte Tiefe, opt = Spiel): so tief, wie es frei sitzt und sich herausziehen laesst -> ging es?
+        how wie bei cut_detail"""
         good = True
         for J in [q[0] for q in self.isles(a)]:                   # jedes getrennte Stueck fuer sich
-            for f in (1.0, 0.6, 0.35) + ((0.0,) if J[0].flat else ()):
+            for f in ((1.0, 0.6, 0.35) if how != 'flush' else ()) + ((0.0,) if J[0].flat and how != 'foot' else ()):
                 for j in J:
                     j.deep, j.move = (j.want * f, None) if f else (None, None)
                     self.fit(j)
+                if how == 'foot' and any(j.move is None for j in J):
+                    continue
                 if self.loose(a, J[0].b, J[0]):
                     break
             else:
@@ -822,13 +940,25 @@ class Body:
             j.note = 'tiny' if thin < TINY else 'flat' if j.move is None else 'shallow' if j.plug.depth < min(1.0, 0.7 * j.want) else 'behind' if j.left < 0.9 else ''
 
     def _shell(self, j):
-        """Schale des stark gewoelbten Details j: die glatte Schnittflaeche wird um seine Tiefe in die Figur versetzt"""
+        """Schale des stark gewoelbten Details j: die glatte Schnittflaeche wird um seine Tiefe in die Figur versetzt, am besten gerade in Steckrichtung"""
         z, g = self.scale, self.grid
         Y, T = j.caps['body']
-        r = inlay.shell(self.V * z, np.unique(self.F[self._own(j)]), j.loop, Y * z, T, self._room(j, self.V * z), (self.pieces[j.b].cells | self.pieces[j.a].cells, g.o * z, g.h * z), j.deep, j.opt['tol'])
+        V, own = self.V * z, self.F[self._own(j)]
+        n, ar, _c = bigmesh.tri_shape(V, own)
+        d = near.way(n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-30), ar) if j.pull is None else j.pull
+        room, solid = self._room(j, V), (self.pieces[j.b].cells | self.pieces[j.a].cells, g.o * z, g.h * z)
         j.move = None
-        if r.deep < 0.35 or r.rough > 0.08:                       # keine saubere Schale moeglich: diese Stelle liegt nur glatt auf
+        for way, front in ((d, False), (d, True), (None, False))[:None if j.pull is None else 2]:
+            q = cut.film(V[j.loop], None, self._phi(), None, d) if front else (Y * z, T)      # von vorn gesehen ein Hoehenfeld: faltet sich nicht
+            if q is None:
+                continue
+            r = inlay.shell(V, np.unique(own), j.loop, *q, room, solid, j.deep, j.opt['tol'], way)
+            if r.deep >= 0.35 and r.rough <= 0.05 + 0.07 * j.deep / j.want:      # ein flacher Fuss mit duennen Stellen lohnt nicht
+                break
+        else:                                                     # keine saubere Schale moeglich: diese Stelle liegt nur glatt auf
             return
+        if way is not None:
+            j.plug.d, j.plug.u = d, cut.frame(d)[0]
         j.caps = dict(part=(r.part[0] / z, r.part[1]), body=(r.body[0] / z, r.body[1]), pin=None)
         j.move = r.move[0], r.move[1] / z
         j.plug.depth, j.plug.tol = r.deep, r.tol
@@ -849,7 +979,11 @@ class Body:
         B = B ^ mf.Manifold.cube(tuple(hi - lo + 2 * pad)).translate(tuple(lo - pad))
         v = max(A.volume(), 1e-9)
 
-        for k in {k.a for k in self.joints if k.detail and k.b == b and k.a != a and k.a in self.pieces}:      # die Fuesse zweier Nachbarn stossen nicht aneinander
+        for f in self.others:                                     # die Fuesse zweier Nachbarn stossen nicht aneinander
+            if (f.box[0] < hi).all() and (f.box[1] > lo).all() and (A ^ near.solid(f.V, f.F)).volume() > 0.002 * v:
+                self.clash = 1.0, 1.0, 1.0
+                return False
+        for k in {k.a for k in self.joints if k.detail and k.b == b and k.a != a and k.a in self.pieces}:
             f = self.F[self.lab == k]
             P = np.concatenate([self.V[f].reshape(-1, 3)] + [j.caps['part'][0] for j in self.joints if j.a == k and j.caps is not None]) * self.scale
             if (P.min(0) < hi).all() and (P.max(0) > lo).all() and (A ^ near.solid(self.mesh(k)[0] * self.scale, self.mesh(k)[1])).volume() > 0.002 * v:
@@ -858,20 +992,55 @@ class Body:
 
         def pull(d, way=(0.7, 2.0)):
             return max(abs((A.translate(tuple(d * s)) ^ B).volume()) / v for s in way)
+        few = min(FEW[0], FEW[2] / v), min(FEW[1], FEW[3] / v)    # ein grosses Detail darf nicht an einer Stelle durchbrechen
         sit = abs((A ^ B).volume()) / v
         d = J[0].plug.d
         best = pull(d), d
-        if sit < 0.01 and best[0] > 0.02 and J[0].flat:           # in eine andere Richtung heraus?
+        if sit < few[0] and best[0] > 0.67 * few[1] and J[0].flat:      # in eine andere Richtung heraus?
             u = sum(cut.area_vector(self.V[j.loop]) for j in J)
             for q in [w for w in (u, -u) if w @ d > 0] + list(inlay.tilts(d)):
                 q = q / np.linalg.norm(q)
                 best = min(best, (pull(q), q), key=lambda x: x[0])
-                if best[0] < 0.01:
+                if best[0] < 0.33 * few[1]:
                     break
             for j in J:
                 j.plug.d, j.plug.u = best[1], cut.frame(best[1])[0]
-        self.clash = sit, best[0], pull(best[1], (J[0].plug.depth + 3.0,))      # das letzte: weiter vorn ist etwas im Weg
-        return sit < 0.01 and best[0] < 0.03
+        if sit < few[0] and best[0] < few[1] and J[0].detail and J[0].plug.kind == 'none' and self._through(J, B):
+            self.clash, self.slim = (1.0, 1.0, 1.0), True
+            return False
+        k = J[0].plug.depth
+        self.clash = sit, best[0], pull(best[1], (0.5 * k, k, k + 1.5, k + 3.0)) * FEW[1] / few[1]      # das letzte: weiter vorn ist etwas im Weg
+        return sit < few[0] and best[0] < few[1]
+
+    def _through(self, J, B):
+        """Bleibt hinter den Details J stellenweise weniger als BACK mm Figur stehen? B = Koerper (Volumen in mm)"""
+        out, all_ = self._behind(J, B)
+        return out > 0.1 * all_
+
+    def _behind(self, J, B):
+        """Platte von BACK mm hinter dem Boden der Taschen -> (was davon nicht im Koerper B liegt, alles) in mm³. Ein Loch in einen Hohlraum der Figur, hinter
+        dem gleich wieder Figur kommt, sieht niemand; es zaehlt nicht"""
+        out, all_ = 0.0, 1e-9
+        for j in J:
+            Y, T = j.caps['body']
+            if j.move is not None:
+                T = T[(T >= len(j.loop)).all(1)]                  # nur der Boden, nicht die Waende
+            V, F, ar = inlay.plate(np.concatenate([self.V[j.loop], Y]) * self.scale, T, BACK)
+            S = near.solid(V, F)
+            if S is None:
+                continue
+            S, all_ = S - B, all_ + BACK * ar
+            gone = abs(S.volume())
+            if gone > 0.05 * BACK * ar:
+                M = S.to_mesh()
+                X = np.asarray(M.vert_properties)[:, :3][np.asarray(M.tri_verts)]
+                w = np.linalg.norm(np.cross(X[:, 1] - X[:, 0], X[:, 2] - X[:, 0]), axis=1)
+                X, back = X.mean(1), np.zeros(len(X), bool)
+                for t in np.arange(0.6, NEXT, 0.4):
+                    back |= self._in(X - t * j.plug.d)
+                gone *= float(w[~back].sum() / max(w.sum(), 1e-12))
+            out += gone
+        return out, all_
 
     def _whole_psi(self, psi, fi, most=np.inf):
         """Kruemel und Nadelloecher aus der Auswahl nehmen: Jede Seite besteht nur aus Stuecken nennenswerter Groesse. Ab most mm2 bleibt jedes Stueck (bei
@@ -901,11 +1070,9 @@ class Body:
         g, z = self.grid, self.scale
         lo, hi = V[j.loop].min(0), V[j.loop].max(0)
         reach, new = 2 * j.deep + 3.0, None
-        for k in self.joints:
-            if k is j or not k.detail or k.flat or k.caps is None or k.caps['body'] is None or not {j.a, j.b} & {k.a, k.b}:
-                continue
-            P, T = k.caps['body']
-            P = np.concatenate([self.V[k.loop], P]) * z
+        L = [(np.concatenate([self.V[k.loop], k.caps['body'][0]]) * z, k.caps['body'][1], self.pieces[k.a].cells, g) for k in self.joints
+             if not (k is j or not k.detail or k.flat or k.caps is None or k.caps['body'] is None or not {j.a, j.b} & {k.a, k.b})]
+        for P, T, cells, q in L + [(P, T, f.cells, f) for f in self.others for P, T in f.wells]:
             a, b = np.maximum(P.min(0) - 2.0, lo - reach), np.minimum(P.max(0) + 2.0, hi + reach)
             a, b = np.maximum(np.ceil((a - o) / h), 0).astype(int), np.minimum(np.floor((b - o) / h) + 1, A.shape).astype(int)
             if (a >= b).any():
@@ -914,9 +1081,9 @@ class Body:
             box = tuple(slice(p, q) for p, q in zip(a, b))
             X = np.stack(np.meshgrid(*(np.arange(p, q) for p, q in zip(a, b)), indexing='ij'), 3) * h + o
             dist = cKDTree(cavity.dense(P, T, 0.5 * h)).query(X, workers=-1)[0]
-            i = np.rint((X - g.o * z) / (g.h * z)).astype(int)
-            on = ((i >= 0) & (i < np.array(g.G.shape))).all(3)
-            on[on] = self.pieces[k.a].cells[tuple(i[on].T)]
+            i = np.rint((X - q.o * z) / (q.h * z)).astype(int)
+            on = ((i >= 0) & (i < np.array(cells.shape))).all(3)
+            on[on] = cells[tuple(i[on].T)]
             new[box] = np.minimum(new[box], np.where(on, -dist, dist))
         return (A if new is None else new), o, h
 
@@ -931,7 +1098,8 @@ class Body:
         try:
             r = inlay.make(V, F, up, j.lines(), self._room(j, V), (self.pieces[j.b].cells | (self.pieces[j.a].cells if j.a in self.pieces else False), g.o * z, g.h * z), j.deep, j.opt['tol'], force=j.id <= self.jcount, way=j.pull)
         except inlay.InlayError as e:
-            raise NoFoot('Das Detail reicht zu weit um die Figur herum und ließe sich nicht herausnehmen. Bitte in kleineren Stücken markieren.') from e
+            self.slim |= e.args[0] == 'slim'
+            raise NoFoot(self._why()) from e
         j.caps = dict(part=(r.part[0] / z, r.part[1]), body=(r.body[0] / z, r.body[1]), pin=None)
         j.move = r.move[0], r.move[1] / z
         P = V[j.loop]
@@ -968,13 +1136,13 @@ class Body:
         ln = np.linalg.norm(a)
         return ln > 1.0 and a @ d > 0.55 * ln
 
-    def settle(self, psi, pid, opt, keep=(), legs=None):
+    def settle(self, psi, pid, opt, keep=(), legs=None, push=None):
         """Grobe Naht in eine druckbare verwandeln: Steckrichtung suchen, eine glatte Flaeche durch die Naht legen, die Naht auf diese Flaeche
         schieben. Danach verhakt sich nichts, kein Rand ist messerscharf, keine Straehne steht ab. -> (psi, Steckrichtung oder None)"""
-        r = self._tries(psi, pid, opt, keep, legs)
+        r = self._tries(psi, pid, opt, keep, legs, push)
         if r[0] > 0.15:                                            # flach untergeschobenes Teil: in der Falte bleibt nur eine Messerschneide
             try:                                                  # -> dicht daneben quer durch, auf dem kuerzesten Weg
-                q = self._tries(self.trace(psi > 0, pid, even=True, bar=None if legs is None else legs.bar), pid, opt, keep, legs)
+                q = self._tries(self.trace(psi > 0, pid, even=True, bar=None if legs is None else legs.bar), pid, opt, keep, legs, push)
             except SepError:
                 q = r
             lost = max(0.0, review.seat(self, psi, pid) - review.seat(self, q[1], pid))      # quer ueber den Muskel statt an der Schulter: nur, wenn es viel bringt
@@ -982,27 +1150,41 @@ class Body:
                 r = q
         return r[1], r[2]
 
+    def _beside(self, cells, pids):
+        """Wuerfel der Teile pids, die das Teil mit den Wuerfeln cells beruehren, zusammen; None: keins"""
+        out, box = None, ndi.find_objects(cells.astype(np.int8)) if pids else ()
+        if box and box[0] is not None:
+            at = tuple(slice(max(q.start - 3, 0), q.stop + 3) for q in box[0])
+            m = ndi.binary_dilation(cells[at], iterations=2)
+            for p in pids:
+                c = self.pieces[p].cells
+                if (c[at] & m).any():
+                    out = c if out is None else out | c
+        return out
+
     def _spots(self, psi, pid):
         """Zahl der Schnittstellen, die gross genug fuer einen eigenen Verbinder sind"""
         V, _F, _s, _n, loops, _u = self._halves(psi, np.flatnonzero(self.lab == pid))
         a = [np.linalg.norm(cut.area_vector(V[lp])) for lp in loops]
         return sum(q > PEG * max(a) for q in a)
 
-    def _tries(self, psi, pid, opt, keep, legs=None):
+    def _tries(self, psi, pid, opt, keep, legs=None, push=None):
         """-> (Guete, psi, Steckrichtung oder None): die beste von mehreren Moeglichkeiten, siehe _bad"""
         fi = np.flatnonzero(self.lab == pid)
         z = self.scale
         V2, F2, _src, _new, loops, up = self._halves(psi, fi)
         X = [cut.film(V2[lp], None, self.phi) for lp in loops]
         cells = self.pieces[pid].cells
-        ca = self._cells(pid, V2, F2, up, loops, X)[0]
+        ca, old, S = self._cells(pid, V2, F2, up, loops, X)
         if ca.sum() < 8 or (cells & ~ca).sum() < 8:
             return 9.0, psi, None
+        near = {j.b if j.a == pid else j.a for (j, _sd), u in zip(old, S) if not u}      # Nachbarn; was am neuen Teil steckt (Hand am Arm), geht mit ihm
         g, taken = self.grid.scaled(z), self._taken(pid) + self._zones(keep)
         av = [cut.area_vector(V2[lp]) for lp in loops]
         i = int(np.argmax([np.linalg.norm(a) for a in av]))
         more = []
-        plug = cut.seat(g, V2[loops[i]] * z, ca, cells & ~ca, dict(opt, most=300.0 / (self.skin.size * z), ways=more), taken, sides=av[:i] + av[i + 1:])
+        plug = cut.seat(g, V2[loops[i]] * z, ca, cells & ~ca, dict(opt, most=300.0 / (self.skin.size * z), ways=more), taken, push, sides=av[:i] + av[i + 1:],
+                        beside=self._beside(ca, near))
         solid = sheet.without(cells, g, taken)
         old = psi > 0
         near, r, fl = self._way(old, fi, sheet.FAR / z)
@@ -1058,6 +1240,29 @@ class Body:
                 for f in [ex.submit(*q) for q in jobs]:
                     f.result()
         return min(best, key=lambda q: q[0])
+
+    def ways_out(self, j, most=8):
+        """Das Teil der Verbindung j klemmt: Wohin geht es frei heraus? Genau gemessen, mit Strahlen durch beide Teile ohne ihren Verbinder (der wird dabei
+        entfernt, der Aufrufer stellt ihn wieder her) -> hoechstens most Richtungen, die beste zuerst; keine, wenn es nirgends klar freier ist"""
+        z, K, d0 = self.scale, j.plug.depth if j.plug.kind != 'none' else 2.0, np.asarray(j.plug.d, float)
+        if bigmesh.R is None:
+            return []
+        for q in self.joints:
+            if q.a == j.a and not q.detail:
+                q.opt = dict(q.opt, kind='none')
+                self.fit(q)
+        A, *L = [self.mesh(p) for p in [j.a] + list(dict.fromkeys([j.b] + [q.b for q in self.joints if q.a == j.a]))]      # alle, an denen es liegt
+        n = np.cumsum([0] + [len(V) for V, _F in L])
+        A, B = (A[0] * z, A[1]), (np.concatenate([V for V, _F in L]) * z, np.concatenate([F + i for (_V, F), i in zip(L, n)]))
+        st = [s * K for s in (0.15, 0.3, 0.5, 0.75, 1.0)] + [K + 1.5, K + 3.0]
+        full = room(sum(np.linalg.norm(cut.area_vector(self.V[q])) for q in j.lines()) * z * z)
+        P = [(t, w) for t, w in cut.cone(d0, 50.0)]
+        cost = [float(np.sum(bigmesh.slide(A, B, w, st, 0.25)[:2], 0).max()) / full + 0.004 * t for t, w in P]
+        out = []
+        for i in np.argsort(cost):
+            if cost[i] < 0.6 * cost[0] and all(P[i][1] @ w < 0.94 for w in out) and len(out) < most:
+                out.append(P[i][1])
+        return out
 
     @staticmethod
     def _joint_way(av, A, B, g):
@@ -1245,6 +1450,121 @@ class Body:
         v = v[((top > 0.2) | (np.bincount(cc, weights=area[v]) > 0.6))[cc]]
         s[v] = np.where(up[v], -1.0, 1.0) * np.maximum(np.abs(s[v]), 0.05)
 
+    def _flaps(self, psi, fi, way):
+        """Wo laeuft die Schnittflaeche dicht unter der Haut entlang? Dort bliebe nur ein Fetzen stehen, der sich nicht drucken laesst.
+        -> (mm2 solcher Haut, Zahl der Nahtlinien, ihre Laenge, Punkte ringsum, je Punkt: wie schlimm (0 bis 1), Abstand zur Schnittflaeche, Flaeche)"""
+        z, (thin, away, flat, _least) = self.scale, FLAP
+        V, F, _s, _n, loops, up = self._halves(psi, fi)
+        X = self._skins(V, F, up, loops, way)[0]
+        ln = [cut._length(V[lp]) * z for lp in loops]
+        T = [np.concatenate([V[lp], Y])[t] * z for lp, (Y, t) in zip(loops, X)]
+        T = np.concatenate(T)
+        Q = sheet.scatter(T, int(min(40.0 * bigmesh.tri_shape(T.reshape(-1, 3), np.arange(3 * len(T)).reshape(-1, 3))[1].sum(), 2e5)) + 9)[0]
+        P = np.concatenate([sheet.resample(V[lp] * z, 0.15)[0] for lp in loops])
+        u = bigmesh.compact(self.F[fi], len(self.V))[0]
+        W = self.V[u] * z
+        m = ((W > Q.min(0) - 3.0) & (W < Q.max(0) + 3.0)).all(1)
+        u, W = u[m], W[m]
+        t, i = cKDTree(Q).query(W, distance_upper_bound=thin, workers=-1)
+        k = np.flatnonzero(np.isfinite(t))
+        x = cKDTree(P).query(W[k], workers=-1)[0]
+        s = np.clip(1.0 - t[k] / np.maximum(np.minimum(thin, flat * x), 1e-9), 0.0, 1.0)
+        k, s, x = k[s > 0], s[s > 0], x[s > 0]
+        none = 0.0, sum(q > 1.0 for q in ln), sum(ln), u[:0], s[:0], s[:0], s[:0]
+        if not (x > away).any():
+            return none
+        on = np.zeros(len(self.V), bool)
+        on[u[k]] = True
+        f = fi[bigmesh.tri_count(self.F[fi], on) > 0]
+        N, a, _c = bigmesh.tri_shape(self.V, self.F[f])
+        v, ix = bigmesh.compact(self.F[f], len(self.V))
+        at = np.searchsorted(v, u[k])
+        N = bigmesh.tri_sum(ix, N, len(v))[at]
+        a = bigmesh.tri_sum(ix, a, len(v))[at] * z * z / 3.0
+        d = Q[i[k]] - W[k]
+        c = -(d * N).sum(1) / np.maximum(np.linalg.norm(d, axis=1) * np.linalg.norm(N, axis=1), 1e-30)
+        s[c < -0.8] = 1.0                                         # die Flaeche laeuft sogar ausserhalb der Haut: umgestuelpt
+        ok = (c > 0.5) | (c < -0.8)                               # sonst durch die Luft gemessen
+        far = ok & (x > away)
+        area = float(a[far].sum())
+        if area <= 0.0:
+            return none
+        r = np.zeros(len(u))
+        r[k[ok]] = s[ok]
+        m = cKDTree(W[k[far]]).query(W, distance_upper_bound=3.0, workers=-1)[0] < 3.0
+        t = np.minimum(cKDTree(Q).query(W[m], distance_upper_bound=2.0, workers=-1)[0], 2.0)
+        return area, none[1], none[2], u[m], r[m], t, (bigmesh.tri_sum(self.F[fi], self._areas()[fi], len(self.V)) * z * z / 3.0)[u[m]]
+
+    def _flip(self, psi, near, fi, pid, q):
+        """Die Haut solcher Fetzen dem anderen Teil geben, mit moeglichst kurzer Naht -> psi oder None"""
+        _area, _n, _l, nod, s, t, a = q
+        z, up = self.scale, psi > 0
+        band = np.zeros(len(self.V), bool)
+        band[nod] = True
+        for lp in self._loops_of(pid):
+            band[lp] = False
+        k = band[nod]
+        nod, s, t, a = nod[k], s[k], t[k], a[k]
+        if not len(nod):
+            return None
+        f = near[bigmesh.tri_count(self.F[near], band) > 0]
+        E, fa, fb = self._graph(f)
+        C = bigmesh.tri_shape(self.V, self.F[f])[2] * z
+        w = np.linalg.norm(C[fa] - C[fb], axis=1) * np.where(fb < 0, 0.0, sheet.WHOLE)
+        ix = np.where(up, 0, 1)
+        ix[nod] = np.arange(len(nod)) + 2
+        p, r = ix[E[:, 0]], ix[E[:, 1]]
+        k = (p != r) & (np.maximum(p, r) > 1)
+        u = a * np.where(s > 0, 0.1 * t, t)                       # umschlagen kostet, was sich aendert; stehen lassen kostet den Fetzen
+        own = np.where(up[nod], 0, 1)
+        cap = np.minimum(np.rint(np.r_[w[k], u, a * s] / max(float(w[k].mean()), 1e-12) * 1000.0), 2 ** 28)
+        on = bigmesh.mincut(len(nod) + 2, np.r_[p[k], own, 1 - own], np.r_[r[k], ix[nod], ix[nod]], cap)
+        x = up.copy()
+        x[nod] = on[2:]
+        y = self.tidy(x, fi, pid)
+        bad = np.flatnonzero(y != up)
+        if not len(bad):
+            return None
+        e = bigmesh.edge_pairs(self.F[f], len(self.V))[0]
+        g = np.zeros(len(self.V), bool)
+        g[bad] = True
+        for _ in range(3):
+            g[e[g[e].any(1)].ravel()] = True
+        v = np.flatnonzero(g)
+        ix[v] = np.arange(len(v))
+        e = e[g[e].all(1)]
+        G = sp.coo_matrix((np.ones(2 * len(e)), (np.r_[ix[e[:, 0]], ix[e[:, 1]]], np.r_[ix[e[:, 1]], ix[e[:, 0]]])), shape=(len(v),) * 2).tocsr()
+        n = np.maximum(np.asarray(G.sum(1)).ravel(), 1.0)
+        h = np.where(y[v], 1.0, -1.0)
+        c = h.copy()
+        for _ in range(4):                                        # Zacken von Dreieck zu Dreieck glaetten
+            c = 0.5 * c + 0.5 * (G @ c) / n
+        out = np.where(y, 1.0, -1.0) * np.maximum(np.abs(psi), 1e-6)
+        out[v] = np.where(np.abs(c) < 0.02, 0.02 * h, c)
+        for lp in self._loops_of(pid):
+            out[lp] = np.where(up[lp], 1.0, -1.0) * np.maximum(np.abs(out[lp]), 0.05)
+        x = self.tidy(out > 0, fi, pid)
+        return np.where(x == (out > 0), out, np.where(x, 1.0, -1.0))
+
+    def _trim(self, psi, pid, way):
+        """Keine Fetzen an der Naht: duenne Haut ueber der Schnittflaeche geht an das andere Teil, dort liegt sie fest auf -> psi"""
+        fi, F, _u = self._part(pid)
+        n = bigmesh.tri_count(F, psi > 0)
+        P = self.V[F[(n > 0) & (n < 3)]]
+        m = 4.0 / self.scale
+        m = ((self.V > P.min((0, 1)) - m) & (self.V < P.max((0, 1)) + m)).all(1)
+        f = fi[bigmesh.tri_count(F, m) > 0]                       # nur rund um die Naht
+        q = self._flaps(psi, f, way)
+        for _ in range(3):
+            if q[0] < FLAP[3]:
+                break
+            new = self._flip(psi, f, fi, pid, q)
+            r = None if new is None else self._flaps(new, f, way)
+            if r is None or r[0] > 0.7 * q[0] or r[1] > q[1]:
+                break
+            psi, q = new, r
+        return psi
+
     def _zones(self, keep):
         z = self.scale
         return [cut.Plug(c * z, d, cut.frame(d)[0], r, L, 'round', 'part') for c, d, r, L in keep]
@@ -1267,7 +1587,7 @@ class Body:
         if j.deep is not None and not j.flat:
             self._inlay(j)
             return
-        z = self.scale                                            # Verbinder haben echte mm: hier wird in echter Groesse gerechnet
+        z, own = self.scale, False                                # Verbinder haben echte mm: hier wird in echter Groesse gerechnet
         P = self.V[j.loop] * z
         o = dict(j.opt, most=300.0 / (self.skin.size * z))
         if not j.main and not j.peg:
@@ -1279,13 +1599,20 @@ class Body:
         if plug is None:
             taken = [p for p in self._taken(j.a, j.b) if p is not j.plug] + self._zones(j.keep)
             Y = None if sh is None else cut.film(P, None, None, sh)[0]
-            plug = cut.seat(self.grid.scaled(z), P, self.pieces[j.a].cells, self.pieces[j.b].cells, o, taken, lead.d if lead is not None else j.way if j.way is not None else j.push, Y, j.sides, sh if sh is not None and sh.ok else None)
+            def seat(o):
+                d = lead.d if lead is not None else j.way if j.way is not None else j.push
+                more = None if d is not None else self._beside(self.pieces[j.a].cells, {q.b for q in self.joints if q.a == j.a} - {j.b})
+                return cut.seat(self.grid.scaled(z), P, self.pieces[j.a].cells, self.pieces[j.b].cells, o, taken, d, Y, j.sides, sh if sh is not None and sh.ok else None, more)
+            plug, own = seat(o), True
         if lead is not None and plug.kind != 'none' and (plug.kind != o['kind'] or plug.tight or plug.wall < cut.GOOD_WALL):      # Nebenstelle ohne Platz: dort nur anliegen
             plug = cut.Plug(P.mean(0), lead.d, lead.u, 1.0, 1.0, kind='none', tol=o['tol'])
         j.plug = plug
         if sh is not None and plug.kind != 'none' and not plug.lies(sh) and not plug.lies(sh, True):
             sh = self._sheet(j, P, plug)                          # kurzer Zapfen an einer steilen Stelle: Flaeche dort eben machen
         c = cut.caps(P, plug, o['gap'], self._phi(), sh)
+        if own and plug.kind != 'none' and (sh is None or not plug.lies(sh, True)):
+            j.plug = plug = self._unhook(P, plug, c, lambda: seat(dict(o, plain=True)), o['gap'])
+            c = cut.caps(P, plug, o['gap'], self._phi(), sh)
         j.caps = {k: None if q is None else (q[0] / z, q[1]) for k, q in c.items()}
         j.note = ''
         if j.main and o['kind'] != 'none' and (plug.kind != o['kind'] or plug.tight):
@@ -1295,6 +1622,32 @@ class Body:
         if j.deep is not None:
             self._shell(j)
         self.pieces[j.a].mesh = self.pieces[j.b].mesh = None
+
+    def _unhook(self, P, plug, caps, other, gap):
+        """Ohne Hoehenfeld kann das ebene Feld um einen breiten Zapfen die Schnittflaeche so verbiegen, dass sie beim Stecken hakt: dann einen schmaleren
+        nehmen oder den an der anderen Stelle (other), je nachdem, welcher breiter bleibt -> Plug"""
+        def bad(p, c=None):
+            return cut.hooked(P, (c or cut.caps(P, p, gap, self._phi()))['part'], p.d) - free
+
+        def slim(p, c=None):
+            q = p
+            while bad(q, c) > most:
+                if q.a * HOOK[2] < HOOK[3] * p.a or q.a < 0.8:
+                    return None
+                q, c = copy.copy(q), None
+                q.a *= HOOK[2]
+                q.wall += q.a * (1 / HOOK[2] - 1) * cut.reach(q.shape)
+            if q.a < min(cut.GOOD_PIN, p.a) - 1e-9:                 # so duenn haelt er schlecht: sagen und die passende Groesse vorschlagen
+                q.need, q.safe = (k and max(k, w / q.a) for k, w in ((p.need, cut.GOOD_PIN), (p.safe, cut.SAFE_PIN)))
+                q.tight = True
+            return q
+        F = cut.caps(P, None, gap, self._phi())['part']
+        free, most = cut.hooked(P, F, plug.d), max(HOOK[0], HOOK[1] * abs(float(cut.area_vector(P) @ plug.d)))
+        if bad(plug, caps) <= most:
+            return plug
+        p = other()
+        L = [q for q in (slim(plug, caps), slim(p) if p.kind == plug.kind and p.d @ plug.d > 0.999 else None) if q is not None]
+        return max(L, key=lambda q: q.a) if L else plug
 
     def _sheet(self, j, P, plug=None):
         """Trennflaeche der Verbindung j genau durch die Naht P, auf Wunsch mit ebenem Feld fuer den Verbinder plug"""
@@ -1326,8 +1679,8 @@ class Body:
                     j.caps, j.move, j.plug, j.deep, j.note = c, m, p, d, n
                 self.pieces[a].mesh = self.pieces[L[0][0].b].mesh = None
 
-    def _close(self, V, F, films, old):
-        """Offenes Netz mit Schnittflaechen schliessen -> (V, F)"""
+    def _close(self, V, F, films, old, tight=True):
+        """Offenes Netz mit Schnittflaechen schliessen -> (V, F). tight=False: erst alle Punkte V in ihrer Zaehlung, dann die der Schnittflaechen"""
         Vs, Fs, n = [V], [F], len(V)
         for lp, (P, T), rev in films:
             ix = np.concatenate([lp, n + np.arange(len(P))])
@@ -1342,6 +1695,8 @@ class Body:
             Fs.append(ix[T])
             n += len(P)
         V, F = np.concatenate(Vs), np.concatenate(Fs)
+        if not tight:
+            return V, F
         u, F = bigmesh.compact(F, len(V))
         return V[u], F
 
@@ -1410,16 +1765,32 @@ class Body:
         del self.pieces[a]
         return b
 
-    def tris(self, pid):
-        """Fuer Anzeige und Uebernehmen: (Dreiecke der Aussenhaut als Nummern, Schnittflaechen, Verbinder und Hohlraum als Ecken (n, 3, 3)). Der Hohlraum
-        ist dabei, sobald er gerechnet ist (siehe cave)"""
+    def _cave(self, pid):
+        """Der fertige Hohlraum des Teils oder None"""
         cave = self.pieces[pid].cave[1] if self.pieces[pid].hollow is not None and pid not in self.stale() else None
-        out, done = [], set()
-        if cave is not None and not isinstance(cave, str):        # ersetzt die Taschen, durch die man in den Hohlraum sieht
-            done = {j.id for j in cave[0]}
+        return None if isinstance(cave, str) else cave
+
+    def seen(self, pid):
+        """Nummern der Verbindungen, durch deren Tasche man in den Hohlraum des Teils sieht"""
+        cave = self._cave(pid)
+        return {j.id for j in cave[0]} if cave is not None else set()
+
+    def tris(self, pid, fill=()):
+        """Fuer Anzeige und Uebernehmen: (Dreiecke der Aussenhaut als Nummern, Schnittflaechen, Verbinder und Hohlraum als Ecken (n, 3, 3)). Der Hohlraum
+        ist dabei, sobald er gerechnet ist (siehe cave). fill: Statt der Taschen dieser Verbindungen die Haut des Details, als waere es noch da"""
+        out, done = [], self.seen(pid)
+        cave = self._cave(pid)
+        if cave is not None:                                      # ersetzt die Taschen, durch die man in den Hohlraum sieht
             out.append(np.concatenate([self.V[cave[1]], cave[2]])[cave[3]])
         for j in self.joints:
-            if pid in (j.a, j.b) and not (j.id in done and j.b == pid):
+            if j.b == pid and j.id in fill and j.id not in done:
+                J = [k for k in self.joints if k.id in fill and (k.a, k.b) == (j.a, pid)]
+                if j is J[0]:
+                    F, on = self.F[self.lab == j.a], np.zeros(len(self.V), bool)
+                    on[np.concatenate([k.loop for k in J])] = True
+                    c = bigmesh.tri_comps(F, len(self.V), np.ones(len(self.V), bool))[1][F[:, 0]]
+                    out.append(self.V[F[np.isin(c, np.unique(c[on[F].any(1)]))]])
+            elif pid in (j.a, j.b) and not (j.id in done and j.b == pid):
                 P, T = j.caps['part' if j.a == pid else 'body']
                 out.append(np.concatenate([self.V[j.loop], P])[T])
         return np.flatnonzero(self.lab == pid), np.concatenate(out) if out else np.zeros((0, 3, 3))

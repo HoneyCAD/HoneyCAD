@@ -2,6 +2,23 @@ HoneyCAD - Änderungen
 =====================
 (Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben. Englische Fassung: ChangeLog_EN.txt)
 
+0.192.0 - 2027-01-01
+Objekt separieren:
+- Dünne Spitzen (Flügel, Haare, Krallen) zeigen beim Ausrichten nach oben und wachsen zuletzt. Lange, dünne Anhänge wie Zöpfe und Klingen
+  liegen, statt zu stehen. Könnte in einer Lage trotzdem etwas abbrechen, siehst du die Stelle in Orange und bekommst eine Warnung.
+- Die Drucklage wird aus 1000 Richtungen genau berechnet, nicht mehr geschätzt.
+- Gesichter werden sicherer erkannt, schon vor dem Trennen: auch bei hängenden Köpfen, unter Hüten und mit Umhang. Dort kommt keine Stütze hin.
+- „Automatisch trennen“ findet mehr sinnvolle Teile, zum Beispiel beide Zöpfe, beide Flügel und beide Beine statt nur einem, und lässt keine
+  dünnen Fetzen an der Naht.
+- Zapfen in flachen Teilen sind größer und sitzen mittiger. Beim Zusammenstecken ist auch an den übrigen Nachbarteilen nichts mehr im Weg.
+- Magischer Pinsel: neuer Knopf „Alle gleichen Stellen markieren“. Einmal eine Niete oder ein Fenster markieren, die anderen kommen dazu.
+- Viele Stellen auf einmal heraustrennen, Aushöhlen und Prüfen gehen an großen Figuren viel schneller. Fensteröffnungen werden beim Aushöhlen
+  glatt und genau.
+- Embleme lassen sich auch von runden Griffen trennen. In dünnen Wänden entstehen dabei keine Löcher.
+- Farben bleiben auch bei Modellen erhalten, die beim Öffnen repariert werden.
+Startmenü:
+- Die Vorschaubilder zeigen volle Druckplatten ganz.
+
 0.191.0 - 2026-12-31
 - HoneyCAD läuft deutlich schneller und braucht viel weniger Arbeitsspeicher, besonders bei großen Modellen und auf älteren Rechnern. Eine
   Figur mit 2.5 Millionen Dreiecken kommt jetzt mit gut 1 GB aus statt mit 7 GB.

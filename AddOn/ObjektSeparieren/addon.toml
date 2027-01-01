@@ -4,9 +4,9 @@
 
 schema_version = 1
 name = "Objekt separieren"
-version = "0.4.2"
+version = "0.5.0"
 author = "HoneyCAD"
-honeycad_min = "0.186.4"
+honeycad_min = "0.192.0"
 mcp = "split_start, split_view, split_auto, split_cut, split_mark …"
 
 description = "Zerlegt Figuren in Körperteile, die sich drucken und wieder zusammenstecken lassen. Findet Arme, Beine, Kopf und mehr samt dem natürlichen Übergang, legt die Naht genau in die Falte und setzt Zapfen und Loch mit einstellbarer Toleranz. Von Hand (Körperteil, Pinsel, Linie, gezeichnete Naht), automatisch oder durch eine KI (MCP). Der Magische Pinsel findet kleine Details wie Augen, Embleme oder Schnallen und trennt sie auf Wunsch mit passender Tasche heraus. Ist es irgendwo zu eng, schlägt das Programm eine passende Größe für die ganze Figur vor."

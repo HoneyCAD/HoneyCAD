@@ -15,32 +15,35 @@ from . import cut
 BIG = 120000                  # ab so vielen Dreiecken lohnt das Herausschneiden
 
 
-def crop(V, F, lo, hi):
-    """Geschlossenes Netz mit dem Quader lo..hi schneiden: ebene Schnitte, jeder gleich wieder geschlossen -> (V, F) oder None: nichts darin"""
+def crop(V, F, lo, hi, tag=None):
+    """Geschlossenes Netz mit dem Quader lo..hi schneiden: ebene Schnitte, jeder gleich wieder geschlossen -> (V, F) oder None: nichts darin.
+    tag = (Nummer je Punkt, Nummer je Dreieck): kommen mit zurueck, an den Schnitten steht -1"""
     import manifold3d as mf
     lo, hi = np.asarray(lo, float), np.asarray(hi, float)
     todo = [(k, s) for k in range(3) for s in (1.0, -1.0)]
     todo.sort(key=lambda q: float(((V[::50, q[0]] - (lo if q[1] > 0 else hi)[q[0]]) * q[1] > 0).mean()))      # was viel wegnimmt, zuerst
+    same = True
     for k, s in todo:
-        psi = (V[:, k] - (lo if s > 0 else hi)[k]) * s
-        n = bigmesh.tri_count(F, psi > 0)
-        if (n == 3).all():
+        r = bigmesh.slab(V, F, k, (lo if s > 0 else hi)[k], s)
+        if r is None:
             continue
-        F = F[n > 0]
+        same, (V, F, vo, fo, st, en) = False, r
         if not len(F):
             return None
-        u, F = bigmesh.compact(F, len(V))
-        V, F, _p, _s, _n, loops = cut.split(V[u], F, psi[u])
-        psi = np.r_[psi[u], np.zeros(len(V) - len(u))]
-        F = F[(psi[F] > 0).any(1)]
-        if loops:
+        if tag is not None:
+            tag = np.where(vo >= 0, tag[0][vo], -1), np.where(fo >= 0, tag[1][fo], -1)
+        if len(st):
             a, b = [(1, 2), (2, 0), (0, 1)][k]
             a, b = (b, a) if s > 0 else (a, b)                    # von aussen gesehen laufen die Umrisse links herum
-            L = [q[::-1] for q in loops]
+            L = [q[::-1] for q in sorted(cut._rings(st, en), key=lambda q: -cut._length(V[q]))]
             T = np.asarray(mf.triangulate([V[q][:, [a, b]] for q in L], allow_convex=False), np.int64)
             F = np.concatenate([F, np.concatenate(L)[T]])
-    u, F = bigmesh.compact(F, len(V))
-    return V[u], F
+            if tag is not None:
+                tag = tag[0], np.r_[tag[1], np.full(len(T), -1)]
+    if same:
+        u, F = bigmesh.compact(F, len(V))
+        V, tag = V[u], tag if tag is None else (tag[0][u], tag[1])
+    return (V, F) if tag is None else (V, F) + tag
 
 
 def solid(V, F, tag=False):
@@ -178,7 +181,8 @@ def _carve(T, Q, scale, most, bit, pad):
 
 
 PATCH = 4.0                   # mm2: kleinere Reste entfallen beim Beschneiden
-SLIM = 0.35                   # schmalere Zungen (halbe Breite in mm) entfallen beim Beschneiden
+DIP = 1.2, 0.15, 1.2, 0.35    # Stiche im Rand (mm): so weit ringsum vergleichen, ab dieser Tiefe, so weit daneben wirkt es; so steil ist eine Ritze
+SLIM = 0.35, 0.6              # schmalere Zungen (halbe Breite in mm) entfallen beim Beschneiden: bei kleinen und bei grossen Stellen (sie braechen beim Druck ab)
 
 
 def way(n, w):
@@ -196,9 +200,52 @@ def way(n, w):
     return d / max(np.linalg.norm(d), 1e-12)
 
 
-def hidden(V, F, up, at, d, reach):
+def even(V, F, psi, d):
+    """Kurze, tiefe Stiche im Rand begradigen: In einer engen Ritze (Stein und Kralle) reicht der Rand stellenweise tief hinab. Liegt das Detail glatt auf,
+    staende dort ein Stachel ab. V in mm, psi = Markierung (> 0 innen, je Punkt), d = Steckrichtung -> psi"""
+    c = bigmesh.tri_count(F, psi > 0)
+    T = F[(c > 0) & (c < 3)]
+    E = T[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)
+    E = E[(psi[E[:, 0]] > 0) != (psi[E[:, 1]] > 0)]
+    if not len(E):
+        return psi
+    t = psi[E[:, 0]] / (psi[E[:, 0]] - psi[E[:, 1]])
+    L = V[E[:, 0]] + (V[E[:, 1]] - V[E[:, 0]]) * t[:, None]
+    u, v = cut.frame(d)[:2]
+    q, h = np.stack([L @ u, L @ v], 1), L @ d
+    k = np.round(np.concatenate([q, h[:, None]], 1) / 0.08).astype(int)      # gleich dicht, egal wie fein das Netz ist
+    _k, i = np.unique(k, axis=0, return_index=True)
+    q, h, L = q[i], h[i], L[i]
+    tree = cKDTree(q)
+
+    def level(x):
+        """Uebliche Hoehe des Randes rund um die Stellen x"""
+        n, i = tree.query(x, k=min(60, len(q)), distance_upper_bound=DIP[0], workers=-1)
+        z = np.where(np.isfinite(n), np.r_[h, np.nan][i], np.nan).reshape(len(x), -1)
+        return np.nanmedian(np.where(np.isfinite(z).any(1)[:, None], z, 0.0), 1)
+    bad = h < level(q) - DIP[1]
+    if not bad.any():
+        return psi
+    T = F[c > 0]
+    n, ar, _c = bigmesh.tri_shape(V, T)
+    at = np.unique(T)                                             # nur Flaechen, die steil in der Ritze stehen: Was man von vorn sieht, bleibt ganz
+    steep = np.bincount(T.ravel(), weights=np.repeat(n @ d, 3), minlength=len(V))[at] < DIP[3] * np.bincount(T.ravel(), weights=np.repeat(np.linalg.norm(n, axis=1), 3), minlength=len(V))[at]
+    at = at[steep & (psi[at] > 0)]
+    at = at[cKDTree(L[bad]).query(V[at], distance_upper_bound=DIP[2], workers=-1)[0] < np.inf]
+    if not len(at):
+        return psi
+    gone = cKDTree(L).query(V[at], workers=-1)[0]                 # mm bis zum Rand
+    w = (psi[at] > 0) & (gone > 0.05)
+    k = float(np.median(gone[w] / psi[at][w])) if w.any() else 1.0
+    out = psi.copy()
+    out[at] = np.minimum(psi[at], (V[at] @ d - level(np.stack([V[at] @ u, V[at] @ v], 1)) + 0.5 * DIP[1]) / max(k, 1e-9))
+    return out
+
+
+def hidden(V, F, up, at, d, reach, own=True):
     """Was von den Dreiecken up liegt in Richtung d hinter etwas anderem (hoechstens reach mm davor)? at = ihre Punkte -> Weg je Punkt bis zur naechsten verdeckten Stelle
-    (mm, quer zu d gemessen; 0 = selbst verdeckt) oder None: nichts ist verdeckt"""
+    (mm, quer zu d gemessen; 0 = selbst verdeckt) oder None: nichts ist verdeckt. own=False: was die Dreiecke up selbst verdecken, zaehlt nicht
+    (die Rueckseite eines freistehenden Steins kommt ja mit)"""
     u, v = cut.frame(d)[:2]
     p = np.stack([V[at] @ u, V[at] @ v], 1)
     lo, hi = p.min(0), p.max(0)
@@ -210,9 +257,9 @@ def hidden(V, F, up, at, d, reach):
     near = X[:, 2] < h.max() + reach                              # was weit davor steht, stoert nicht
     for k in (0, 1):
         near &= (X[:, k] > -2) & (X[:, k] < n[k] + 2)
-    all_ = bigmesh.top_map(X, F[bigmesh.tri_count(F, near) == 3], *n)
-    own = bigmesh.top_map(X, F[up], *n)
-    shut = np.isfinite(own) & (all_ > own + 0.02)
+    all_ = bigmesh.top_map(X, F[(bigmesh.tri_count(F, near) == 3) & (own | ~up)], *n)
+    mine = bigmesh.top_map(X, F[up], *n)
+    shut = np.isfinite(mine) & (all_ > mine + 0.02)
     i, j = X[at, 0].astype(int), X[at, 1].astype(int)
     low = np.min([all_[np.clip(i + a, 0, n[0] - 1), np.clip(j + b, 0, n[1] - 1)] for a in (-1, 0, 1) for b in (-1, 0, 1)], 0)
     no = low > h + 0.03
@@ -224,13 +271,13 @@ def hidden(V, F, up, at, d, reach):
     return np.where(no, 0.0, ndi.map_coordinates(far, (X[at, :2] - 0.5).T, order=1, mode='nearest'))
 
 
-def clear(V, F, up, psi, d, reach, gap=0.1):
+def clear(V, F, up, psi, d, reach, gap=0.1, own=True):
     """Markierung psi (> 0 innen, je Punkt) so beschneiden, dass sich das Stueck in Richtung d herausziehen laesst: Was hinter anderen Stellen der
-    Figur liegt, bleibt an ihr. V in mm, up = Dreieck gehoert dazu -> (psi, uebriger Anteil der Flaeche) oder None"""
+    Figur liegt, bleibt an ihr. V in mm, up = Dreieck gehoert dazu, own wie bei hidden -> (psi, uebriger Anteil der Flaeche) oder None"""
     T = F[up]
     at = np.unique(T)
     ar = bigmesh.tri_shape(V, T)[1]
-    far = hidden(V, F, up, at, d, reach)
+    far = hidden(V, F, up, at, d, reach, own)
     if far is None:
         return psi, 1.0
     far = far - gap
@@ -239,14 +286,15 @@ def clear(V, F, up, psi, d, reach, gap=0.1):
     t = psi[c[:, 0]] / (psi[c[:, 0]] - psi[c[:, 1]])
     line = V[c[:, 0]] + (V[c[:, 1]] - V[c[:, 0]]) * t[:, None]
     q = np.where(psi[at] > 0, 1.0, -1.0) * (cKDTree(line).query(V[at], workers=-1)[0] if len(c) else 1e3)      # mm bis zum markierten Rand
-    core = np.minimum(q, far) > SLIM
+    slim = float(np.clip(0.3 * np.minimum(q, far).max(), *SLIM))
+    core = np.minimum(q, far) > slim
     if not core.any():
         return None
-    wide = SLIM - cKDTree(V[at[core]]).query(V[at], workers=-1)[0]      # schmale Zungen entfallen, Ecken werden rund
+    wide = slim - cKDTree(V[at[core]]).query(V[at], workers=-1)[0]      # schmale Zungen entfallen, Ecken werden rund
     old = (psi[at] > 0) & (q > 0.05) & (q < 1.0)
     k = float(np.median(q[old] / psi[at][old])) if old.any() else 1.0      # psi in ungefaehr mm
     x = np.minimum(psi[at] * k, far)                              # der markierte Rand bleibt genau, wo er ist
-    x = np.where((far < q) & (far < 4 * SLIM) | (wide < -0.15), np.minimum(x, wide + 0.15), x)
+    x = np.where((far < q) & (far < 4 * slim) | (wide < -0.15), np.minimum(x, wide + 0.15), x)
     out = np.minimum(psi, -1e-3)
     out[at] = x
     s = bigmesh.tri_count(T, out > 0) == 3
@@ -255,5 +303,5 @@ def clear(V, F, up, psi, d, reach, gap=0.1):
     cc = bigmesh.tri_comps(T, len(V), out > 0)[1]
     a = np.bincount(cc[T[s, 0]], weights=ar[s])
     good = np.flatnonzero(a >= min(PATCH, a.max()))               # etwas davor teilt die Stelle manchmal: alle nennenswerten Stuecke
-    out[(out > 0) & ~np.isin(cc, good)] = -SLIM
+    out[(out > 0) & ~np.isin(cc, good)] = -slim
     return out, float(a[good].sum() / ar.sum())

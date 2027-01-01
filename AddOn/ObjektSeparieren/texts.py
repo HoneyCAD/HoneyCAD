@@ -141,7 +141,7 @@ TEXTS = {
     'Ab %d %% Größe der ganzen Figur passt der gewünschte Zapfen.': 'From %d %% size of the whole figure the desired peg fits.',
     'Für einen gedruckten Zapfen ist es hier zu schmal: Beide Seiten bekommen ein Loch für ein Stück Filament (1.75 mm).':
         'It is too narrow here for a printed peg: both sides get a hole for a piece of filament (1.75 mm).',
-    'Der Zapfen passt, die Wand darum ist aber dünner als 1 mm.': 'The peg fits, but the wall around it is thinner than 1 mm.',
+    'Der Zapfen passt, er oder die Wand darum ist hier aber dünn.': 'The peg fits, but it or the wall around it is thin here.',
     'Hier sitzt der Zapfen auf der anderen Seite, weil dort zu wenig Platz für das Loch ist.':
         'Here the peg sits on the other side because there is too little room for the hole there.',
     'Hier ist kein Platz für einen Verbinder: bitte kleben.': 'There is no room for a connector here: please glue.',
@@ -246,6 +246,10 @@ TEXTS = {
     'Die Teile sind wieder an der Figur.': 'The parts are back on the figure.',
     'Zuerst „Teile ausrichten“, dann rechts in der Liste ein Teil wählen.': 'First “Orient parts”, then pick a part in the list on the right.',
     '„%s“: Lage %d von %d, Stützen etwa %s cm³.': '“%s”: position %d of %d, supports about %s cm³.',
+    'Achtung: Die orange Stelle ist nur %s mm dünn und trägt %s mm allein.': 'Careful: the orange spot is only %s mm thick and carries %s mm on its own.',
+    'Achtung, „%s“: Die orange Stelle ist nur %s mm dünn und trägt beim Drucken %s mm Höhe allein. Dort kann das Teil abbrechen. „Andere Lage“ probieren oder kräftige Stützen setzen.':
+        'Careful, “%s”: the orange spot is only %s mm thick and carries %s mm of height on its own while printing. The part can break off there. Try “Other position” or add strong supports.',
+    'So eine Stelle haben auch: %s.': 'Such a spot is also on: %s.',
     'Sichtbare Stützstellen %s, Stützen %s gegenüber der Haltung der Figur.': 'Visible support marks %s, supports %s compared to the pose of the figure.',
     '%d %% der gestützten Fläche liegen an den Verbindungen, dort sieht man später nichts.': '%d %% of the supported area is at the joints, where nothing shows later.',
     'Im Gesicht hängen %s mm² leicht über (Haltung der Figur: %s). In der 3MF-Datei sind Stützen dort gesperrt.':
@@ -269,6 +273,17 @@ TEXTS = {
     'Stelle entfernen': 'Remove spot',
     'Nimmt die zuletzt markierte Stelle wieder weg.': 'Takes back the spot marked last.',
     'Alles entfernen': 'Remove all',
+    'Alle gleichen Stellen markieren': 'Mark all matching spots',
+    'Nimmt jede andere Stelle in derselben Farbe dazu, zum Beispiel alle roten Scheiben einer Lampe, wenn eine markiert ist. Geht bei Modellen mit Farben.':
+        'Adds every other spot of the same colour, for example all red panes of a lamp once one is marked. Works for models with colours.',
+    'Gleiche Stellen werden gesucht …': 'Looking for matching spots …',
+    'An einer Stelle klemmt das Teil beim Herausziehen.': 'The part jams at one spot when it is pulled out.',
+    'An %d Stellen klemmt das Teil beim Herausziehen.': 'The part jams at %d spots when it is pulled out.',
+    'In dieser Farbe ist keine weitere Stelle mit klarem Rand zu finden.': 'There is no other spot of this colour with a clear edge.',
+    'Noch eine gleiche Stelle markiert.': 'One more matching spot marked.',
+    '%d gleiche Stellen dazu markiert. Umschalt + Klick nimmt eine weg, Klicks nehmen fehlende dazu.':
+        '%d matching spots added. Shift + click removes one, clicks add missing ones.',
+    'Das geht nur bei Modellen mit Farben.': 'This only works for models with colours.',
     'Entfernt die ganze Markierung.': 'Removes everything marked.',
     'Tiefe in der Figur': 'Depth inside the figure',
     'Spiel rundum': 'Clearance all around',
@@ -288,6 +303,7 @@ TEXTS = {
     'Der Rand wird gesucht …': 'Finding the edge …',
     'Es wird gerechnet …': 'Calculating …',
     'Die Naht wird gesucht …': 'Finding the seam …',
+    'Das Gesicht wird gesucht …': 'Looking for the face …',
     'Das Teil wird abgetrennt …': 'Separating the part …',
     'Die Teile werden abgetrennt …': 'Separating the parts …',
     'Die Teile kommen ins Projekt …': 'Adding the parts to the project …',
@@ -306,6 +322,8 @@ TEXTS = {
     'Markierung entfernt.': 'Mark removed.',
     'Stelle entfernt.': 'Spot removed.',
     'Das Teil ist herausgetrennt. Die nächste Markierung wird ein neues Teil.': 'The part has been cut out. The next mark becomes a new part.',
+    'Hinter dem Detail ist die Figur zu dünn. Beim Heraustrennen entstünde dort ein Loch.':
+        'The figure is too thin behind this detail. Cutting it out would leave a hole there.',
     'Das Detail reicht zu weit um die Figur herum und ließe sich nicht herausnehmen. Bitte in kleineren Stücken markieren.':
         'The detail reaches too far around the figure and could not be taken out. Please mark it in smaller pieces.',
     'Details stecken mit ihrem Fuß in der Figur und haben keinen Verbinder. Ändern lassen sich Tiefe und Spiel.':

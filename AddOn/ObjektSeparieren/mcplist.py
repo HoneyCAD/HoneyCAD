@@ -74,6 +74,7 @@ def register(api):
            'not_part': dict(yes, description='diese Stelle gehört nicht dazu'),
            'steps': dict(whole, description='nächster weiterer (> 0) oder engerer (< 0) Rand der zuletzt markierten Stelle'),
            'edges': {'type': 'string', 'enum': ['auto', 'hard', 'soft'], 'description': 'auto (Standard), hard = nur scharfe Kanten, soft = nur weiche Übergänge'},
+           'alike': dict(yes, description='alle anderen Stellen in der Farbe des Markierten dazunehmen (eine rote Scheibe markiert → alle); nur bei Modellen mit Farben'),
            'delete': dict(yes, description='alles Markierte entfernen'), 'part': part, 'view_id': vid, 'return_view': ret}), 't_mark', title='Detail markieren')
     add('split_mark_cut', 'alles Markierte als EIN Teil heraustrennen. Es reicht depth_mm in die Figur hinein (ebener Boden, wo es geht) und steckt mit play_mm Spiel in einer passenden Tasche. '
         'Was hinter anderen Stellen der Figur liegt, bleibt an ihr, damit es sich gerade herausziehen lässt.',
@@ -102,8 +103,8 @@ def register(api):
         't_rename', title='Benennen')
     add('split_part', 'ein Teil genau: Maße, Volumen, Nachbarn, Verbinder, weitere Vorschläge darin.', S({'part': part}, ['part']), 't_part', False, 'Teil ansehen')
     add('split_check', 'zweite Prüfung jeder Trennung: geschlossen, passt zusammengesteckt, lässt sich herausziehen, Wandstärke um den Verbinder, Lage der Naht, Reste der anderen Seite.', S({'part': part}), 't_check', False, 'Prüfen')
-    add('split_orient', 'Teile für den Druck ausrichten: Verbinder zur Platte (dort sieht man die Stützen später nicht), möglichst wenig sichtbare Stützstellen, nie eine im Gesicht. Je Teil '
-        'mehrere Lagen zur Wahl mit Messwerten. part + choice nimmt eine andere, part + direction legt eine eigene fest, on=false setzt die Figur wieder zusammen.',
+    add('split_orient', 'Teile für den Druck ausrichten: Verbinder zur Platte (dort sieht man die Stützen später nicht), möglichst wenig sichtbare Stützstellen, nie eine im Gesicht, dünne Spitzen '
+        'zuletzt (thin_spot = dünne Stelle, die lange alles allein trägt und abbrechen kann). Je Teil mehrere Lagen zur Wahl mit Messwerten. part + choice nimmt eine andere, part + direction legt eine eigene fest, on=false setzt die Figur wieder zusammen.',
         S({'on': yes, 'part': part, 'choice': dict(whole, description='Nummer aus choices'), 'direction': dict(v3, description='diese Seite des Teils (an der Figur gesehen) kommt zur Platte'),
            'return_view': ret}), 't_orient', title='Für den Druck ausrichten')
     add('split_face', 'Gesicht festlegen, damit dort nie eine Stütze hinkommt: pixel oder point = Nase, radius in mm. Ohne Angabe: zeigen, was erkannt wurde. In der 3MF-Datei ist die Stelle '

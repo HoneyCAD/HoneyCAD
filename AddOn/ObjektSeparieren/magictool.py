@@ -21,7 +21,7 @@ EDGES = (('auto', 'automatisch'), ('hard', 'harte'), ('soft', 'weiche'))
 class MagicTool:
     def _init_magic(self):
         self._mdraw = None                                        # Strich, der gerade gemalt wird: dict(fi, pid, X, px, out)
-        self._mjob = None                                         # Rechnung im Hintergrund: [Faden, Ergebnis, Fehler, was danach]
+        self._mjob = None                                         # Rechnung im Hintergrund: [Faden, Ergebnis, Fehler, was danach, Hinweis im Bild]
         self._mpoll = None
         self.magic_r = None                                       # Halbmesser in mm; None: passend zur Figur
         self.f_magic = None                                       # das Feld neben dem Menue
@@ -98,6 +98,10 @@ class MagicTool:
         r.pack(fill='x', pady=(2, 0))
         self.b_unmark = self._btn(r, 'Stelle entfernen', self.magic_drop, T('Nimmt die zuletzt markierte Stelle wieder weg.') + '  [' + T('Entf') + ']', side='left')
         self.b_unall = self._btn(r, 'Alles entfernen', self.clear, 'Entfernt die ganze Markierung.', side='left')
+        r = tk.Frame(o, bg=P)
+        r.pack(fill='x', pady=(2, 0))
+        self.b_malike = self._btn(r, 'Alle gleichen Stellen markieren', self.magic_alike,
+                                  'Nimmt jede andere Stelle in derselben Farbe dazu, zum Beispiel alle roten Scheiben einer Lampe, wenn eine markiert ist. Geht bei Modellen mit Farben.', side='left')
         tk.Frame(o, bg=U.LINE, height=1).pack(fill='x', pady=(8, 4))
         self._slider(o, 'Tiefe in der Figur', 0.4, 8.0, lambda: self.st['deep'], lambda v: self.st.update(deep=v), 'mm', 0.1, 1.0, 50.0)
         self._slider(o, 'Spiel rundum', 0.0, 0.6, lambda: self.st['dtol'], lambda v: self.st.update(dtol=v), 'mm', 0.01, 1.0, 2.0)
@@ -214,8 +218,9 @@ class MagicTool:
         self.l_marks.configure(text=t)
         self._on(self.b_mundo, bool(s.mundo or s.undo))
         self._on(self.b_mredo, bool(s.mredo or s.redo))
-        self._on(self.b_msmall, m is not None and m.k > 0)
-        self._on(self.b_mbig, m is not None and m.k < m.levels - 1)
+        self._on(self.b_msmall, m is not None and (m.k > 0 or not m.levels))
+        self._on(self.b_mbig, m is not None and (m.k < m.levels - 1 or not m.levels))
+        self._on(self.b_malike, n > 0 and s.colored())
         self._on(self.b_unmark, m is not None and n > 1)
         self._on(self.b_unall, n > 0)
         bg = self.U.HONEY if n else self.U.PANEL2                 # leuchtet erst, wenn es etwas zu trennen gibt
@@ -242,7 +247,7 @@ class MagicTool:
             c.create_line(*q, fill='#101010', width=7, capstyle='round', joinstyle='round')
             c.create_line(*q, fill='#ff5040' if d['out'] else '#ffd21f', width=4, capstyle='round', joinstyle='round')
         if self._mjob is not None:
-            self._banner(c, 'Der Rand wird gesucht …')
+            self._banner(c, self._mjob[4])
 
     # ------------------------------------------------------------------ Maus
     def _magic_press(self, e, h, fi, pid):
@@ -296,10 +301,11 @@ class MagicTool:
         self.say('Markiert. Weitere Klicks und Striche gehören zum selben Teil, Umschalt nimmt eine Stelle weg, – und + wechseln den Rand. „Markiertes heraustrennen“ schneidet.')
 
     # ------------------------------------------------------------------ Rechnen im Hintergrund
-    def _magic_work(self, fn, done):
+    def _magic_work(self, fn, done, text='Der Rand wird gesucht …'):
         if self._mjob is not None:
             return
-        job = self._mjob = [None, None, None, done]
+        job = self._mjob = [None, None, None, done, text]
+        self._mtext = text
 
         def run():
             try:
@@ -322,6 +328,9 @@ class MagicTool:
         if self.closed or job is None:
             return
         if job[0].is_alive():
+            if job[4] != self._mtext:                             # Fortschritt
+                self._mtext = job[4]
+                self.redraw()
             self._mpoll = self.win.after(20, self._magic_poll)
             return
         self._mjob = None
@@ -360,6 +369,34 @@ class MagicTool:
             return
         if s.mark(s.active).kind != kind:
             self._magic_work(lambda: s.mark_kind(kind), self._magic_put)
+
+    def magic_alike(self):
+        """Alle anderen Stellen in der Farbe des Markierten dazunehmen; ein Schritt"""
+        s = self.s
+        if self._mjob is not None or s is None or not s.marks:
+            return
+        text = 'Gleiche Stellen werden gesucht …'
+
+        def tell(i, n):                                           # zwei Runden: Die Zahlen selbst sagen nichts, der Anteil schon
+            if self.closed:                                       # Fenster zu: nicht zu Ende rechnen
+                raise SepError('')
+            if self._mjob is not None:
+                self._mjob[4] = T(text) + ' %d %%' % round(100 * i / max(n, 1))
+
+        def work():
+            q, n = s.mark_alike(tell)
+            s.marked(q[0])                                        # gleich hier: bei vielen Stellen dauert das laenger als ein Bild
+            return q, n
+
+        def put(r):
+            if not r[1]:
+                self.say('In dieser Farbe ist keine weitere Stelle mit klarem Rand zu finden.')
+                self.redraw()
+                return
+            s.mark_set(r[0])
+            self._show()
+            self.say(T('Noch eine gleiche Stelle markiert.') if r[1] == 1 else T('%d gleiche Stellen dazu markiert. Umschalt + Klick nimmt eine weg, Klicks nehmen fehlende dazu.') % r[1])
+        self._magic_work(work, put, text)
 
     def magic_drop(self):
         if self._mjob is None and self.s.active is not None:

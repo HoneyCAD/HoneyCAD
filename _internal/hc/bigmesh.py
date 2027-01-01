@@ -150,6 +150,51 @@ def compact(F, n):
     return u, num[F]
 
 
+def slab(V, F, k, c, s):
+    """Netz mit einer Ebene quer zur Achse k schneiden, nur die Seite (V[:, k] - c) * s > 0 behalten -> None: alles liegt dort, sonst (Punkte, Dreiecke,
+    Herkunft je Punkt (-1 = neu), Herkunft je Dreieck (-1 = geteilt), offene Kanten von, nach)"""
+    if _rust(len(F)) and hasattr(R, 'slab'):
+        return R.slab(np.ascontiguousarray(V, np.float64), _i(F), int(k), float(c), float(s))
+    V, F, n = np.asarray(V, float), np.asarray(F), len(V)
+    psi = (V[:, k] - c) * s
+    on = psi > 0
+    m = on[F].sum(1)
+    if (m == 3).all():
+        return None
+    whole, mix = np.flatnonzero(m == 3), np.flatnonzero((m == 1) | (m == 2))
+    G, up, r = F[mix], m[mix] == 1, np.arange(len(mix))
+    lone = np.where(up, np.argmax(on[G], 1), np.argmax(~on[G], 1))      # Ecke, die allein auf ihrer Seite liegt
+    i, j, q = (G[r, (lone + a) % 3].astype(np.int64) for a in range(3))
+    e = np.concatenate([np.stack([i, j], 1), np.stack([i, q], 1)])
+    u, inv = np.unique(e.min(1) * n + e.max(1), return_inverse=True)
+    a, b = u // n, u % n
+    P = V[a] + (V[b] - V[a]) * np.clip(psi[a] / (psi[a] - psi[b]), 0.02, 0.98)[:, None]
+    used = np.zeros(n, bool)
+    for x in (F[whole].ravel(), i[up], j[~up], q[~up]):
+        used[x] = True
+    old = np.flatnonzero(used)
+    num, nu = np.full(n, -1, np.int64), len(old)
+    num[old] = np.arange(nu)
+    x, y = inv[:len(mix)], inv[len(mix):]
+    near = (np.linalg.norm(P[x] - V[q], axis=1) <= np.linalg.norm(P[y] - V[j], axis=1))[~up, None]
+    x, y, i, j, q = x + nu, y + nu, num[i], num[j], num[q]
+    X, Y, J, Q = x[~up], y[~up], j[~up], q[~up]
+    T = np.concatenate([num[F[whole]], np.stack([i, x, y], 1)[up], np.where(near, np.stack([X, J, Q], 1), np.stack([X, J, Y], 1)),
+                        np.where(near, np.stack([X, Q, Y], 1), np.stack([J, Q, Y], 1))])
+    return (np.concatenate([V[old], P]), T, np.r_[old, np.full(len(P), -1)], np.r_[whole, np.full(len(T) - len(whole), -1)], np.where(up, x, y), np.where(up, y, x))
+
+
+def peek(V, F, u, w, lo, hi):
+    """Blick laengs einer Richtung (u, w = Achsen der Ansicht) -> (Dreiecke, die in das Feld lo..hi reichen, aufsteigend; Feld des ganzen Netzes (2, 2))"""
+    if _rust(len(F)) and hasattr(R, 'peek'):
+        i, k = R.peek(np.ascontiguousarray(V, np.float64), _i(F), *([float(c) for c in q] for q in (u, w, lo, hi)))
+        return i, np.array(k).reshape(2, 2)
+    V = np.asarray(V, float)
+    Q = np.stack([V @ np.asarray(u, float), V @ np.asarray(w, float)], 1)[np.asarray(F)]
+    a, b = Q.min(1), Q.max(1)
+    return np.flatnonzero(((b >= lo) & (a <= hi)).all(1)), np.array([a.min(0), b.max(0)])
+
+
 def tri_sum(F, w, n):
     """Je Punkt die Summe der Werte seiner Dreiecke; w (m,) oder (m, k) -> (n,) oder (n, k)"""
     w = np.asarray(w, np.float64)
@@ -285,8 +330,14 @@ def slide(A, B, d, ways, g=None):
     u = np.cross(d, np.eye(3)[np.argmin(np.abs(d))])
     u /= np.linalg.norm(u)
     M = np.stack([u, np.cross(d, u), d])
-    P = [np.asarray(V, float) @ M.T for V, _F in (A, B)]
-    lo, hi = np.max([p[:, :2].min(0) for p in P], axis=0), np.min([p[:, :2].max(0) for p in P], axis=0)
+    P, box = [np.asarray(A[0], float) @ M.T], None
+    if len(B[1]) > 4 * len(A[1]) + 50000:                         # B ist viel groesser (eine Scheibe in der Lampe): nur was in ihrem Blickfeld liegt
+        i, box = peek(B[0], B[1], M[0], M[1], P[0][:, :2].min(0) - 1e-6, P[0][:, :2].max(0) + 1e-6)
+        k, F = compact(np.asarray(B[1])[i], len(B[0]))
+        B = np.asarray(B[0])[k], F
+    P.append(np.asarray(B[0], float) @ M.T)
+    box = [(p[:, :2].min(0), p[:, :2].max(0)) for p in (P if box is None else P[:1])] + ([] if box is None else [box])
+    lo, hi = np.max([q[0] for q in box], axis=0), np.min([q[1] for q in box], axis=0)
     if not (hi > lo).all():
         return np.zeros(len(ways)), np.zeros(len(ways)), []
     g = float(np.clip((hi - lo).max() / 1000, 0.04, 0.2)) if g is None else g
@@ -358,6 +409,206 @@ def closed(F):
             h = mix(mix(np.minimum(a, b)) + np.maximum(a, b))
             s = s + h[a < b].sum(dtype=np.uint64) - h[a > b].sum(dtype=np.uint64)
     return bool(len(F)) and int(s) == 0
+
+
+_AHEAD = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, -1, 0], [1, 0, 1], [1, 0, -1], [0, 1, 1], [0, 1, -1], [1, 1, 1], [1, 1, -1], [1, -1, 1], [1, -1, -1]])
+
+
+class Towers:
+    """Duenne Stellen, die beim Drucken alles darueber allein tragen, bis es mit dem Rest zusammenkommt (haengende Fluegelspitze: die bricht ab).
+    G = volle Wuerfel eines Koerpers, h = Kantenlaenge in mm. .of(D) -> (n, 12) fuer die Richtungen nach unten D (k, 3): Richtung, Gefahr, Beginn, Hoehe
+    ueber der schwaechsten Stelle, ihre Dicke, ihre Hoehe ueber der Platte (mm), ihre Mitte (3, in Wuerfeln), beginnt frei, waechst oben an,
+    was daran haengt (mm3).
+    Gefahr = Laenge / Dicke, duennes zaehlt mehr (so weit biegt sich ein Stab: Laenge hoch 3 durch Dicke hoch 4); schraeg ist er laenger als hoch.
+    AIR: was in der Luft beginnt und kuerzer (mm) und kleiner (mm2) ist, bekommt keine Stuetze und haelt nichts (Straehnen eines Zopfes); bis so hoch
+    (mm) halten Rand und kurze Stuetzen auch das (Saum eines Umhangs)
+    LEAN: laenger als so viel mal die Hoehe hebelt nichts, flacher als 30 Grad liegt es auf seinen Stuetzen (Pfeil, der fast waagerecht liegt)"""
+    AIR, LEAN = (3.0, 6.0, 5.0), 2.0
+
+    def __init__(self, G, h):
+        G = np.asarray(G, bool)
+        self.pad = 0
+        if any(G.take(i, a).any() for a in range(3) for i in (0, -1)):
+            G, self.pad = np.pad(G, 1), 1
+        self.G, self.h = np.ascontiguousarray(G), float(h)
+        self.r = R.Towers(self.G, self.h) if R is not None and hasattr(R, 'Towers') else None
+
+    def of(self, D, dz=None, foot=2.0, least=1.0, unit=2.5, above=4.0):
+        """dz = Schicht (mindestens 1.75 h), foot = so weit halten Stuetzen und Rand den Anfang fest (mm), least = kleinste Dicke, unit = Dicke, bei der die
+        Gefahr gleich Hoehe durch Dicke ist, above = ab dieser Gefahr melden"""
+        D = np.ascontiguousarray(np.atleast_2d(D), np.float64)
+        dz = max(1.75 * self.h, 1.0) if dz is None else float(dz)
+        q = self.r.of(D, dz, float(foot), float(least), float(unit), float(above)) if self.r is not None else self._slow(D, dz, foot, least, unit, above)
+        q[:, 6:9] -= self.pad
+        return q
+
+    def _slow(self, D, dz, foot, least, unit, above):
+        from scipy import ndimage as ndi
+        from scipy.sparse import coo_matrix
+        from scipy.sparse.csgraph import connected_components
+        G, h = self.G, self.h
+        I, out = np.argwhere(G), [np.zeros((0, 12))]
+        num = np.full(G.shape, -1)
+        num[G] = np.arange(len(I))
+        J = [num[tuple((I + v).T)] for v in _AHEAD]
+        P, Q = np.concatenate([np.flatnonzero(j >= 0) for j in J]), np.concatenate([j[j >= 0] for j in J])
+        e, nf = ndi.distance_transform_edt(G)[G].astype(np.float32), int(np.floor(foot / dz + 0.5))
+        for i, d in enumerate(D if len(I) else ()):
+            z = -(I[:, 0] * d[0] + I[:, 1] * d[1] + I[:, 2] * d[2])
+            band = np.floor((z - z.min()) * h / dz).astype(int)
+            on = band[P] == band[Q]                                     # Wuerfel derselben Schicht, die sich beruehren: ein Stueck
+            n, lab = connected_components(coo_matrix((np.ones(int(on.sum()), bool), (P[on], Q[on])), (len(I), len(I))), False)
+            first = np.full(n, len(I))
+            np.minimum.at(first, lab, np.arange(len(I)))
+            o = np.lexsort((first, band[first]))
+            rank = np.empty(n, int)
+            rank[o] = np.arange(n)
+            lab, at, size, thick = rank[lab], band[first[o]], np.bincount(rank[lab], minlength=n), np.zeros(n, np.float32)
+            np.maximum.at(thick, lab, e)
+            w = np.maximum(np.cbrt(size * h * h * h / dz * np.maximum((2.0 * thick.astype(float) - 1.0) * h, 0.5 * h)), least).tolist()
+            a, b = lab[P[~on]], lab[Q[~on]]
+            k = np.unique(np.minimum(a, b) * n + np.maximum(a, b))
+            up, low = [[] for _ in range(n)], [[] for _ in range(n)]
+            for a, b in zip((k // n).tolist(), (k % n).tolist()):
+                up[a].append(b)
+                low[b].append(a)
+            for k in range(n):                                          # den Anfang halten Stuetzen und Rand fest
+                if not low[k]:
+                    C = [k]
+                    while len(C) <= nf and up[C[-1]]:
+                        x = max(up[C[-1]], key=size.__getitem__)
+                        if len(low[x]) > 1:
+                            break
+                        C.append(x)
+                    hold = w[C[-1]]
+                    for x in C:
+                        w[x] = max(w[x], hold)
+            void = [False] * n
+            for k in range(n):
+                if not low[k] and at[k] > 0:
+                    x, big, C = k, size[k], 1
+                    while up[x]:
+                        x = max(up[x], key=size.__getitem__)
+                        if len(low[x]) > 1:
+                            break
+                        big, C = max(big, size[x]), C + 1
+                    void[k] = C * dz < self.AIR[0] and big * h * h * h / dz < self.AIR[1] and at[k] * dz > self.AIR[2]
+            by, deep, strong = [-1] * n, [1] * n, [0.0] * n             # by: naechstes Stueck darunter, durch das jeder Weg zum Boden fuehrt
+            for s in range(n):
+                top = max((strong[p] for p in low[s]), default=0.0)
+                strong[s] = 0.0 if void[s] else min(top, w[s]) if low[s] else w[s]
+                L = [p for p in low[s] if strong[p] >= 0.5 * top]       # viel duennere Wege halten nichts
+                t = L[0] if L else -1
+                for q in L[1:]:
+                    while t != q and t >= 0 and q >= 0:
+                        if deep[t] >= deep[q]:
+                            t = by[t]
+                        else:
+                            q = by[q]
+                    t = t if t == q else -1
+                by[s], deep[s] = t, 1 if t < 0 else deep[t] + 1
+            end, peak, load = (at + 1).tolist(), list(range(n)), size.tolist()
+            for s in range(n - 1, -1, -1):
+                t = by[s]
+                if t >= 0:
+                    load[t] += load[s]
+                if t >= 0 and end[s] > end[t]:
+                    end[t], peak[t] = end[s], peak[s]
+            best = {}                                                   # gleicher Gipfel = ein Turm: (Gefahr, Stueck, unterstes Stueck)
+            mid = np.stack([np.bincount(lab, I[:, c], n) for c in range(3)], 1) / size[:, None]
+            far = np.linalg.norm(mid - mid[peak], axis=1) * h + dz      # bis zur Mitte des obersten Stuecks: schraeg hebelt staerker
+            for k in range(n):
+                s = (end[k] - at[k]) * dz
+                s = float(max(s, min(far[k], self.LEAN * s)) / w[k] * np.cbrt(unit / w[k]))
+                b = best.get(peak[k])
+                best[peak[k]] = (s, k, k) if b is None else (s, k, b[2]) if s > b[0] else b
+            rows = [[i, s, at[a] * dz, (end[k] - at[k]) * dz, w[k], at[k] * dz, *(I[lab == k].sum(0) / size[k]), not low[a], bool(up[g]), load[k] * h ** 3] for g, (s, k, a) in sorted(best.items()) if s >= above]
+            if rows:
+                r = np.array(rows, float)
+                out.append(r[np.argsort(-r[:, 1], kind='stable')])
+        return np.concatenate(out)
+
+
+class Supports:
+    """Was wird beim Drucken gestuetzt, wenn eine bestimmte Seite zur Platte zeigt? P, N = gleichmaessige Stichproben der Oberflaeche und ihre Normalen
+    (n, 3), hid = nach dem Zusammenstecken verdeckt, pay = so viel zaehlt 1 mm2 Stuetze dort, face = Anteil Gesicht, zone = im Gesicht, pair = Nachbarn
+    (i, j), tip = moegliche Spitzen, ring = ihre Nachbarn (je gleich viele), X = Ecken der konvexen Huelle, a = Flaeche je Stichprobe, cell = Breite einer
+    Saeule, k = STEEP, FLAT, TOUCH, TREE (2), FLATTEN (2), SMALL (3), TIP (AddOn/ObjektSeparieren/lay.py). Winzige Ueberhaenge (unter Schuppen, Federn,
+    Haarspitzen) druckt jeder Drucker ohne Stuetze: sie zaehlen kaum.
+    .of(D) -> (len(D), 16) fuer die Richtungen nach unten D, Spalten siehe KEYS. fast: mit dem Rust-Kern, sonst dauert eine Richtung rund 50-mal so lang"""
+    KEYS = 'volume', 'seen', 'hidden', 'touch', 'height', 'area', 'own', 'flat', 'hang', 'face', 'tips', 'stand', 'tree', 'pay', 'joint', 'slim'
+
+    def __init__(self, P, N, hid, pay, face, zone, pair, tip, ring, X, a, cell, k):
+        f, i = lambda x: np.ascontiguousarray(x, np.float64), lambda x: np.ascontiguousarray(x, np.int64)  # noqa: E731
+        b = lambda x: np.ascontiguousarray(x, bool)  # noqa: E731
+        ring = i(ring).reshape(len(tip), -1) if len(tip) else np.zeros((0, 1), np.int64)
+        self.A = A = f(P), f(N), b(hid), f(pay), f(face), b(zone), i(np.stack(pair, 1)).reshape(-1, 2), i(tip), ring, f(X), float(a), float(cell), f(k)
+        self.r = R.Supports(*A) if R is not None and hasattr(R, 'Supports') else None
+        self.fast = self.r is not None
+
+    def of(self, D):
+        D = np.atleast_2d(np.asarray(D, np.float64))
+        D = np.ascontiguousarray(D / np.maximum(np.linalg.norm(D, axis=1, keepdims=True), 1e-300))
+        return self.r.of(D) if self.r is not None else np.array([self._one(d) for d in D]).reshape(-1, 16)
+
+    @staticmethod
+    def turn(d):
+        """Kleinste Drehung, nach der die Richtung d (Laenge 1) nach unten zeigt -> 3x3"""
+        if d[2] > 1 - 1e-12:
+            return np.diag([1.0, -1.0, -1.0])
+        v = np.cross(d, [0.0, 0.0, -1.0])
+        K = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+        return np.eye(3) + K + K @ K / (1 - d[2])
+
+    @staticmethod
+    def rim(Q, m):
+        """Kleinster Abstand der Mitte m zum Rand der konvexen Huelle von Q, negativ: m liegt ausserhalb"""
+        from scipy.spatial import ConvexHull, QhullError
+        if len(Q) < 4:
+            return -1.0
+        try:
+            return float(-(ConvexHull(Q).equations @ np.r_[m, 1.0]).max())
+        except QhullError:
+            return -1.0
+
+    def _one(self, d):
+        from scipy.sparse import coo_matrix
+        from scipy.sparse.csgraph import connected_components
+        P, N, hid, pay, face, zone, pair, tip, ring, X, a, cell, k = self.A
+        steep, full, lie, t0, t1, f0, f1, s0, s1, s2, prick = k
+        M = self.turn(d)
+        P, N, X = P @ M.T, N @ M.T, X @ M.T
+        z = P[:, 2] - X[:, 2].min()
+        g = np.floor((P[:, :2] - P[:, :2].min(0)) / cell).astype(np.int64)
+        col = g[:, 0] * (g[:, 1].max() + 1) + g[:, 1]
+        o = np.lexsort((z, col))
+        z, nz, col, hi, py, fa, zo = z[o], N[o, 2], col[o], hid[o], pay[o], face[o], zone[o]
+        up = np.maximum.accumulate(np.where(nz > 0.05, np.arange(len(z)), -1))      # naechste Oberseite darunter in derselben Saeule
+        on = (up >= 0) & (col[up] == col)
+        h = np.maximum(z - np.where(on, z[up], 0.0), 0.0)
+        w = np.where(h > 0.15, np.clip((-nz - steep) / (full - steep), 0, 1) * -nz * (z > lie) * a, 0.0)
+        m = np.zeros(len(w), bool)
+        m[o] = w > 0
+        i, j = pair.T
+        e = m[i] & m[j]
+        c = connected_components(coo_matrix((np.ones(int(e.sum()), 'i1'), (i[e], j[e])), shape=(len(w), len(w))), directed=False)[1]
+        w = w * np.clip((np.bincount(c, weights=m * a)[c] - s0) / (s1 - s0), s2, 1.0)[o]
+        low, under = (z <= lie) & (nz < -0.5), -nz * a
+        own = float(under[low & ~hi & (nz < -0.998)].sum())
+        press, y, size = (z < f1) & (nz < -0.3), P[:, 2] - X[:, 2].min(), np.ptp(X, axis=0)
+        t = tip[y[tip] <= y[ring].min(1)] if len(tip) else tip     # tiefer als alle Nachbarn: faengt in der Luft an
+        q, thin = P[::max(1, len(P) // 15000)], 0.0
+        for s in np.linspace(0.05, 0.5, 10) * size[2]:
+            b = q[np.abs(q[:, 2] - X[:, 2].min() - s) < 0.02 * size[2], :2]
+            b = b - b.mean(0) if len(b) else b
+            v = float(np.sqrt(np.prod(np.ptp(b @ np.linalg.svd(b, full_matrices=False)[2].T, axis=0)))) if len(b) > 5 else 0.0
+            thin = max(thin, (size[2] - s) / max(v, 0.02 * size[2]))
+        return [(w * h).sum(), w[~hi].sum() + 0.5 * w[on & ~hi[up]].sum(), w[hi].sum(), under[low].sum(), size[2], max(1.0, size[0] * size[1]), own, under[low & ~hi].sum() - own,
+                w[zo].sum() + w[on & zo[up]].sum() + under[zo & (z <= lie) & (nz < -0.3)].sum(),
+                (w * fa).sum() + (w * fa[up])[on].sum() + (under * fa * press * np.where(z <= lie, f0, (f0 - 1) * (1 - z / f1))).sum() + prick * min(float(face[t].sum()), 6.0),
+                (y[t] > y.min() + lie + 0.3).sum(), self.rim(np.concatenate([P[o][z <= lie, :2], P[o][(w > 0) & ~on, :2]]), P[:, :2].mean(0)),
+                (w * (np.minimum(h, t0) + t1 * np.maximum(h - t0, 0))).sum(), (w * py).sum() + 0.5 * (w[on] * py[up[on]]).sum(), float((low & hi).any()), thin]
+
 
 
 def ray_mesh(A):

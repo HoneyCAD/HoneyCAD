@@ -25,7 +25,8 @@ FS = """
 #version 330
 uniform vec3 light; uniform float alpha; uniform vec3 eye; uniform vec3 fwd; uniform int ortho;
 uniform vec3 col; uniform int cap; uniform float sel; uniform vec3 tint; uniform float pre; uniform float glow; uniform float dim; uniform float under; uniform float own; uniform int marks;
-uniform mat3 rot; uniform int nface; uniform vec4 fc[4]; uniform vec4 fd[4];      // Gesichter: Mitte und Radius, Blickrichtung und Grenze
+uniform mat3 rot; uniform int nface; uniform vec4 fc[4]; uniform vec4 fd[4]; uniform vec3 fu[4];      // Gesichter: Mitte und Radius, Blickrichtung und Grenze, oben
+uniform int nthin; uniform vec4 th[4];                     // duenne Stellen, die beim Drucken abbrechen koennen: Mitte und Radius
 in vec3 v_w; in float v_h; in float v_psi; in vec4 v_pre; in vec4 v_own; in vec3 v_m;
 out vec4 f;
 void main() {
@@ -46,9 +47,11 @@ void main() {
     float edge = 0.0;
     if (cap == 0) for (int i = 0; i < nface; i++) {
         float d = length(v_m - fc[i].xyz), g = dot(transpose(rot) * n, fd[i].xyz);
-        if (d < fc[i].w && g > fd[i].w) c = mix(c, vec3(1.0, 0.25, 0.62), 0.55);
+        bool chin = dot(v_m - fc[i].xyz, fu[i]) < -0.22 * fc[i].w && dot(transpose(rot) * n, fu[i]) < -0.45;      // unter dem Kinn sind Stuetzen erlaubt
+        if (d < fc[i].w && g > fd[i].w && !chin) c = mix(c, vec3(1.0, 0.25, 0.62), 0.55);
         if (g > fd[i].w) edge = max(edge, 1.0 - smoothstep(0.9, 2.0, abs(d - fc[i].w) / max(fwidth(d), 1e-9)));
     }
+    for (int i = 0; i < nthin; i++) if (length(v_m - th[i].xyz) < th[i].w) c = mix(c, vec3(1.0, 0.42, 0.0), 0.85);
     c = mix(c, vec3(1.0), glow);
     c = mix(c * inten, vec3(1.0), edge);
     if (under > 0.0 && n.z < -0.707 && v_w.z > 0.35) {         // zur Platte ausgerichtet: was gestuetzt wird, ist schraffiert
@@ -100,7 +103,8 @@ class SepGL:
         self.off = {}                                             # Teil -> Verschiebung (Modell-mm)
         self.rot = {}                                             # Teil -> Drehung (3x3) um die Mitte seines Kastens
         self.under = False                                        # Unterseiten schraffieren, die gestuetzt werden
-        self.faces = {}                                           # Figur -> [(Mitte, Blickrichtung, Radius, Grenze)], rosa gezeigt
+        self.faces = {}                                           # Figur -> [(Mitte, Blickrichtung, Radius, Grenze, oben)], rosa gezeigt
+        self.thin = {}                                            # Teil -> [(Mitte, Radius)]: duenne Stellen, die beim Drucken abbrechen koennen, orange
         self.extra = None                                         # lose Stifte auf der Platte: (Puffer, Zeichenliste, Ecken)
         self.hidden = set()
         self.sel = None                                           # (Figur, Teil, Staerke 0..1, Farbe) - psi mit set_psi
@@ -322,8 +326,13 @@ class SepGL:
             p['nface'].value = len(fs)
             if fs:
                 fs = fs + [fs[-1]] * (4 - len(fs))
-                p['fc'].write(np.array([[*c, r] for c, _f, r, _m in fs], 'f4').tobytes())
-                p['fd'].write(np.array([[*f, m] for _c, f, _r, m in fs], 'f4').tobytes())
+                p['fc'].write(np.array([[*c, r] for c, _f, r, *_m in fs], 'f4').tobytes())
+                p['fd'].write(np.array([[*f, m] for _c, f, _r, m, *_up in fs], 'f4').tobytes())
+                p['fu'].write(np.array([up[0] if up else (0, 0, 0) for _c, _f, _r, _m, *up in fs], 'f4').tobytes())
+            th = self.thin.get(h, [])[:4]
+            p['nthin'].value = len(th)
+            if th:
+                p['th'].write(np.array([[*c, r] for c, r in th + [th[-1]] * (4 - len(th))], 'f4').tobytes())
             s = self.sel if self.sel is not None and self.sel[0] * STEP + self.sel[1] == u else None
             mk = u // STEP in self.marks                          # Markierungen des Magischen Pinsels
             p['marks'].value = int(mk)
@@ -339,7 +348,7 @@ class SepGL:
                 q['cvao'][0].render(moderngl.TRIANGLES, vertices=q['nc'])
         if self.extra is not None:
             self._lay(p, None)
-            p['nface'].value = 0
+            p['nface'].value = p['nthin'].value = 0
             p['col'].value, p['cap'].value, p['sel'].value, p['glow'].value, p['under'].value = rgb(self.s.color), 1, 0.0, 0.0, 0.0
             self.extra[1].render(moderngl.TRIANGLES, vertices=self.extra[2])
         self.ctx.enable(moderngl.CULL_FACE)

@@ -5,8 +5,9 @@
 mindestens so dick wie gewuenscht. Hinter jedem Fenster geht ein Durchbruch in den Hohlraum; er ist rundum etwas kleiner als die Scheibe, damit sie auf
 einer schmalen Leiste aufliegt. Die Decke laeuft schraeg zu (45 Grad) und braucht beim Druck keine Stuetzen.
 
-Gerechnet wird auf dem Wuerfelgitter der Figur als Abstandsfeld (> 0 hohl), die Flaeche kommt aus Marching Cubes und wird mit den Taschen der Fenster
-vereinigt (manifold3d). Die Aussenhaut (oft Millionen Dreiecke) bleibt unberuehrt, deshalb geht es schnell."""
+Die Kammer wird auf dem Wuerfelgitter der Figur als Abstandsfeld gerechnet (> 0 hohl), ihre Flaeche kommt aus Marching Cubes. Die Durchbrueche folgen dem
+Umriss der Scheibe genau (unabhaengig vom Gitter). Beides wird mit den Taschen der Fenster vereinigt (manifold3d). Die Aussenhaut (oft Millionen Dreiecke)
+bleibt unberuehrt, deshalb geht es schnell."""
 import numpy as np
 import scipy.sparse as sp
 from scipy import ndimage as ndi
@@ -18,7 +19,10 @@ from hc import bigmesh
 
 from . import cut, inlay
 
-LEDGE = 1.2                   # mm: so breit ist die Leiste, auf der eine Scheibe aufliegt (kleine Fenster: schmaler), und so dick
+LEDGE = 1.2                   # mm: so dick bleibt die Wand rund um die Tasche einer Scheibe mindestens
+REST = 0.8, 0.3               # mm: so breit ist die Leiste, auf der eine Scheibe aufliegt; hoechstens dieser Teil vom Halbmesser des Fensters
+FINE = 0.12                   # mm: so fein wird der Umriss eines Durchbruchs gerechnet
+NECK = 0.5                    # mm: schmaler als das bleibt an einem Durchbruch nichts stehen, das wuerde beim Drucken ohnehin zu
 SIDE = 1.0                    # mm: so viel bleibt neben einem Durchbruch mindestens stehen
 FAR = 16.0                    # mm: so weit hinter der Scheibe darf der Hohlraum beginnen
 WALL = 0.8, 10.0              # mm: kleinste und groesste Wand
@@ -35,6 +39,7 @@ class _Stuck(CavityError):
         self.pane = pane
 
 
+NARROW = 'Hinter den Fenstern ist kein Platz für einen Hohlraum. Eine dünnere Wand, flachere Fenster oder eine größere Figur helfen.'
 ROUGH = 'Der Hohlraum ließ sich hier nicht sauber anschließen. Eine etwas andere Wandstärke hilft.'
 
 
@@ -64,7 +69,7 @@ class _Pane:
         G = np.stack(np.meshgrid(np.arange(a[0], b[0] + g, g), np.arange(a[1], b[1] + g, g), indexing='ij'), 2).reshape(-1, 2)
         s = self.side(G)
         self.inner = float(s.max())                               # Halbmesser des groessten Kreises im Fenster
-        self.ledge = min(LEDGE, 0.35 * self.inner)
+        self.ledge = min(REST[0], REST[1] * self.inner)
         self.area = float((s > 0).sum()) * g * g
 
     def solid(self, L, up=0.05):
@@ -143,9 +148,9 @@ def make(body, pid, wall):
     J = [j for j in D if not j.flat and j.caps is not None and j.caps['body'] is not None]
     if not J:
         raise CavityError('Bitte zuerst ein Fenster heraustrennen: Durch seine Öffnung kommt man innen heran.')
-    A = body.pieces[pid].cells.copy()
-    for j in D:
-        A |= body.pieces[j.a].cells
+    A, parts = body.pieces[pid].cells.copy(), sorted({j.a for j in D})      # alle Fenster koennen ein einziges Teil sein
+    for a in parts:
+        A |= body.pieces[a].cells
     q = np.argwhere(A)
     lo, hi = np.maximum(q.min(0) - 3, 0), np.minimum(q.max(0) + 4, A.shape)
     A = np.pad(A[tuple(slice(a, b) for a, b in zip(lo, hi))], 1)
@@ -157,7 +162,7 @@ def make(body, pid, wall):
 
     # Abstand zur Aussenhaut: nahe der Wand genau, tief innen reicht das Gitter
     B = _skin(body, body.lab == pid, 0.7 * h)
-    S = np.concatenate([B] + [_skin(body, body.lab == j.a, 0.7 * h) for j in D])
+    S = np.concatenate([B] + [_skin(body, body.lab == a, 0.7 * h) for a in parts])
     f = E - wall
     near = np.flatnonzero(((np.abs(f) < 2.0 * h) & (E > 0)).ravel())      # nicht die Luft rundum
     X = pos(near)
@@ -167,8 +172,7 @@ def make(body, pid, wall):
     f.ravel()[near] = np.minimum(cKDTree(S[box]).query(X, workers=-1)[0], E.ravel()[near]) - wall
 
     # Taschen der Fenster und Loecher der Verbinder bleiben umwandet
-    solid = np.flatnonzero(E.ravel() > 0.5 * h)
-    X = pos(solid)
+    solid = E > 0.5 * h
     panes, look = [], {}
     for j in D:
         if j not in J:
@@ -179,18 +183,22 @@ def make(body, pid, wall):
         L_ = body.V[j.loop] * z
         p.room = min(1.6 * h, 0.5 * max(0.1, float((L_ @ p.d - p.bed(p.uv[:p.n])).min())))      # so weit ragt der Durchbruch in die Tasche
         panes.append(p)
-        s, uv = p.look(X)
         a, b = p.uv.min(0) - LEDGE - 3 * h, p.uv.max(0) + LEDGE + 3 * h
-        k = np.flatnonzero((s > -j.plug.depth - 3 * h - LEDGE) & (s < FAR) & ((uv > a) & (uv < b)).all(1))
-        s, r = s[k], p.side(uv[k])
+        front = j.plug.depth + 3 * h + LEDGE
+        k = _around(solid, p, a, b, float(p.h.min()) - FAR, float(p.h.max()) + front, o, h)
+        s, uv = p.look(pos(k))
+        c = (s > -front) & (s < FAR) & ((uv > a) & (uv < b)).all(1)
+        k, s, r = k[c], s[c], p.side(uv[c])
         away = np.where(r > 0, s, np.where(s > 0, np.hypot(r, s), -r))      # Abstand zur Tasche
-        k = solid[k]
         f.ravel()[k] = np.minimum(f.ravel()[k], away - LEDGE)
         look[p] = k, s, r
-    for t in body._taken(pid):
+    pins = body._taken(pid)
+    k = np.flatnonzero(solid.ravel()) if pins else None
+    X = pos(k) if pins else None
+    for t in pins:
         v = X - t.c
         away = np.linalg.norm(v - np.clip(v @ t.d, -t.depth - cut.END if t.kind != 'body' else 0.0, t.depth + cut.END if t.kind != 'part' else 0.0)[:, None] * t.d, axis=1)
-        f.ravel()[solid] = np.minimum(f.ravel()[solid], away - t.a * cut.reach(t.shape) - t.tol - min(wall, 2.0))
+        f.ravel()[k] = np.minimum(f.ravel()[k], away - t.a * cut.reach(t.shape) - t.tol - min(wall, 2.0))
 
     # Kammern: nichts Enges, Decke schraeg
     r = max(1.0, 1.5 * h)
@@ -200,8 +208,9 @@ def make(body, pid, wall):
     L, n = ndi.label(M)
     if not n:
         raise CavityError('Für einen Hohlraum ist die Figur hier zu dünn. Eine dünnere Wand oder eine größere Figur hilft.')
-    keep, ways = set(), []
-    for p in panes:
+    keep, ways, close = set(), [], _next_door(panes, look, A.size)
+    B = B[np.argsort(B[:, 2], kind='stable')]                     # nach Hoehe sortiert: je Fenster nur der passende Streifen
+    for i_, p in enumerate(panes):
         k, s, r = look[p]
         on = (r > p.ledge) & (s > 0)
         if not on.any():
@@ -213,41 +222,109 @@ def make(body, pid, wall):
         depth = (int(np.argmax(hit >= 0.6 * hit.max())) + 1.5) * h
         i = np.flatnonzero((r > p.ledge - 2 * h) & (s < depth + 2 * h) & (s > -4 * h))
         Y = pos(k[i])
-        c = ((B > Y.min(0) - SIDE - 3 * h) & (B < Y.max(0) + SIDE + 3 * h)).all(1)
-        out = cKDTree(B[c]).query(Y, workers=-1)[0] - SIDE if c.any() else np.full(len(Y), 9.0)
+        a, b = Y.min(0) - SIDE - 3 * h, Y.max(0) + SIDE + 3 * h
+        c = B[np.searchsorted(B[:, 2], a[2], 'right'):np.searchsorted(B[:, 2], b[2])]
+        c = c[((c[:, :2] > a[:2]) & (c[:, :2] < b[:2])).all(1)]
+        out = cKDTree(c).query(Y, workers=-1)[0] - SIDE if len(c) else np.full(len(Y), 9.0)
+        out = np.minimum(out, close(i_, k[i]))                    # nicht durch die Tasche nebenan
         v = np.minimum(np.minimum(r[i] - p.ledge, out), np.minimum(s[i] + p.room, depth - s[i]))
-        for q in panes:                                           # nicht durch die Tasche nebenan
-            if q is not p:
-                a, e, m = look[q]
-                x = np.full(A.size, 9.0, np.float32)
-                x[a] = np.where(m > 0, e, np.where(e > 0, np.hypot(m, e), -m)) - SIDE
-                v = np.minimum(v, x[k[i]])
         t = np.unique(L.ravel()[k[i][v > 0]])
         if (t > 0).any():
-            keep |= set(t[t > 0].tolist())
-            ways.append((p, k[i], v))
+            way = _way(p, depth, k[i], out, A.shape, o, h)
+            if way is not None:
+                keep |= set(t[t > 0].tolist())
+                ways.append((p, way))
     if not ways:
-        raise CavityError('Hinter den Fenstern ist kein Platz für einen Hohlraum. Eine dünnere Wand, flachere Fenster oder eine größere Figur helfen.')
-    M = np.isin(L, sorted(keep))
+        raise CavityError(NARROW)
+    U, C = _surface(f, np.isin(L, sorted(keep)), o, h)
     while True:
         try:
-            return _join(body, [p for p, _k, _v in ways], len(panes), *_surface(f, M, ways, o, h), wall)
+            return _join(body, ways, len(panes), U, C, wall)
         except _Stuck as ex:                                      # dieses Fenster bleibt innen zu, die anderen gehen
             ways = [w for w in ways if w[0] is not ex.pane]
             if not ways:
                 raise CavityError(ROUGH)
 
 
-def _surface(f, M, ways, o, h):
-    """Kammern M (im Feld f) und Durchbrueche ways -> geschlossene Flaeche des Hohlraums (Punkte in mm, Dreiecke)"""
+def _around(solid, p, a, b, z0, z1, o, h):
+    """Wuerfel der Figur rund um das Fenster p: flache Nummern, aufsteigend (und ein paar mehr). a, b = Feld in der Fensterebene, z0..z1 = Strecke in
+    Steckrichtung (mm)"""
+    C = np.array([u * p.u + v * p.v + w * p.d for u in (a[0], b[0]) for v in (a[1], b[1]) for w in (z0, z1)])
+    lo = np.clip(np.floor((C.min(0) - o) / h).astype(int), 0, solid.shape)
+    hi = np.clip(np.ceil((C.max(0) - o) / h).astype(int) + 1, 0, solid.shape)
+    i = np.nonzero(solid[tuple(slice(x, y) for x, y in zip(lo, hi))])
+    return np.ravel_multi_index(tuple(q + x for q, x in zip(i, lo)), solid.shape)
+
+
+def _next_door(panes, look, size):
+    """Abstand zu den Taschen der anderen Fenster -> Funktion (Nummer des Fensters, Wuerfel) -> mm, hoechstens 9. Je Wuerfel werden die zwei naechsten
+    Taschen gemerkt: So ist es auch bei hundert Fenstern eine einzige Runde"""
+    one, two, who = np.full(size, 9.0, np.float32), np.full(size, 9.0, np.float32), np.full(size, -1, np.int32)
+    for i, q in enumerate(panes):
+        a, e, m = look[q]
+        x = np.minimum(np.where(m > 0, e, np.where(e > 0, np.hypot(m, e), -m)) - SIDE, 9.0).astype(np.float32)
+        y = one[a]
+        c = x < y
+        two[a] = np.where(c, y, np.minimum(two[a], x))
+        one[a], who[a] = np.where(c, x, y), np.where(c, i, who[a])
+    return lambda i, k: np.where(who[k] == i, two[k], one[k])
+
+
+def _way(p, depth, k, out, shape, o, h):
+    """Durchbruch hinter dem Fenster p: gerade nach innen bis depth unter den Taschenboden, rundum um die Leiste kleiner als die Scheibe; glatt, denn der
+    Umriss kommt von der Scheibe selbst. out = Platz bis zur Aussenhaut und zu den Taschen nebenan an den Wuerfeln k (mm) -> (Punkte, Dreiecke) oder None"""
+    import manifold3d as mf
+    from skimage.measure import find_contours
+    lo, hi = p.uv.min(0) - 3 * FINE, p.uv.max(0) + 3 * FINE
+    n = np.ceil((hi - lo) / FINE).astype(int) + 1
+    uv = np.stack(np.meshgrid(*(a + FINE * np.arange(m) for a, m in zip(lo, n)), indexing='ij'), 2)
+    f = p.side(uv.reshape(-1, 2)).reshape(n) - p.ledge
+    if out.min() < 0:                                             # irgendwo ist es eng: dort wird der Umriss kleiner, ueber die ganze Tiefe gleich
+        q = np.stack(np.unravel_index(k, shape), 1)
+        a = q.min(0)
+        B = np.full(q.max(0) - a + 1, 9.0, np.float32)
+        B[tuple((q - a).T)] = out
+        g = max(2, int(0.5 * h / FINE))
+        c = uv[::g, ::g].reshape(-1, 2)
+        X = c[:, :1] * p.u + c[:, 1:] * p.v
+        low = np.full(len(c), 9.0)
+        for s in np.arange(-p.room, depth + 0.25 * h, 0.5 * h):
+            Y = ((X + (p.bed(c) - s)[:, None] * p.d) - o) / h - a
+            low = np.minimum(low, ndi.map_coordinates(B, Y.T, order=1, mode='constant', cval=9.0))
+        low = low.reshape(uv[::g, ::g].shape[:2])
+        i, j = np.indices(n) / g
+        f = np.minimum(f, ndi.map_coordinates(low, [i, j], order=1, mode='nearest'))
+    L = [lo + FINE * (q[:-1] - 1) for q in find_contours(np.pad(f, 1, constant_values=-1.0), 0.0) if len(q) > 3]
+    if not L:
+        return None
+    c = mf.CrossSection(L, mf.FillRule.EvenOdd)
+    c = c.offset(-0.5 * NECK, mf.JoinType.Round).offset(0.5 * NECK, mf.JoinType.Round) ^ c
+    c = mf.CrossSection.batch_boolean([q for q in c.decompose() if q.area() > 1.0] or [mf.CrossSection()], mf.OpType.Add).simplify(0.01)
+    if c.is_empty():
+        return None
+    m = c.extrude(depth + p.room)
+    if not p.flat:
+        m = m.refine_to_length(max(0.5, 0.05 * float((hi - lo).max())))
+    m = m.to_mesh64()
+    V, F = np.array(m.vert_properties, float)[:, :3], np.array(m.tri_verts).astype(np.int64)
+    V[:, 2] += p.bed(V[:, :2]) - depth
+    return V @ np.stack([p.u, p.v, p.d]), F
+
+
+def _surface(f, M, o, h):
+    """Kammern M (im Feld f) -> geschlossene Flaeche des Hohlraums (Punkte in mm, Dreiecke)"""
     from skimage.measure import marching_cubes
-    # Feld: Kammern (Stufen des Gitters geglaettet), dazu die Durchbrueche
-    m = ndi.gaussian_filter((ndi.distance_transform_edt(M) - ndi.distance_transform_edt(~M)).astype(np.float32) * h, 1.0)
+    # wo nur die Wand begrenzt, gilt das Feld genau; was die Decke oder enge Stellen wegnehmen, steht in M: Stufen des Gitters glaetten
+    m = (ndi.distance_transform_edt(M) - ndi.distance_transform_edt(~M)).astype(np.float32) * h
+    least = np.minimum(f - 0.6 * h, m - 1.05 * h)                 # so viel bleibt auf jeden Fall hohl: Glaetten darf enge Durchgaenge nicht schliessen
+    m = ndi.gaussian_filter(m, 1.4) + 0.6 * h
     f = np.clip(np.minimum(f, m), -3 * h, 3 * h)
     f[(m < -1.5 * h)] = -3 * h
-    for _p, k, v in ways:
-        f.ravel()[k] = np.maximum(f.ravel()[k], np.clip(v, -3 * h, 3 * h))
-    f[(np.abs(f) < 0.05 * h)] = -0.05 * h
+    f = ndi.gaussian_filter(f, 1.0) - 0.05 * h                    # glatte Waende: kleine Beulen vom Zierrat aussen verschwinden
+    f = np.clip(np.maximum(f, least), -3 * h, 3 * h)
+    f[(np.abs(f) < 0.02 * h)] = -0.02 * h
+    if not (f > 0).any():
+        raise CavityError(NARROW)
     f = np.pad(f, 1, constant_values=-3 * h)
     U, C, _n, _v = marching_cubes(f, 0.0, spacing=(h, h, h))
     U, C = U.astype(float) + o - h, C.astype(np.int64)
@@ -265,11 +342,19 @@ def _solid(V, F):
     return (m if m.status() == mf.Error.NoError else None), k
 
 
-def _join(body, panes, total, U, C, wall):
-    """Hohlraum U, C (geschlossen, mm) und die Taschen der Fenster panes zu einer Flaeche vereinigen -> Ergebnis von make. Gerechnet wird mit Koerpern: Jede
-    Tasche bekommt dafuer oben einen Kragen mit Deckel, der danach wieder entfaellt. Was hinter einem Fenster stehen bleibt, darf jede Form haben."""
+def _join(body, ways, total, U, C, wall):
+    """Kammern U, C (geschlossen, mm), Durchbrueche und Taschen der Fenster (ways) zu einer Flaeche vereinigen -> Ergebnis von make. Gerechnet wird mit
+    Koerpern: Jede Tasche bekommt dafuer oben einen Kragen mit Deckel, der danach wieder entfaellt. Was hinter einem Fenster stehen bleibt, darf jede Form haben."""
     import manifold3d as mf
-    cave, kc = _solid(U, C)
+    panes, W = [p for p, _w in ways], [_solid(U, C)[0]]
+    if W[0] is None:
+        raise CavityError(ROUGH)
+    for p, w in ways:
+        W.append(_solid(*w)[0])
+        if W[-1] is None:
+            raise _Stuck(p)
+    R = mf.Manifold.batch_boolean(W, mf.OpType.Add).to_mesh64()
+    cave, kc = _solid(np.array(R.vert_properties, float)[:, :3], np.array(R.tri_verts).astype(np.int64))
     if cave is None:
         raise CavityError(ROUGH)
     L = [body.V[p.j.loop] * body.scale for p in panes]
@@ -283,13 +368,14 @@ def _join(body, panes, total, U, C, wall):
     X, T = np.array(R.vert_properties, float)[:, :3], np.array(R.tri_verts).astype(np.int64)
     run = np.repeat(np.array(R.run_original_id), np.diff(np.array(R.run_index).astype(np.int64)) // 3)
     face = np.array(R.face_id).astype(np.int64)
+    whole, part = T, bigmesh.tri_comps(T, len(X), np.ones(len(X), bool))[1]
     k = np.ones(len(T), bool)
     for _m, i, n, _w in Q:                                        # Kragen und Deckel weg
         k &= (run != i) | (face < n)
     T, run, face = T[k], run[k], face[k]
     c = bigmesh.tri_comps(T, len(X), np.ones(len(X), bool))[1]
     dug = np.unique(c[T[run == kc][:, 0]])
-    tree, used, at, size = cKDTree(X), [], [], []
+    tree, used, at, size, edge = cKDTree(X), [], [], [], np.unique(_keys(T[run == kc], len(X)))
     for p, q, (_m, i, _n, w) in zip(panes, L, Q):
         t = run == i
         if not t.any() or not np.isin(c[T[t][0, 0]], dug):        # dieses Fenster fuehrt in keine Kammer
@@ -297,14 +383,14 @@ def _join(body, panes, total, U, C, wall):
         d, v = tree.query(q)
         if d.max() > 1e-9:
             raise _Stuck(p)
-        o = _openings(T[t & (face >= w)], T[run == kc], X, p)
+        o = _openings(T[t & (face >= w)], edge, X, p)
         if o is None:
             continue
         used.append(p)
         at.append(v)
         size.append(o)
     if not used:
-        raise CavityError('Hinter den Fenstern ist kein Platz für einen Hohlraum. Eine dünnere Wand, flachere Fenster oder eine größere Figur helfen.')
+        raise CavityError(NARROW)
     v = np.concatenate(at)
     if len(np.unique(v)) < len(v):
         raise CavityError(ROUGH)
@@ -314,17 +400,24 @@ def _join(body, panes, total, U, C, wall):
     r = np.unique(T)
     r = r[new[r] < 0]
     new[r] = len(v) + np.arange(len(r))
-    vol = max(0.0, M.volume() - sum(q[0].volume() for q in Q)) / 1000.0
+    whole = X[whole[np.isin(part[whole[:, 0]], np.unique(part[v]))]] - X[v[0]]      # nur, was wirklich hohl bleibt
+    vol = float(np.einsum('ij,ij->', whole[:, 0], np.cross(whole[:, 1], whole[:, 2]))) / 6.0
+    vol = max(0.0, vol - sum(q[0].volume() for p, q in zip(panes, Q) if p in used)) / 1000.0
     info = dict(wall=wall, volume=vol, size=tuple(np.ptp(U, axis=0).round(1).tolist()), openings=len(used), opening=max(size, key=lambda b: b[0] * b[1]), closed=total - len(used))
     return [p.j for p in used], np.concatenate([p.j.loop for p in used]), X[r] / body.scale, new[T][:, ::-1], info
 
 
-def _openings(A, B, X, p):
-    """Groesste Oeffnung im Taschenboden: Umrisse, an denen seine Dreiecke A an den Hohlraum B grenzen -> (schmale, lange Seite) in mm oder None"""
-    def keys(T):
-        e = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1)
-        return e[:, 0] * len(X) + e[:, 1]
-    k = np.intersect1d(keys(A), keys(B))
+def _keys(T, n):
+    """Kanten der Dreiecke T als Zahlen (Richtung egal); n = Zahl der Punkte"""
+    a, b = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]).T
+    return np.minimum(a, b) * n + np.maximum(a, b)
+
+
+def _openings(A, edge, X, p):
+    """Groesste Oeffnung im Taschenboden: Umrisse, an denen seine Dreiecke A an den Hohlraum grenzen (edge = dessen Kanten, aufsteigend) -> (schmale, lange
+    Seite) in mm oder None"""
+    k = np.unique(_keys(A, len(X)))
+    k = k[edge[np.minimum(np.searchsorted(edge, k), len(edge) - 1)] == k]
     if not len(k):
         return None
     e = np.stack([k // len(X), k % len(X)], 1)

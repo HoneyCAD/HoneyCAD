@@ -5765,4 +5765,13 @@ EN2.update({
     'Öffnen abgebrochen': 'Opening cancelled',
     'Gruppieren abgebrochen - alles wie vorher': 'Grouping cancelled - everything as before',
     'Schreiben abgebrochen (%s). Der neue Stand liegt vollständig in %s': 'Writing was interrupted (%s). The complete new version is in %s',
+    # 0.193.0: Generatoren aus Add-ons, benoetigte Add-ons
+    'Braucht: %s (geht von selbst mit an)': 'Needs: %s (switched on along with it)', 'dazu: %s': 'also: %s',
+    'braucht das Add-on „%s“, und das ließ sich nicht einschalten': 'needs the add-on “%s”, which could not be switched on',
+    'braucht das Add-on „%s“, und das fehlt im Ordner „AddOn“': 'needs the add-on “%s”, which is missing from the folder “AddOn”',
+    'Dieses Teil stammt aus dem Add-on „%s“. Das fehlt im Ordner „AddOn“. Das Teil bleibt, wie es ist, nur seine Einstellungen lassen sich ohne das Add-on nicht ändern.':
+        'This part comes from the add-on “%s”, which is missing from the folder “AddOn”. The part stays as it is, only its settings cannot be changed without the add-on.',
+    'Dieses Teil stammt aus dem Add-on „%s“, und das ist gerade aus.': 'This part comes from the add-on “%s”, which is switched off at the moment.',
+    'Jetzt einschalten und das Teil öffnen?': 'Switch it on now and open the part?', 'Beispielbild': 'Sample picture', 'Ausschnitt %d × %d Punkte': 'Crop %d × %d pixels',
+    'Wirkt auf das Leuchtbild: Helles lässt später Licht durch, Dunkles bleibt dunkel.': 'Affects the glowing picture: bright areas will let light through, dark ones stay dark.',
 })

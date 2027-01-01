@@ -465,24 +465,129 @@ def gloss_shape(rgba, strength=0.5):
     return out
 
 
-def folder_img(w, h):
-    """Ordner-Symbol als glänzendes Gel (RGBA), Platz für die Anzahl in der Mitte."""
-    W, H = w * SS, h * SS
-    back = Image.new('L', (W, H), 0)
-    d = ImageDraw.Draw(back)
-    d.rounded_rectangle((0.04 * W, 0.10 * H, 0.46 * W, 0.34 * H), radius=0.06 * H, fill=255)
-    d.rounded_rectangle((0.04 * W, 0.20 * H, 0.96 * W, 0.94 * H), radius=0.10 * H, fill=255)
-    front = Image.new('L', (W, H), 0)
-    ImageDraw.Draw(front).rounded_rectangle((0.02 * W, 0.34 * H, 0.98 * W, 0.98 * H), radius=0.10 * H, fill=255)
-    back, front = back.resize((w, h), Image.LANCZOS), front.resize((w, h), Image.LANCZOS)
-    out = Image.new('RGBA', (w, h), (0, 0, 0, 0))
-    bk = rows_img(w, vgrad(h, ((0, '#f0b43a'), (1, '#c98a1c')))).convert('RGBA')
-    bk.putalpha(back)
-    out.alpha_composite(bk)
-    fr = rows_img(w, vgrad(h, ((0, '#fff3b0'), (0.34, '#ffe27a'), (0.62, '#ffcc33'), (0.64, '#ffc21a'), (1, '#f4a90f')))).convert('RGBA')
-    fr.putalpha(front)
-    out.alpha_composite(fr)
-    return gloss_shape(out, 0.35)
+def _weich(w, h, malen):
+    """Weiche Maske w x h: malen(ImageDraw, Breite, Höhe) zeichnet sie überabgetastet"""
+    m = Image.new('L', (w * SS, h * SS), 0)
+    malen(ImageDraw.Draw(m), float(w * SS), float(h * SS))
+    return m.resize((w, h), Image.LANCZOS)
+
+
+def _gefuellt(maske, stops):
+    """Maske mit senkrechtem Verlauf gefüllt -> RGBA"""
+    im = rows_img(maske.width, vgrad(maske.height, stops)).convert('RGBA')
+    im.putalpha(maske)
+    return im
+
+
+# Zeichen auf den Kacheln je Design: Perle mit der Anzahl (oben, unten, Rand), Pfeil „Zurück“ (oben, unten)
+ZEICHEN = {'aero': (('#5cb9f5', '#1f78c8', '#ffffff'), ('#62b4ee', '#2579c4')),
+           'light': (('#5d6678', '#3c4456', '#ffffff'), ('#9aa0ad', '#7b818f')),
+           'dark': (('#4a5264', '#343b4a', '#f2b632'), ('#a7adba', '#868c9a'))}
+
+
+def form_img(rgba, h, b, glanz=True):
+    """Freigestelltes Kachelbild auf höchstens h hoch und b breit, ohne leeren Rand; glanz: kräftiger und mit Schimmer wie auf den Glaskarten"""
+    al = rgba.split()[3]
+    box = al.getbbox()
+    if not box:
+        return None
+    im = rgba
+    if glanz:
+        from PIL import ImageEnhance
+        im = ImageEnhance.Brightness(ImageEnhance.Color(rgba.convert('RGB')).enhance(1.22)).enhance(1.08).convert('RGBA')
+        im.putalpha(al)
+    im = im.crop(box)
+    k = min(h / im.height, b / im.width, 1.45)
+    im = im.resize((max(1, int(round(im.width * k))), max(1, int(round(im.height * k)))), Image.LANCZOS)
+    return gloss_shape(im, 0.4) if glanz else im
+
+
+def perle_img(zahl, r, stil='aero'):
+    """Runde Perle mit der Anzahl (RGBA, 2 r x 2 r)"""
+    from PIL import ImageFont
+    oben, unten, rand = ZEICHEN[stil][0]
+    d = 2 * r
+    voll = _weich(d, d, lambda g, w, h: g.ellipse((0, 0, w - 1, h - 1), fill=255))
+    innen = _weich(d, d, lambda g, w, h: g.ellipse((0.085 * w, 0.085 * h, 0.915 * w - 1, 0.915 * h - 1), fill=255))
+    im = _gefuellt(voll, ((0, rand), (1, rand)))
+    im.alpha_composite(_gefuellt(innen, ((0, oben), (1, unten))))
+    t = str(zahl)
+    px = d * SS * (0.60 if len(t) < 2 else 0.54 if len(t) < 3 else 0.40)
+    try:
+        f = ImageFont.truetype('segoeuib.ttf', int(px))
+    except OSError:
+        f = ImageFont.load_default(int(px))
+    g = Image.new('L', (d * SS, d * SS), 0)
+    x0, y0, x1, y1 = ImageDraw.Draw(g).textbbox((0, 0), t, font=f)
+    ImageDraw.Draw(g).text(((d * SS - x0 - x1) / 2.0, (d * SS - y0 - y1) / 2.0), t, font=f, fill=255)
+    im.paste((255, 255, 255, 255), (0, 0), g.resize((d, d), Image.LANCZOS))
+    return im
+
+
+def folder_img(k, formen=(), zahl=None, stil='aero'):
+    """Ordner-Kachel (seit 0.193.1): gelber Ordner, davor ein oder zwei Formen aus seinem Inhalt (freigestellte Kachelbilder), die Anzahl als
+    Perle unten rechts. k = Größenfaktor (1.0: 100 x 66 Bildpunkte). -> RGBA, seine Mitte gehört in die Mitte der Bildfläche"""
+    glas = stil == 'aero'
+    W, H = int(round(96 * k)), int(round(66 * k))
+    fw, fh = int(round(70 * k)), int(round(52 * k))
+    x0, y0 = (W - fw) // 2, int(round(H - fh - 8.5 * k))           # (Luft unten: dort beginnt die Beschriftung und verdeckte sonst die Perle)
+    form = _weich(fw, fh, lambda d, w, h: (d.rounded_rectangle((0, 0, 0.40 * w, 0.4 * h), 0.07 * h, fill=255),
+                                           d.rounded_rectangle((0, 0.11 * h, w - 1, h - 1), 0.09 * h, fill=255)))
+    f = _gefuellt(form, ((0, '#ffe07a'), (0.12, '#ffd866'), (0.5, '#ffcb3c'), (1, '#f4ac1c')) if glas else
+                  ((0, '#f7c64f'), (0.5, '#f5b942'), (1, '#e9a42c')))
+    kern = _weich(fw, fh, lambda d, w, h: (d.rounded_rectangle((1.1 * SS, 1.1 * SS, 0.40 * w - 1.1 * SS, 0.4 * h), 0.06 * h, fill=255),
+                                           d.rounded_rectangle((1.1 * SS, 0.11 * h + 1.1 * SS, w - 1.1 * SS, h - 1.1 * SS), 0.075 * h, fill=255)))
+    saum = Image.new('RGBA', (fw, fh), hx('#d98e12') + (0,))               # feiner dunkler Saum: der Ordner hebt sich von der hellen Karte ab
+    saum.putalpha(ImageChops.subtract(form, kern).point(lambda v: int(v * 0.55)))
+    f.alpha_composite(saum)
+    grund = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+    grund.alpha_composite(gloss_shape(f, 0.45) if glas else f, (x0, y0))
+    out, p = shadowed(grund, alpha=0.30 if glas else 0.22, blur=2.0 * k, off=max(1, int(round(1.6 * k))))
+
+    def legen(im, mx, my, alpha, blur):
+        s, q = shadowed(im, alpha=alpha, blur=blur * k, off=max(1, int(round(1.6 * k))))
+        x, y = int(round(mx - im.width / 2.0)) - q + p, int(round(my - im.height / 2.0)) - q + p
+        x2, y2 = max(0, -x), max(0, -y)
+        if x2 or y2:
+            s = s.crop((x2, y2, s.width, s.height))
+        out.alpha_composite(s, (x + x2, y + y2))
+    L = [q for q in (form_img(im, (47 if n == 0 else 34) * k, ((58 if len(formen) < 2 else 46) if n == 0 else 32) * k, glas)
+                     for n, im in enumerate(formen[:2])) if q is not None]
+    my = y0 + 0.55 * fh
+    if len(L) == 1:
+        legen(L[0], W / 2.0, my, 0.45, 1.7)
+    elif L:
+        a, b = L[0].width, L[1].width * 0.86                        # zusammen mittig, die zweite halb dahinter
+        x = (W - a - b) / 2.0
+        legen(L[1], x + a + b - L[1].width / 2.0, my - 1.5 * k, 0.40, 1.5)
+        legen(L[0], x + a / 2.0, my, 0.45, 1.7)
+    if zahl is not None:
+        r = int(round(9.6 * k))
+        legen(perle_img(zahl, r, stil), x0 + fw - 1.5 * k, y0 + fh - 4.0 * k, 0.45, 1.2)
+    return out
+
+
+def back_img(k, stil='aero'):
+    """Pfeil „Zurück“ (Kehrtwende nach links), weich gezeichnet -> RGBA, seine Mitte gehört in die Mitte der Bildfläche"""
+    W, H = int(round(64 * k)), int(round(44 * k))
+
+    def malen(d, w, h):
+        e = w / 64.0
+        b, r = 5.6 * e, 9.0 * e                                     # Strichbreite, Radius der Kehre
+        x, y = 53.0 * e, 27.0 * e                                   # rechter Schenkel, unterer Schenkel (Mittellinien)
+        d.line((x, 8.5 * e, x, y - r), fill=255, width=int(round(b)))
+        d.ellipse((x - b / 2, 8.5 * e - b / 2, x + b / 2, 8.5 * e + b / 2), fill=255)
+        d.arc((x - 2 * r - b / 2, y - 2 * r - b / 2, x + b / 2, y + b / 2), 0, 90, fill=255, width=int(round(b)))
+        d.line((x - r, y, 20.0 * e, y), fill=255, width=int(round(b)))
+        q = 1.6 * e                                                 # Spitze mit runden Ecken
+        P = [(10.5 * e, y), (25.5 * e, y - 11.5 * e), (25.5 * e, y + 11.5 * e)]
+        d.polygon(P, fill=255)
+        for i in range(3):
+            d.line((P[i], P[(i + 1) % 3]), fill=255, width=int(round(2 * q)))
+            d.ellipse((P[i][0] - q, P[i][1] - q, P[i][0] + q, P[i][1] + q), fill=255)
+    oben, unten = ZEICHEN[stil][1]
+    im = _gefuellt(_weich(W, H, malen), ((0, oben), (1, unten)))
+    return shadowed(gloss_shape(im, 0.35), alpha=0.30, blur=1.6 * k, off=max(1, int(round(1.4 * k))))[0] if stil == 'aero' else im
 
 
 def glass_icon_bg(w, h, hot=False):
@@ -1016,6 +1121,11 @@ def glass(w, own=None):
     if own is not None:
         info['own'] = bool(own)
     _register(w)
+    if not info.get('map') and info.get('own') is not False:
+        # War w beim letzten Einrechnen verborgen (andere Kachelseite, anderer Reiter), kommt beim Zeigen nur dann ein <Configure>, wenn sich
+        # auch die Größe geändert hat: nach einem Designwechsel blieben schon gesehene Seiten sonst ohne Hintergrund (0.193.1)
+        info['map'] = True
+        w.bind('<Map>', lambda e, ww=w: schedule(ww) if ACTIVE else None, add='+')
     return w
 
 

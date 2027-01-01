@@ -44,6 +44,7 @@ The format is called TOML (simple lines "name = value", text in quotes, # = comm
   version = "1.0.0"                        # your version number
   author = "Your name"
   honeycad_min = "0.128.0"                 # older HoneyCAD versions will not load it
+  requires = ["Wandloecher"]               # only if needed: folder names of other add-ons that are switched on along with it (since 0.193.0)
 
   description = "Was das Add-on macht (German)."
   description_en = "What the add-on does (English)."
@@ -135,6 +136,15 @@ register(api) receives an object "api" – this is how your add-on talks to Hone
         then HoneyCAD tells the AI that the tools exist even while the add-on is off.
     api.addon('FolderName')     module of another add-on if it is on, else None (then go on without its functions and tell the
                                 user what is missing - example: Colorierer and CYMK Mischer)
+    api.add_generators(module)  your own generators (since HoneyCAD 0.193.0): module = from . import gen with the list GENERATORS. Each entry is a dict
+                                with style, label, defaults, help, print, fields and calc(d) -> dict(parts=[dict(mesh=..., color=..., name=...)],
+                                facts=[...], notes=[...]). Window, preview, profiles, undo and the AI tools come from HoneyCAD.
+                                The calculation runs in a helper process: gen.py and __init__.py must not need Tk when loaded.
+                                If the generator takes longer: sets=('slow', ...) and grob=dict(...) with values that are quick. Inserting then adds this
+                                coarse part first and the window calculates the real one meanwhile. If the parts never touch: frei=lambda d: True.
+    api.add_tiles(folder, tiles, images=None, tab='Generator')          (since HoneyCAD 0.193.0)
+                                folder with tiles in the library: tiles = [(name, 'mech', {'style': ..., values}, (width, depth, height), colour)];
+                                images = {name: PNG file with transparent background}. Example: AddOn/Lithophane (gen.py, __init__.py)
     api.on_quit(function)       asked before HoneyCAD closes; return False to stay (e.g. unsaved work in your window)
     api.project                 number of the open project, changes when another one is opened. If your window stays open, remember
                                 obj.id AND api.project: in another project a different part can have the same number (obj.id)

@@ -44,6 +44,7 @@ Das Format heißt TOML (einfache Zeilen „name = Wert“, Text in Anführungsze
   version = "1.0.0"                        # deine Versionsnummer
   author = "Dein Name"
   honeycad_min = "0.128.0"                 # ältere HoneyCAD-Versionen laden es nicht
+  requires = ["Wandloecher"]               # nur wenn nötig: Ordnernamen anderer Add-ons, die von selbst mit angehen (seit 0.193.0)
 
   description = "Was das Add-on macht (deutsch)."
   description_en = "What the add-on does (English)."
@@ -134,6 +135,15 @@ register(api) bekommt ein Objekt „api“ – darüber spricht dein Add-on mit 
         In addon.toml: mcp = "name1, name2" - dann sagt HoneyCAD der KI auch bei ausgeschaltetem Add-on, dass es das gibt.
     api.addon('Ordnername')     Modul eines anderen Add-ons, wenn es an ist, sonst None (dann ohne seine Funktionen weiter
                                 und dem Nutzer sagen, was fehlt - Beispiel: Colorierer und CYMK Mischer)
+    api.add_generators(modul)   eigene Generatoren (seit HoneyCAD 0.193.0): modul = from . import gen mit der Liste GENERATORS. Jeder Eintrag ist ein
+                                dict mit style, label, defaults, help, print, fields und calc(d) -> dict(parts=[dict(mesh=..., color=..., name=...)],
+                                facts=[...], notes=[...]). Fenster, Vorschau, Profile, Rückgängig und die KI-Werkzeuge kommen von HoneyCAD.
+                                Gerechnet wird in einem Hilfsprozess: gen.py und __init__.py dürfen beim Laden kein Tk brauchen.
+                                Rechnet der Generator länger: sets=('slow', ...) und grob=dict(...) mit Werten, die schnell gehen. Beim Einfügen kommt
+                                erst dieses grobe Teil, das Fenster rechnet das richtige nebenher. Berühren sich die Teile nie: frei=lambda d: True.
+    api.add_tiles(ordner, kacheln, images=None, tab='Generator')        (seit HoneyCAD 0.193.0)
+                                Ordner mit Kacheln in der Bibliothek: kacheln = [(Name, 'mech', {'style': ..., Werte}, (Breite, Tiefe, Höhe), Farbe)];
+                                images = {Name: PNG-Datei mit durchsichtigem Grund}. Beispiel: AddOn/Lithophane (gen.py, __init__.py)
     api.on_quit(funktion)       wird vor dem Beenden von HoneyCAD gefragt; False = nicht beenden (z. B. Offenes im Fenster)
     api.project                 Nummer des offenen Projekts, ändert sich beim Öffnen eines anderen. Bleibt dein Fenster offen, merke dir
                                 obj.id UND api.project: in einem anderen Projekt kann ein fremdes Teil dieselbe Nummer (obj.id) haben

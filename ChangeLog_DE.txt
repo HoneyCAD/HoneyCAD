@@ -2,6 +2,28 @@ HoneyCAD - Änderungen
 =====================
 (Neueste Version oben. Nur neue Funktionen und wichtige Änderungen, jeweils kurz beschrieben. Englische Fassung: ChangeLog_EN.txt)
 
+0.193.1 - 2027-01-01
+Bibliothek rechts:
+- Die Ordner bei den Generatoren zeigen jetzt Formen aus ihrem Inhalt und in einer kleinen Perle, wie viele es sind. In allen drei Designs.
+- Die Namen der Ordner sind alle gleich groß geschrieben, der Pfeil „Zurück“ ist weich gezeichnet.
+Behoben:
+- Aero: Die Seiten „Generator“ und „Lithophane“ lagen nicht auf dem Hintergrundbild, um jede Kachel stand ein sichtbarer Kasten. Dasselbe
+  passierte nach einem Designwechsel mit Seiten, die man vorher schon geöffnet hatte.
+- Kacheln mit langen Namen waren etwas niedriger als ihre Nachbarn, darunter schaute ein heller Streifen heraus.
+
+0.193.0 - 2027-01-01
+Neu: Lithophane (eigenes Add-on, ab Werk an):
+- Neuer Ordner „Lithophane“ bei den Generatoren mit 13 Kacheln: Bild, Bild farbig, Halbrund, Halbrund mit Licht, Runde Lampe, Motivlampe,
+  Mondlampe, Herz, Fensterbild, Lichtkasten, Eckige Lampe, Nachtlicht und Prüfstreifen. Ein eigenes Bild oder mehrere auf einmal wählen, fertig.
+- Einfarbig in Weiß oder farbig mit vier Filamenten (CYMK). Gebogene Formen bekommen dafür eine bunte Folie zum Einlegen.
+- Licht-Vorschau: So etwa leuchtet das fertige Stück, im Dunkeln, am Abend oder am Tag, mit warmem, neutralem oder kaltem Licht.
+- Fuß, Fuß mit Licht, Deckel zum Stecken oder Eindrehen, Platz für Teelicht, LED-Scheibe, LED-Streifen oder Fassung und eine Aussparung für
+  das Kabel, alles in den Maßen frei einstellbar.
+- „Plastisch“: Figuren treten auch ohne Licht räumlich hervor.
+Add-ons:
+- Add-ons können eigene Generatoren und Kacheln mitbringen. Braucht ein Add-on ein anderes, schaltet HoneyCAD es von selbst mit ein.
+- Ist das Add-on eines Teils gerade aus, bietet HoneyCAD beim Bearbeiten an, es einzuschalten.
+
 0.192.0 - 2027-01-01
 Objekt separieren:
 - Dünne Spitzen (Flügel, Haare, Krallen) zeigen beim Ausrichten nach oben und wachsen zuletzt. Lange, dünne Anhänge wie Zöpfe und Klingen

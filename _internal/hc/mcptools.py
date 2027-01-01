@@ -221,7 +221,7 @@ class McpTools:
         if detail:
             if isinstance((o.params or {}).get('mech'), str):           # Generator-Teil: seine Einstellungen (aendern mit update_generator)
                 from . import mechgen as mg
-                d['generator'] = self._gen_public(mg.get(o))
+                d['generator'] = self._gen_public(mg.get(o)) if mg.fremd(o) is None else {'style': mg.fremd(o)[0], 'addon_off': mg.fremd(o)[1]}
             d['flip'] = list(o.flip)
             d['triangles'] = sum(max(0, len(p) - 2) for p, _c in o.world_polys())
             d['can_ungroup'] = bool(sc.can_split(o))
@@ -1081,6 +1081,8 @@ class McpTools:
                     now = mg.with_image(d, pth)
                 except mg.MechError as ex:
                     raise ToolError(str(ex))
+                if d['style'] in mg.EXTERN:                      # ebenso: Genanntes gilt mehr als der Vorschlag zum Bild
+                    now = mg.norm(dict(now, **{k: d[k] for k in params if k in d and k != 'img_file'}))
                 if d['style'] == 'relief':                       # was ausdruecklich genannt ist, gilt mehr als der Vorschlag zum Bild
                     now = mg.norm(dict(now, **{k: d[k] for k in ('bg', 'im_rot', 'im_flip', 'im_crop_l', 'im_crop_r', 'im_crop_t', 'im_crop_b') if k in params}))
                 d = now
@@ -1183,6 +1185,8 @@ class McpTools:
             raise ToolError('Objekt %s ist kein Generator-Teil (nur Teile aus add_generator bzw. dem Reiter "Generator")' % id)
         if o.locked:
             raise ToolError('Objekt %s ist gesperrt' % id)
+        if mg.fremd(o) is not None:
+            raise ToolError('Objekt %s gehört zum Add-on "%s", und das ist gerade aus oder fehlt (Optionen > Add-On Manager)' % (id, mg.fremd(o)[1]))
         app = self.app
         if getattr(app, '_mech_win', None) is not None:              # offenes Generator-Fenster erst schliessen (es haelt die alte ID)
             app._mech_close(keep=True)

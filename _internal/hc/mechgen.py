@@ -1376,6 +1376,59 @@ class _TooBig(Exception):
     pass
 
 
+# ------------------------------------------------------------------ Generatoren aus Add-ons (AddonAPI.add_generators, seit 0.193.0)
+# Stil -> Beschreibung. Pflicht: style, label, defaults, help, print, fields, calc(d) -> wie _calc. Frei: extra (Felder des Bild-Fensters), sets (Namen aus
+# _MENGEN), tol_used(d), with_image(d, Datei), on_change(d, Schluessel, Wert, vorher) -> (d, neu aufbauen?), norm(d), image_fields (Bild-Fenster),
+# view_keys (Werte, die nur die Anzeige aendern, z. B. das Licht), views [(Schluessel, Text)], scene(res, Ansicht) -> dict wie mechmode._mech_show, info
+EXTERN = {}
+_MENGEN = dict(grouped=GROUPED, multicolor=MULTICOLOR, self_layout=SELF_LAYOUT, no_tol=NO_TOL, slow=SLOW, heavy=SCHWER, single=SINGLE)
+
+
+def anmelden(spec, addon, quelle=None):
+    """Generator eines Add-ons aufnehmen. addon = Ordnername (steht in jedem Teil: so findet HoneyCAD es wieder), quelle = (Ordner, Modul)
+    fuer den Hilfsprozess"""
+    st = spec['style']
+    if st in DEF and st not in EXTERN:
+        raise ValueError('Generator "%s" gibt es schon' % st)
+    abmelden(st)
+    EXTERN[st] = dict(spec, addon=addon, quelle=quelle)
+    DEF[st], HELP[st], PRINT[st], FIELDS[st] = dict(spec['defaults'], addon=addon), spec['help'], spec['print'], spec['fields']
+    EXTRA[st] = spec.get('extra') or []
+    STYLES.append((st, spec['label']))
+    for k in spec.get('sets') or ():
+        _MENGEN[k].add(st)
+
+
+def abmelden(style):
+    if EXTERN.pop(style, None) is None:
+        return
+    for w in (DEF, HELP, PRINT, FIELDS, EXTRA):
+        w.pop(style, None)
+    STYLES[:] = [s for s in STYLES if s[0] != style]
+    for m in _MENGEN.values():
+        m.discard(style)
+    _LAST.clear()
+
+
+def fremd(o):
+    """Teil eines Generators, den es gerade nicht gibt (Add-on aus oder fehlt) -> (Stil, Ordnername des Add-ons oder ''), sonst None"""
+    try:
+        d = json.loads(o.params['mech'])
+        return None if d['style'] in DEF else (str(d['style']), str(d.get('addon') or ''))
+    except Exception:   # noqa
+        return None
+
+
+def quelle(style):
+    return (EXTERN.get(style) or {}).get('quelle')
+
+
+def _schluessel(d):
+    """Woran ein Ergebnis wiedererkannt wird: alle Einstellungen ausser denen, die nur die Anzeige betreffen"""
+    nur = (EXTERN.get(d['style']) or {}).get('view_keys')
+    return json.dumps({k: v for k, v in d.items() if k not in nur} if nur else d, sort_keys=True)
+
+
 def default(style):
     return dict(COMMON, style=style, **DEF[style])
 
@@ -1431,12 +1484,18 @@ def norm(defn):
     o['fine'] = int(max(0, min(3, int(o['fine']))))
     if not (isinstance(o.get('color'), str) and o['color'].startswith('#') and len(o['color']) == 7):
         o['color'] = DEF[st]['color']
+    if st in EXTERN:
+        o['addon'] = EXTERN[st]['addon']
+        if EXTERN[st].get('norm'):
+            o = EXTERN[st]['norm'](o)
     return o
 
 
 def with_image(d, path):
     """Bilddatei in die Einstellungen legen (Vase, Relief aus Bild). MechError, wenn sie sich nicht lesen laesst."""
     d = norm(d)
+    if d['style'] in EXTERN:
+        return norm(EXTERN[d['style']]['with_image'](d, path))
     more = dict(img=vc.image_load(path, alpha=d['style'] == 'relief')[0], img_name=os.path.basename(path))
     if d['style'] == 'vase':
         more['deco'] = 'image'
@@ -1462,6 +1521,11 @@ def on_change(d, key, value):
     st = d['style']
     again = False
     old = d
+    if st in EXTERN:
+        d = dict(d, **{key: value})
+        if EXTERN[st].get('on_change'):
+            d, again = EXTERN[st]['on_change'](d, key, value, old)
+        return norm(d), again
     if st == 'holescrew':
         if key == 'size':
             return norm(sh.preset(d, value)), True
@@ -1567,6 +1631,8 @@ def on_change(d, key, value):
 
 def _calc(d):
     st = d['style']
+    if st in EXTERN:
+        return EXTERN[st]['calc'](d)
     if st in SPRINGS:
         return sp.spring(d)
     if st in HOOKS:
@@ -1641,7 +1707,7 @@ KANTEN = 20000                                                   # bis zu so vie
 def build(defn=None):
     """-> dict(mesh, n (Dreiecke), parts [(Manifold, Farbe, Name)], size, notes, facts, defn, fine_used, raw)"""
     d = norm(defn)
-    key = json.dumps(d, sort_keys=True)
+    key = _schluessel(d)
     alt = _LAST.get('hier')
     if alt is not None and alt[0] == key:                        # Vorschau und Entwurf fragen dasselbe nacheinander ab
         return alt[1]
@@ -1691,16 +1757,20 @@ def _leicht(x, kanten):
     return type(x)(_leicht(v, kanten) for v in x) if isinstance(x, (list, tuple)) else x
 
 
-def auftrag(d, sprache):
-    """Im Hilfsprozess: wie build, Koerper als Leicht, dazu das Netz fuer den Entwurf (netze). Geht es nicht: die Meldung (Text)"""
+def auftrag(d, sprache, woher=None):
+    """Im Hilfsprozess: wie build, Koerper als Leicht, dazu das Netz fuer den Entwurf (netze). Geht es nicht: die Meldung (Text).
+    woher = quelle() eines Generators aus einem Add-on: sein Rechenteil wird beim ersten Auftrag geladen"""
     if i18n.LANG != sprache:
         i18n.setze(sprache)
+    if woher is not None and d['style'] not in DEF:
+        from . import addons
+        addons.load_generators(*woher)
     try:
         res = build(d)
     except MechError as ex:
         return str(ex)
     netze(res)
-    return _leicht(dict(res, mesh=None, raw={k: res['raw'][k] for k in ('asm', 'grip3d', 'shift', 'pin_size') if k in res['raw']}), res['n'] < KANTEN)
+    return _leicht(dict(res, mesh=None, raw={k: res['raw'][k] for k in ('asm', 'grip3d', 'shift', 'pin_size', 'licht') if k in res['raw']}), res['n'] < KANTEN)
 
 
 def uebernimm(res):
@@ -1708,12 +1778,12 @@ def uebernimm(res):
     if res is None:
         _LAST.pop('neben', None)
     else:
-        _LAST['neben'] = json.dumps(res['defn'], sort_keys=True), res
+        _LAST['neben'] = _schluessel(res['defn']), res
 
 
 def ergebnis(defn=None, rechnen=True):
     """Wie build, auch aus dem Hilfsprozess. rechnen=False: nur, was schon da ist, sonst None"""
-    key = json.dumps(norm(defn), sort_keys=True)
+    key = _schluessel(norm(defn))
     for k, res in list(_LAST.values()):
         if k == key:
             return res
@@ -1839,6 +1909,8 @@ def label(style):
 
 def tol_used(d):
     """Wirkt die Toleranz bei diesen Einstellungen? (sonst zeigt das Fenster sie nicht)"""
+    if (EXTERN.get(d['style']) or {}).get('tol_used'):
+        return bool(EXTERN[d['style']]['tol_used'](d))
     return d['style'] not in NO_TOL and (d['style'] != 'bigletter' or d['join'] == 'pins') and (d['style'] != 'stir' or d['build'] == 'split')
 
 
@@ -1877,7 +1949,8 @@ def _make_group(res, name):
     params['mech_c'] = Mitte des ersten Teils von der Gruppenmitte aus: es bleibt beim Bearbeiten an seiner Stelle."""
     from . import scene as sc
     kids = [sc.mesh_from_array(A, c, n) for A, (_m, c, n) in zip(netze(res), res['parts'])]
-    g = sc.make_group(kids)
+    frei = (EXTERN.get(res['defn']['style']) or {}).get('frei')
+    g = sc.make_group(kids, frei=bool(frei and frei(res['defn'])))
     if g is None:
         raise MechError(T('Das Teil ließ sich nicht aufbauen.'))
     b = res['parts'][0][0].bounding_box()
@@ -1920,6 +1993,8 @@ def make_obj(defn=None, name=None):
     """Als EIN Netz-Objekt (alle Teile lose darin), Unterseite auf z = 0, Mitte bei x = y = 0. -> (Objekt, ergebnis)"""
     from . import scene as sc
     res = ergebnis(defn)
+    if d_anzeige(defn, res['defn']):                             # dieselbe Form, nur anderes Licht
+        res = dict(res, defn=norm(defn))
     d = res['defn']
     if grouped(d) and len(res['parts']) > 1:
         return _make_group(res, name), res
@@ -1935,11 +2010,16 @@ def make_obj(defn=None, name=None):
     return o, res
 
 
+def d_anzeige(defn, alt):
+    """Unterscheiden sich die Einstellungen nur in dem, was die Anzeige betrifft?"""
+    return alt['style'] in EXTERN and norm(defn) != alt
+
+
 def quick_obj(defn=None, name=None):
     """Fuer Generatoren in SLOW: sofort ein grobes Teil mit den richtigen Einstellungen; das Fenster rechnet es im Hintergrund fertig
     (params['mech_draft'], siehe hc.mechmode.cmd_mech)."""
     d = norm(defn)
-    o, _res = make_obj(dict(d, look='tone', fine=0), name)
+    o, _res = make_obj(dict(d, **((EXTERN.get(d['style']) or {}).get('grob') or dict(look='tone')), fine=0), name)
     o.params = dict(o.params, mech=json.dumps(d), mech_draft=True)
     return o
 
@@ -1949,6 +2029,7 @@ def is_mech(o):
 
 
 def get(o):
+    """Einstellungen eines Generator-Teils (vorher fremd(o) fragen: einen unbekannten Generator kann niemand deuten)"""
     try:
         return norm(json.loads(o.params['mech']))
     except Exception:   # noqa

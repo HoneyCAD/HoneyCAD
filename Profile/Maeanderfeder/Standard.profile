@@ -1,9 +1,9 @@
 {
-  "app": "0.192.0",
+  "app": "0.193.1",
   "format": "HoneyCAD-Profil",
   "generator": "Maeanderfeder",
   "name": "Standard",
-  "saved": "2027-01-01 16:36:36",
+  "saved": "2027-01-01 19:25:39",
   "settings": {
     "beams": 8,
     "color": "#3b6fd6",

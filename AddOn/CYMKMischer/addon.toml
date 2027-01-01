@@ -4,9 +4,9 @@
 
 schema_version = 1
 name = "CYMK Mischer"
-version = "0.5.3"
+version = "0.5.4"
 author = "HoneyCAD"
-honeycad_min = "0.164.0"
+honeycad_min = "0.193.0"
 
 description = "Experimentell: mischt die Farben eines flachen, mehrfarbigen Objekts (z. B. aus dem SVG Generator) aus nur vier oder fünf Filamenten – Cyan, Magenta, Gelb, Weiß und/oder Schwarz – Schicht für Schicht übereinander. Figuren mit Textur (GLB) färbt er mit Mischfarben für Bambu Studio (5 Rollen, am besten mit Werkzeugwechsler). Mit 2D-/3D-Vorschau, AMS-Reihenfolge, Farben aus dem Sortiment des Herstellers je Platz, wenigen Filamentwechseln, Druckplan als PDF und Farbtest-Platte (120 × 120 mm) für die eingelegten Filamente."
 description_en = "Experimental: mixes the colours of a flat multi-colour object (e.g. from the SVG Generator) from only four or five filaments – cyan, magenta, yellow, white and/or black – layer by layer. Figures with a texture (GLB) get mixed colours for Bambu Studio (5 spools, best with a tool changer). With 2D/3D preview, AMS order, colours from the maker's range per slot, few filament changes, a print plan as PDF and a colour test plate (120 × 120 mm) for the loaded filaments."

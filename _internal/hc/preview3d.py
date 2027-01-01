@@ -52,6 +52,22 @@ void main() {
     f = vec4(clamp(col * i, 0.0, 1.0), a);
 }
 """
+# Leuchtende Teile (Lithophane, seit 0.193.0): Licht je Ecke, dazu das Licht im Raum; gerechnet in linearen Farben
+_VS_GLOW = _VS_BIG.replace('in vec3 in_pos;', 'in vec3 in_pos; in vec3 in_glow; out vec3 v_glow;').replace('v_view = v;', 'v_view = v; v_glow = in_glow;')
+_FS_GLOW = """
+#version 330
+uniform vec3 col; uniform vec3 Lv; uniform vec3 r2; uniform float q; uniform vec3 lamp; uniform float room;
+in vec3 v_view; in vec3 v_glow; out vec4 f;
+void main() {
+    vec3 n = normalize(cross(dFdx(v_view), dFdy(v_view)));
+    if (dot(n, vec3(0.0, 0.0, 1.0) - v_view * q) < 0.0) n = -n;
+    float i = 0.30 + 0.60 * clamp(dot(n, Lv), 0.0, 1.0) + 0.10 * (0.5 + 0.5 * dot(n, r2));
+    vec3 x = v_glow * lamp + col * i * room;
+    float m = max(x.r, max(x.g, x.b));
+    if (m > 1.0) x = mix(x / m, vec3(1.0), clamp((m - 1.0) * 0.35, 0.0, 0.8));      // ueberstrahlt: wird weisser, der Farbton bleibt
+    f = vec4(pow(x, vec3(1.0 / 2.2)), 1.0);
+}
+"""
 BIG = 60000
 LIGHT = np.array([-0.35, -0.55, 0.76])
 LIGHT = LIGHT / np.linalg.norm(LIGHT)
@@ -202,7 +218,8 @@ class Preview:
                     x.release()
         except Exception:   # noqa - Grafik schon weg (Programmende, Treiber neu gestartet)
             pass
-        self.fbo_ms = self.fbo = self.size = self.prog = self.prog_big = self._big = None
+        self._glow_weg()
+        self.fbo_ms = self.fbo = self.size = self.prog = self.prog_big = self._big = self.prog_glow = None
 
     # ------------------------------------------------------------ gemeinsam
     @staticmethod
@@ -473,6 +490,148 @@ class Preview:
         img = Image.frombytes('RGB', (w, h), self.fbo.read(components=3))
         return img.transpose(Image.FLIP_TOP_BOTTOM)
 
+    # ------------------------------------------------------------ mit Licht von innen (Lithophane, seit 0.193.0)
+    def glow(self, L, w, h, yaw, pitch, zoom=1.0, persp=True, lamp=(1.0, 0.9, 0.77), power=1.0, room='dark'):
+        """Bild eines leuchtenden Stuecks. L = Leuchten, lamp = Lichtfarbe (linear), power = Helligkeit, room = ROOMS"""
+        hell, hin, staerke = ROOMS.get(room, ROOMS['dark'])
+        col = tuple(float(c) * float(power) * staerke for c in lamp)
+        img = None
+        if self.mode == 'gl':
+            try:
+                img = self._glow_gl(L, w, h, yaw, pitch, zoom, persp, col, hell, hin)
+            except Exception:   # noqa - dann ohne Grafikkarte
+                img = None
+        if img is None:
+            img = self._glow_soft(L, w, h, yaw, pitch, zoom, persp, col, hell, hin)
+        if room != 'day':                                        # leichter Schein um helle Stellen
+            from PIL import ImageChops, ImageFilter
+            k = max(1, min(w, h) // 160)
+            s = img.resize((max(1, w // k), max(1, h // k)), Image.BILINEAR).filter(ImageFilter.GaussianBlur(min(w, h) / k / 22.0))
+            s = s.point([int(v * 0.30) for v in range(256)] * 3).resize((w, h), Image.BILINEAR)
+            img = ImageChops.screen(img, s)
+        return img
+
+    def _glow_gl(self, L, w, h, yaw, pitch, zoom, persp, lamp, room, bg):
+        ctx = self.ctx
+        if self.prog is None:
+            self.prog = ctx.program(vertex_shader=_VS, fragment_shader=_FS)
+        if self.size != (w, h):
+            from .glrender import drop_fbo
+            for a in ('fbo_ms', 'fbo'):
+                drop_fbo(getattr(self, a, None))
+            self.fbo_ms, self.fbo, self.size = ctx.simple_framebuffer((w, h), samples=8), ctx.simple_framebuffer((w, h)), (w, h)
+        if getattr(self, 'prog_glow', None) is None:
+            self.prog_glow = ctx.program(vertex_shader=_VS_GLOW, fragment_shader=_FS_GLOW)
+        alt = getattr(self, '_glow', None)
+        if alt is None or alt[0] is not L:
+            self._glow_weg()
+            ent = []
+            for V, T, E, col in L.teile:
+                D = np.empty((len(V), 6), dtype='f4')
+                D[:, :3], D[:, 3:] = V, 0.0 if E is None else E
+                vbo, ibo = ctx.buffer(D.tobytes()), ctx.buffer(np.ascontiguousarray(T, dtype='i4').tobytes())
+                ent.append((ctx.vertex_array(self.prog_glow, [(vbo, '3f 3f', 'in_pos', 'in_glow')], ibo), vbo, ibo, col))
+            self._glow = alt = (L, ent)
+        R = view_matrix(yaw, pitch)
+        self.fbo_ms.use()
+        ctx.viewport = (0, 0, w, h)
+        ctx.clear(bg[0], bg[1], bg[2], 1.0)
+        ctx.enable(moderngl.DEPTH_TEST)
+        ctx.disable(moderngl.CULL_FACE)
+        ctx.disable(moderngl.BLEND)
+        self.fbo_ms.depth_mask = True
+        c, pj, s, depth = Proj.fit(L.ecken @ R.T, w, h, zoom, persp, None)
+        pr = self.prog_glow
+        pr['R'].write(np.ascontiguousarray(R.T, dtype='f4').tobytes())
+        pr['c'].value = tuple(float(x) for x in c)
+        Q = ((L.teile[L.tisch][0] if L.tisch < len(L.teile) else L.ecken) @ R.T) - c      # der Tisch reicht weiter nach vorn und hinten als das Stueck
+        Q = Q[1.0 - Q[:, 2] * float(pj.q) > 0.15]
+        weit = max(float(np.abs(pj(Q[None])[..., 2]).max()) if len(Q) else 0.0, depth)
+        pr['s'].value = (2.0 * s / w, 2.0 * s / h, 0.98 / weit)
+        pr['o'].value = tuple(float(x) for x in pj.o)
+        pr['q'].value = float(pj.q)
+        pr['Lv'].value = tuple(float(x) for x in (R @ light(pitch)))
+        pr['r2'].value = tuple(float(x) for x in R[:, 2])
+        pr['lamp'].value = lamp
+        pr['room'].value = float(room)
+        for i, (vao, _v, _i, col) in enumerate(alt[1]):
+            if i == L.tisch and pitch < 1.0:                     # von unten gesehen: kein Tisch im Weg
+                continue
+            pr['col'].value = tuple(float(x) ** 2.2 for x in col)
+            vao.render(moderngl.TRIANGLES)
+        ctx.copy_framebuffer(self.fbo, self.fbo_ms)
+        return Image.frombytes('RGB', (w, h), self.fbo.read(components=3)).transpose(Image.FLIP_TOP_BOTTOM)
+
+    def _glow_weg(self):
+        for e in (getattr(self, '_glow', None) or (0, ()))[1]:
+            for x in e[:3]:
+                try:
+                    x.release()
+                except Exception:   # noqa
+                    pass
+        self._glow = None
+
+    def _glow_soft(self, L, w, h, yaw, pitch, zoom, persp, lamp, room, bg):
+        """Ohne Grafikkarte, im halb so grossen Bild: grosse Dreiecke malt PIL (ihre Nummer je Bildpunkt, daraus Tiefe und Farbe), kleine werden ein
+        Punkt; der vorderste gewinnt"""
+        from scipy.ndimage import distance_transform_edt
+        R = view_matrix(yaw, pitch)
+        w2, h2 = max(40, w // 2), max(40, h // 2)
+        c, pj, s, _d = Proj.fit(L.ecken @ R.T, w2, h2, zoom, persp, None)
+        nah = 0.1 / pj.q if pj.q else None                       # naeher an der Kamera kippt die Abbildung um (Tisch)
+        G, K = [], []
+        for i in [L.tisch] + [i for i in range(len(L.teile)) if i != L.tisch]:       # der Tisch liegt hinter allem
+            V, T, E, col = L.teile[i]
+            if i == L.tisch and pitch < 1.0:
+                continue
+            P = ((V @ R.T) - c)[T]
+            gut = (P[:, :, 2] < 0.9 / pj.q).all(1) if nah else np.ones(len(P), dtype=bool)
+            P, T = P[gut], T[gut]
+            n = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
+            n = n / np.maximum(np.linalg.norm(n, axis=1), 1e-30)[:, None]
+            n *= np.where(n[:, 2] < 0.0, -1.0, 1.0)[:, None]
+            q = 0.30 + 0.60 * np.clip(n @ (R @ light(pitch)), 0.0, 1.0) + 0.10 * (0.5 + 0.5 * (n @ R[:, 2]))
+            K.append(np.asarray(col)[None] ** 2.2 * q[:, None] * room + (0.0 if E is None else E[T].mean(1) * np.asarray(lamp)[None]))
+            P = pj(P)
+            G.append(np.stack([P[..., 0] * s + w2 / 2.0, h2 / 2.0 - P[..., 1] * s, P[..., 2]], -1))
+        nt = len(G[0]) if L.tisch < len(L.teile) and pitch >= 1.0 else 0
+        G, K = np.concatenate(G), np.clip(np.concatenate(K), 0.0, 1.0) ** (1.0 / 2.2)
+        gross = np.nonzero((np.ptp(G[:, :, 0], 1) > 2.0) | (np.ptp(G[:, :, 1], 1) > 2.0))[0]
+        gross = gross[np.argsort(np.where(gross < nt, -1e9, 0.0) + G[gross, :, 2].mean(1), kind='stable')]
+        nr = Image.new('I', (w2, h2), 0)
+        d = ImageDraw.Draw(nr)
+        for i, p in zip(gross.tolist(), G[gross][:, :, :2].reshape(-1, 6).tolist()):
+            d.polygon(p, fill=i + 1)
+        nr = np.asarray(nr).astype(np.int64)
+        img = np.where((nr > 0)[..., None], K[np.maximum(nr - 1, 0)], np.asarray(bg, dtype=float))
+        y, x = np.nonzero(nr)
+        g = G[nr[y, x] - 1]
+        e1, e2 = g[:, 1] - g[:, 0], g[:, 2] - g[:, 0]
+        det = e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]
+        det = np.where(np.abs(det) < 1e-9, 1e-9, det)
+        dx, dy = x + 0.5 - g[:, 0, 0], y + 0.5 - g[:, 0, 1]
+        u, v = (dx * e2[:, 1] - dy * e2[:, 0]) / det, (e1[:, 0] * dy - e1[:, 1] * dx) / det
+        Zb = np.full((h2, w2), -1e18)
+        Zb[y, x] = np.where(nr[y, x] - 1 < nt, -1e17, np.clip(g[:, 0, 2] + u * e1[:, 2] + v * e2[:, 2], g[:, :, 2].min(1), g[:, :, 2].max(1)))
+        klein = np.ones(len(G), dtype=bool)
+        klein[gross] = False
+        X, Y, Z = G[klein].mean(1).T
+        C = K[klein]
+        X, Y = np.floor(X).astype(int), np.floor(Y).astype(int)
+        m = (X >= 0) & (X < w2) & (Y >= 0) & (Y < h2)
+        X, Y, Z, C = X[m], Y[m], Z[m], C[m]
+        m = Z >= Zb[Y, X] - 0.02 * max(_d, 1.0)
+        X, Y, Z, C = X[m], Y[m], Z[m], C[m]
+        if len(Z):
+            o = np.argsort(Z, kind='stable')
+            da = np.zeros((h2, w2), dtype=bool)
+            img[Y[o], X[o]] = C[o]
+            da[Y, X] = True
+            dist, (iy, ix) = distance_transform_edt(~da, return_indices=True)        # kleine Luecken zwischen den Punkten schliessen
+            zu = (dist > 0) & (dist < 2.3) & (nr <= nt)
+            img[zu] = img[iy[zu], ix[zu]]
+        return Image.fromarray(np.uint8(np.clip(img, 0.0, 1.0) * 255.0 + 0.5)).resize((w, h), Image.BICUBIC)
+
     # ------------------------------------------------------------ ohne Grafikkarte: von hinten nach vorn malen
     def _render_soft(self, items, w, h, yaw, pitch, zoom, bg, view=None, under=None, persp=False, over=None):
         k = 2
@@ -575,6 +734,37 @@ def plane_over(axis, at, lo, hi, tris=None, mid=None, col='#c2188f', width=2.5):
     if tris is not None:
         out.append((section(tris, axis, at), rgb(col), width * 1.3))
     return out
+
+
+# Raum: (Licht im Raum, Hintergrund, Anteil der Lampe - bei Tag wirkt sie schwaecher)
+ROOMS = {'dark': (0.030, (0.045, 0.050, 0.068), 1.0), 'dusk': (0.14, (0.17, 0.19, 0.25), 0.85), 'day': (0.80, (0.74, 0.77, 0.81), 0.40)}
+
+
+class Leuchten:
+    """Ein Stueck mit Licht darin: haut = [(Ecken, Dreiecke, Licht je Ecke (n, 3) linear)], fest = [(Netz, '#farbe')] ohne eigenes Licht,
+    weiss = Farbe des Filaments im Raumlicht. Dazu kommt ein Tisch, auf den das Licht faellt."""
+
+    def __init__(self, haut, fest=(), weiss='#f4f1e8'):
+        self.teile = [(np.asarray(V, dtype=float), T, np.asarray(E, dtype=float), rgb(weiss)) for V, T, E in haut]
+        for M, c in fest:
+            V, T = M if isinstance(M, tuple) else mesh_of(M)
+            self.teile.append((np.asarray(V, dtype=float), T, None, rgb(c)))
+        A = np.concatenate([t[0][::max(1, len(t[0]) // 8000)] for t in self.teile] + [np.stack([t[0].min(0), t[0].max(0)]) for t in self.teile])
+        self.ecken = A
+        lo, hi = A.min(0), A.max(0)
+        mitte, r0 = (lo + hi) / 2.0, max(0.5 * math.hypot(hi[0] - lo[0], hi[1] - lo[1]), 5.0)
+        mw = np.mean([t[2].mean(0) for t in self.teile if t[2] is not None], axis=0) if haut else np.zeros(3)
+        r = r0 * np.concatenate([[0.0], np.linspace(0.35, 1.3, 14), 1.3 + np.linspace(0.06, 1.0, 26) ** 1.5 * 5.5])
+        a = np.linspace(0.0, 2.0 * math.pi, 73)[:-1]
+        V = np.stack([mitte[0] + r[:, None] * np.cos(a), mitte[1] + r[:, None] * np.sin(a), np.full((len(r), len(a)), lo[2] - 0.05)], -1)
+        i, j = np.meshgrid(np.arange(len(r) - 1), np.arange(len(a)), indexing='ij')
+        n, j1 = len(a), (j + 1) % len(a)
+        p, q, s, t = (i * n + j).ravel(), ((i + 1) * n + j).ravel(), ((i + 1) * n + j1).ravel(), (i * n + j1).ravel()
+        H = max(hi[2] - lo[2], 1.0)
+        f = 0.55 * (H * 0.5) ** 2 / ((np.maximum(r - 0.6 * r0, 0.0)) ** 2 + (H * 0.5) ** 2) ** 1.0 * np.clip((6.8 * r0 - r) / (3.0 * r0), 0.0, 1.0)
+        E = np.repeat((f[:, None] * mw[None] * np.array([0.34, 0.27, 0.21]))[:, None], n, 1)
+        self.tisch = len(self.teile)
+        self.teile.append((V.reshape(-1, 3), np.concatenate([np.stack([p, q, s], 1), np.stack([p, s, t], 1)]), E.reshape(-1, 3), (0.42, 0.35, 0.29)))
 
 
 def items_of(pairs, edges=True):

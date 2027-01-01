@@ -349,7 +349,8 @@ class VaseMixin:
         if self._mech_win is None or 'img' not in self._mech_def:
             return
         vase = self._mech_def['style'] == 'vase'
-        if not self._mech_def.get('img'):
+        fremd = mg.EXTERN.get(self._mech_def['style'])
+        if not self._mech_def.get('img') and not fremd:
             return self.vase_img_pick()
         if self._vimg_win is not None:
             self._vimg_win.win.lift()
@@ -358,8 +359,8 @@ class VaseMixin:
         t = self._vimg_win = _ToolWin(self, 'Bild bearbeiten', 'Hell wird hoch, dunkel bleibt tief - die Vorschau zeigt die abgewickelte Wand' if vase else
                                       'Zuschneiden, drehen, heller oder dunkler - die Vorschau zeigt das Bild',
                                       'Fertig', lambda: self._vimg_close(True), lambda: self._vimg_close(False))
-        t.name.configure(text=self._mech_def.get('img_name') or 'Bild')
-        t.help.configure(text='Die KI bekommt immer den Ausschnitt, der hier zu sehen ist. Helligkeit und Kontrast ändern nur die Details und das flache Relief.'
+        t.name.configure(text=self._mech_def.get('img_name') or ('Beispielbild' if fremd else 'Bild'))
+        t.help.configure(text='Wirkt auf das Leuchtbild: Helles lässt später Licht durch, Dunkles bleibt dunkel.' if fremd else 'Die KI bekommt immer den Ausschnitt, der hier zu sehen ist. Helligkeit und Kontrast ändern nur die Details und das flache Relief.'
                          if not vase else
                          'Die Vorschau zeigt die Wand einmal rundum, flach ausgebreitet, die Bildmitte in der Mitte. Der linke und der rechte '
                               'Rand stoßen auf der Vase hinten aneinander - „Naht zeigen“ legt diese Stelle in die Mitte.')
@@ -520,6 +521,21 @@ class VaseMixin:
         import numpy as np
         from PIL import Image, ImageTk
         from . import reliefcalc
+        fremd = (mg.EXTERN.get(d['style']) or {}).get('picture')
+        if fremd is not None:                                    # Bild aus dem Add-on, auch in Farbe
+            try:
+                q = fremd(d)
+            except Exception as ex:   # noqa
+                return t.error(i18n.T('Vorschau nicht möglich (%s).') % repr(ex)[:100])
+            t.error('')
+            k = min((t.pv_w - 8) / q.size[0], (t.pv_h - 8) / q.size[1])
+            klein = q.resize((max(1, int(q.size[0] * k)), max(1, int(q.size[1] * k))), Image.LANCZOS)
+            img = Image.new('RGB', (t.pv_w, t.pv_h), PV_BG)
+            img.paste(klein, ((t.pv_w - klein.size[0]) // 2, (t.pv_h - klein.size[1]) // 2))
+            self._vimg_pil, self._vimg_tk = img, ImageTk.PhotoImage(img)
+            t.pv_label.configure(image=self._vimg_tk)
+            t.pv_info.configure(text=i18n.T('Ausschnitt %d × %d Punkte') % q.size)
+            return
         try:
             A, al = reliefcalc.picture(d)
             G = vc.image_tone(A, d, None if al is None or not (al > 0.5).any() else al > 0.5)

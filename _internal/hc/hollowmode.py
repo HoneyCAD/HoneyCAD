@@ -928,6 +928,11 @@ class _ToolWin:
         if pv['scene'] is None:
             self._pv_show(None, 'Keine Vorschau: mit diesen Einstellungen geht es nicht (Meldung darunter).' if pv['error'] else '')
             return
+        if pv['scene'].get('bild') is not None:                  # diese Ansicht zeichnet ihr Bild selbst (Lithophane mit Licht, seit 0.193.0)
+            im = pv['scene']['bild'](pv['mode'], self.renderer, self.pv_w, self.pv_h, pv['yaw'], pv['pitch'])
+            if im is not None:
+                self._pv_show(im, i18n.T(pv['scene'].get('info', '')) + i18n.T('   (mit der Maus drehen)'))
+                return
         side = p3.camera_side(pv['yaw'])
         key = (pv['mode'], side if pv['mode'] == 'cut' else None)
         items = pv['cache'].get(key)

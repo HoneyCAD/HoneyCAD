@@ -2,6 +2,28 @@ HoneyCAD - Changes
 ==================
 (Latest version first. Only new features and important changes, each described briefly. German version: ChangeLog_DE.txt)
 
+0.193.1 - 2027-01-01
+Library on the right:
+- The generator folders now show shapes from their contents, and a small bead tells how many there are. In all three designs.
+- The folder names are all written in the same size, and the "Back" arrow is drawn smoothly.
+Fixed:
+- Aero: the "Generators" and "Lithophanes" pages did not lie on the background picture, so a visible box surrounded every tile. The same
+  happened after changing the design with pages that had been opened before.
+- Tiles with long names were slightly lower than their neighbours, with a pale strip showing below them.
+
+0.193.0 - 2027-01-01
+New: lithophanes (our own add-on, switched on by default):
+- New folder “Lithophanes” in the generators with 13 tiles: picture, colour picture, half round, half round with light, round lamp, motif lamp,
+  moon lamp, heart, window picture, light box, angular lamp, night light and test strip. Choose one picture or several at once, done.
+- Plain white or in colour with four filaments (CYMK). Curved shapes get a coloured foil to put inside.
+- Light preview: roughly how the finished piece will glow, in the dark, in the evening or by day, with warm, neutral or cold light.
+- Base, base with light, push-fit or twist lid, room for a tea light, LED puck, LED strip or socket, and an opening for the cable, all with
+  adjustable sizes.
+- “Sculpted”: figures stand out even without light.
+Add-ons:
+- Add-ons can bring their own generators and tiles. If an add-on needs another one, HoneyCAD switches it on along with it.
+- If the add-on of a part is switched off, HoneyCAD offers to switch it on when you edit the part.
+
 0.192.0 - 2027-01-01
 Split object:
 - Thin tips (wings, hair, claws) point upwards when parts are oriented and grow last. Long, thin attachments such as braids and blades lie

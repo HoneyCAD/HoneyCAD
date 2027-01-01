@@ -67,7 +67,7 @@ Gedruckte Teile brauchen etwas Spiel, sonst klemmen sie. In HoneyCAD musst du da
 - **Im SVG-Generator:** ein Haken genügt, und alle Teile bekommen ringsum dieselbe Fuge. Aussparungen für Magnete haben ihr eigenes Spiel.
 - **Bei Schrauben:** HoneyCAD merkt sich den Wert, der zu deinem Drucker passt.
 
-### 89 Generatoren: Maße eintragen statt zeichnen
+### Über 100 Generatoren: Maße eintragen statt zeichnen
 Ein Generator baut dir ein fertiges Teil aus wenigen Zahlen. Regler ziehen oder Grundform wählen, und die Vorschau zeigt sofort
 das Ergebnis. Du kannst die Werte später jederzeit wieder ändern.
 
@@ -183,14 +183,19 @@ Vorschau und Schnitt zeigen die Form, bevor du sie baust. Danach liegen alle Tei
   Dreiecken braucht gut 1 GB Arbeitsspeicher. Dabei hilft „Biti-Bee“, unsere eigene kleine Rechensprache.
 
 ### Add-ons: von Anfang an dabei und leicht erweiterbar
-Sechs eigene Add-ons sind schon eingeschaltet:
+Sieben eigene Add-ons sind schon eingeschaltet:
 
+- **Lithophane:** Bilder, die erst im Gegenlicht erscheinen, in Weiß oder farbig: als Platte, Lampe, Mond oder Lichtkasten, mit Licht-Vorschau
 - **Colorierer:** bemalt 3D-Modelle für den Mehrfarbdruck, mit Pinsel, Lasso und einem Füllwerkzeug, das Kanten erkennt
 - **Objekt separieren:** zerlegt Figuren in Kopf, Arme, Beine und mehr. Die Naht läuft genau in der Falte, Zapfen und Loch kommen von selbst dazu
 - **CYMK Mischer** (experimentell): mischt viele Farben aus nur vier oder fünf Filamenten
 - **Wandlöcher:** Lochmuster durch die Wände, zum Beispiel Waben, Tropfen oder Voronoi
 - **Aufnahme:** nimmt das HoneyCAD-Fenster als Video auf, auf Wunsch als Ausschnitt in 16:9, 9:16, 4:3 und weiteren Formaten, der mit der Maus mitfährt
 - **Bilder importieren:** ein Bild als Vorlage zum Nachbauen
+
+Mit **Lithophane** wird aus einem Foto ein leuchtendes Bild: Kachel wählen, Bild laden, fertig. Die Vorschau zeigt, wie es mit Licht etwa aussieht. Den Fuß, den Deckel mit Platz für die Lichtquelle und die Aussparung für das Kabel baut HoneyCAD gleich mit.
+
+<p align="center"><img src="docs/bilder/lithophane.webp" alt="Vier Lithophane in der Licht-Vorschau: farbiges Bild, farbige Lampe, Mondlampe und Herz" width="800"></p>
 
 So malst du im **Colorierer** eine Figur an: Farbe wählen und Flächen mit einem Klick füllen. Das Werkzeug „Höhe“ zieht einen Streifen mit einem Klick ganz um die Figur herum. Mit gedrückter rechter Maustaste drehst du sie und malst auf jeder Seite weiter, das Gesicht kommt mit dem Pinsel dazu.
 
@@ -359,7 +364,7 @@ Printed parts need a little play, otherwise they jam. In HoneyCAD you don't have
 - **In the SVG Generator:** tick one box and all parts get the same gap all around. Recesses for magnets have their own play.
 - **For screws:** HoneyCAD remembers the value that suits your printer.
 
-### 89 generators: enter dimensions instead of drawing
+### More than 100 generators: enter dimensions instead of drawing
 A generator builds a finished part from a few numbers. Drag a slider or pick a basic shape and the preview shows the result at
 once. You can change the values again at any time.
 
@@ -475,14 +480,19 @@ The preview and the cut view show the mould before you build it. Afterwards all 
   needs little more than 1 GB of memory. “Biti-Bee”, our own small computing language, helps with that.
 
 ### Add-ons: included from the start and easy to extend
-Six add-ons of our own are already switched on:
+Seven add-ons of our own are already switched on:
 
+- **Lithophanes:** pictures that only appear with light behind them, in white or in colour: as a plate, lamp, moon or light box, with a light preview
 - **Colorierer:** paints 3D models for multi-colour printing, with a brush, a lasso and a fill tool that detects edges
 - **Split object:** takes figures apart into head, arms, legs and more. The seam runs exactly in the fold, peg and hole are added automatically
 - **CYMK Mixer** (experimental): mixes many colours from only four or five filaments
 - **Wall holes:** hole patterns through the walls, for example honeycomb, teardrops or Voronoi
 - **Recording:** records the HoneyCAD window as a video, if you like as a section in 16:9, 9:16, 4:3 and other formats that moves with the mouse
 - **Import pictures:** a picture as a reference for modelling
+
+**Lithophanes** turns a photo into a glowing picture: choose a tile, load a picture, done. The preview shows roughly how it will look with light. HoneyCAD also builds the base, the lid with room for the light source and the opening for the cable.
+
+<p align="center"><img src="docs/bilder/lithophane.webp" alt="Four lithophanes in the light preview: colour picture, colour lamp, moon lamp and heart" width="800"></p>
 
 This is how you paint a figure in the **Colorierer**: choose a colour and fill areas with one click. The “Height” tool puts a stripe all the way around the figure with one click. Hold the right mouse button to turn the figure and keep painting on every side, then add the face with the brush.
 

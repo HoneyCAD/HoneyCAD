@@ -194,6 +194,9 @@ class AddonWin:
             perms = info.permissions(lang)
             if perms:
                 lines.append(i18n.T('Darf: %s') % '; '.join('%s (%s)' % (k, v) for k, v in perms.items()))
+            if info.requires:
+                lines.append(i18n.T('Braucht: %s (geht von selbst mit an)') % ', '.join(self.man.infos[k].name if k in self.man.infos else k
+                                                                                      for k in info.requires))
             if info.key != info.name:
                 lines.append(i18n.T('Ordner: %s') % info.key)
             for ln in lines:
@@ -260,9 +263,13 @@ class AddonWin:
         else:
             self.man.disable(key)
             hint = 'Add-on „%s“ deaktiviert'
-        self.update_status(key)
+        for k in [key] + self.man.also:
+            self.update_status(k)
         info = self.man.infos.get(key)
-        self.app.hint(i18n.T(hint) % (info.name if info else key))
+        txt = i18n.T(hint) % (info.name if info else key)
+        if self.man.also:                                       # Add-ons, die zusammengehoeren (seit 0.193.0)
+            txt += ' · ' + i18n.T('dazu: %s') % ', '.join(self.man.infos[k].name for k in self.man.also if k in self.man.infos)
+        self.app.hint(txt)
 
     def refresh(self):
         for key in list(self.man.loaded):

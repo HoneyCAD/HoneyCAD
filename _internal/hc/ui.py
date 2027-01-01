@@ -3624,14 +3624,17 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         """Eine Seite der Palette: Kacheln fuer Formen und Ordner; in einem Ordner ist die erste Kachel 'Zurueck'."""
         grid = tk.Frame(self._lib_scroll[cname]['inner'], bg=PANEL)
         self._lib_pages[cname][folder] = grid
+        aero.glass(grid)                                               # hier, nicht nur in _aero_glass_scan: Add-ons lassen Seiten spaeter neu bauen (0.193.1)
         grid.columnconfigure((0, 1), weight=1, uniform='lib')          # gleich breite Kacheln
         tiles = []
         if folder is not None:
             tiles.append(('back', parent))
         tiles.extend(('entry', e) if not isinstance(e, sc.Folder) else ('folder', e) for e in entries)
+        grid._ordner = any(k == 'folder' for k, _e in tiles)
         if folder is not None:
-            tk.Label(grid, text=T(folder), bg=PANEL, fg=ACCTXT, font=FONT_B, anchor='w').grid(row=0, column=0, columnspan=2, sticky='w',
-                                                                                              padx=6, pady=(0, 2))
+            kopf = tk.Label(grid, text=T(folder), bg=PANEL, fg=ACCTXT, font=FONT_B, anchor='w')
+            kopf.grid(row=0, column=0, columnspan=2, sticky='w', padx=6, pady=(0, 2))
+            aero.glass(kopf)
         r0 = 1 if folder is not None else 0
         cells = []                                                     # (Reihe, Beschriftung, Text) fuer _lib_fit
         for i, (kind, item) in enumerate(tiles):
@@ -3644,11 +3647,9 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                 self._thumb_items.append((c, item))              # das Bild kommt in _render_thumbs (Zwischenspeicher oder neu gebaut)
                 text = item[0]
             elif kind == 'folder':
-                self._draw_folder_icon(c, item)
-                text = item.label
+                text = item.label                                # sein Bild: _ordner_bilder
             else:
-                self._draw_back_icon(c)
-                text = 'Zurück'
+                text = 'Back' if i18n.LANG == 'en' else 'Zurück'       # nicht übersetzen lassen: Add-ons nennen „Zurück“ auf Englisch „Undo“
             l = tk.Label(f, text=text, bg=PANEL2, fg=FG, font=FONT, cursor='hand2', justify='center')
             l.pack(pady=(0, 3))
             cells.append((i // 2, l, l.cget('text')))                 # cget: schon uebersetzt
@@ -3667,53 +3668,224 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                 w.bind('<Leave>', lambda e, cc=c: self._tile_hover(cc, False), add='+')
             c._tile = dict(f=f, l=l, kind=kind, item=item, hot=False, aero=False)
             self._lib_tiles.append(c)
+            if kind == 'back':
+                self._zeichen_malen(c)
             c.bind('<Configure>', lambda e, cc=c: self._tile_layout(cc), add='+')
             c.bind('<Map>', lambda e, cc=c: self._tile_layout(cc), add='+')          # wieder zu sehen: Karte passend zur Breite
             l.bind('<Configure>', lambda e, cc=c: self._tile_layout(cc), add='+')
             if aero.ACTIVE:
                 self._tile_aero(c, True)
-            if kind == 'folder':
+            if kind == 'folder' and item.label not in self._lib_pages[cname]:      # (_lib_neu: vorhandene Ordner bleiben stehen)
                 self._build_lib_page(cname, item.label, item.entries, folder)
         grid.bind('<Configure>', lambda e, g=grid, cs=cells: self._lib_fit(g, cs, e.width), add='+')
         return grid
 
+    def _lib_neu(self, cname):
+        """Ein Add-on hat Kachel-Ordner gebracht oder mitgenommen (AddonAPI.add_tiles, seit 0.193.0): oberste Seite neu, neue Ordner dazu, fehlende
+        weg. Die uebrigen Ordner und ihre Bilder bleiben stehen."""
+        seiten = getattr(self, '_lib_pages', {}).get(cname)
+        if seiten is None:
+            return
+        entries, hier = dict(sc.CATEGORIES)[cname], self._lib_page_cur.get(cname)
+        da = {e.label for e in entries if isinstance(e, sc.Folder)}
+        bild = {c._tile['item'].label: c._tile for c in self._lib_tiles if c._tile['kind'] == 'folder'}
+        for k in [k for k in seiten if k is None or (k not in da and any(seiten[k] is fr for fr in getattr(self, '_lib_extra', ())))]:
+            seiten.pop(k).destroy()
+        alt = set(seiten)
+        self._lib_tiles = [c for c in self._lib_tiles if c.winfo_exists()]
+        self._thumb_items = [t for t in self._thumb_items if t[0].winfo_exists()]
+        self._thumbs = {c: b for c, b in self._thumbs.items() if c.winfo_exists()}
+        n = len(self._thumb_items)
+        self._build_lib_page(cname, None, entries, None)
+        self._lib_extra = [fr for fr in getattr(self, '_lib_extra', ()) if fr.winfo_exists()] + [seiten[k] for k in seiten if k not in alt and k is not None]
+        neu = self._thumb_items[n:]
+        if all(self._thumb_fertig(c, item) for c, item in neu) is False:
+            self._render_thumbs(lazy=True)
+        else:
+            for c in self._lib_tiles:
+                t = c._tile
+                if t['kind'] == 'folder' and t.get('folder_ph') is None:
+                    a = bild.get(t['item'].label)
+                    if a is not None and a['item'] is t['item'] and a.get('folder_ph') is not None:
+                        t.update(formen=a['formen'], folder_ph=a['folder_ph'])
+                        self._zeichen_zeigen(c)
+                    else:
+                        self._ordner_bilder(nur=c)
+        self._lib_show_page(cname, hier if hier in seiten else None)
+
+    def _tile_img(self, item):
+        """Mitgebrachtes Kachelbild (scene.TILE_IMG) in Kachelgroesse, ringsum etwas Luft wie bei den Formen -> RGBA oder None"""
+        p = sc.TILE_IMG.get(item[0])
+        if p is None or not (render.HAVE_PIL and render.ImageTk):
+            return None
+        from PIL import Image
+        try:
+            with Image.open(p) as im:
+                im = im.convert('RGBA')
+            im.thumbnail((self.TILE_W, int(round(self.TILE_TOP * 0.88))), Image.LANCZOS)
+            g = Image.new('RGBA', (self.TILE_W, self.TILE_TOP), (0, 0, 0, 0))
+            g.paste(im, ((g.size[0] - im.size[0]) // 2, (g.size[1] - im.size[1]) // 2))
+            return g
+        except Exception:  # noqa - Datei fehlt: HoneyCAD zeichnet die Form
+            return None
+
+    def _thumb_fertig(self, c, item):
+        """Kachel mit mitgebrachtem Bild: zeigen -> geklappt?"""
+        g = self._tile_img(item)
+        if g is None:
+            return False
+        from PIL import Image
+        try:
+            if aero.ACTIVE:
+                self._tile_thumb(c, g)
+            else:
+                grund = Image.new('RGBA', g.size, PANEL2)
+                grund.alpha_composite(g)
+                self._thumb_show(c, grund.convert('RGB'))
+            return True
+        except Exception:  # noqa
+            return False
+
     def _lib_fonts(self):
-        """Schriften der Kachel-Beschriftung: normal, und kleiner nur fuer den Notfall (ein einzelnes Wort zu breit - kommt nur bei
-        sehr hoher Bildschirmskalierung vor; dort ist auch 6 pt noch so gross wie 9 pt bei 96 dpi)"""
+        """Schriften der Kachel-Beschriftung: normal, dann je einen Bildpunkt kleiner (ein einzelnes Wort zu breit), bis 6 pt"""
         if getattr(self, '_lib_fnts', None) is None:
             import tkinter.font as tkfont
             fam, size = FONT[0], FONT[1]
-            self._lib_fnts = [tkfont.Font(self, family=fam, size=sz) for sz in range(size, 5, -1)]
+            px = [int(round(float(self.tk.call('tk', 'scaling')) * q)) for q in (size, 6)]
+            self._lib_fnts = [tkfont.Font(self, family=fam, size=size)] + [tkfont.Font(self, family=fam, size=-q) for q in range(px[0] - 1, px[1] - 1, -1)]
         return self._lib_fnts
 
     def _lib_fit(self, grid, cells, width):
         """Kachel-Beschriftungen einpassen (0.118.0, Nutzer: „manche Beschriftungen passen garnicht in die kacheln, bitte erzeuge eine
         zweite zeile damit alles sauber hineinpasst“): was nicht in eine Zeile passt, bricht in eine zweite um (fit_lines). Die
-        Kacheln einer Reihe bekommen gleich viele Zeilen - einzeilige Texte stehen dann mittig. Passt ein einzelnes Wort nicht (nur
-        bei sehr hoher Bildschirmskalierung), wird diese eine Beschriftung kleiner geschrieben. Laeuft bei jeder Breitenaenderung."""
+        Kacheln einer Reihe bekommen gleich viele Zeilen - einzeilige Texte stehen dann mittig. Passt ein einzelnes Wort nicht, wird
+        diese eine Beschriftung kleiner geschrieben; auf der Seite mit den Ordnern alle gleich (0.193.1). Laeuft bei jeder Breitenaenderung."""
         if width < 40 or getattr(grid, '_fit_w', None) == width:
             return
         grid._fit_w = width
         fonts = self._lib_fonts()
         tile = (width - 2 * 2 * LIB_PADX) / 2.0 - 2                    # zwei gleich breite Spalten, Abstand je Seite, 1 px Rahmen
+
+        def passt(l, text, ab):
+            avail = tile - 2 * (l.winfo_fpixels(l.cget('borderwidth')) + l.winfo_fpixels(l.cget('padx'))) - 2 * LIB_MARGIN
+            for i in range(ab, len(fonts)):
+                lines = fit_lines(text, fonts[i].measure, avail)
+                if lines:
+                    return i, lines
+            return len(fonts) - 1, fit_lines(text, fonts[-1].measure, avail, force=True)
+        stufen = [passt(l, text, 0)[0] for _r, l, text in cells]
+        knapp = len(fonts) // 2                                        # (viel zu lange Namen fremder Ordner machen nicht die ganze Seite klein)
+        seite = max([i for i in stufen if i <= knapp] or [0]) if getattr(grid, '_ordner', False) else 0
         out = []
         for row, l, text in cells:
-            avail = tile - 2 * (l.winfo_fpixels(l.cget('borderwidth')) + l.winfo_fpixels(l.cget('padx'))) - 2 * LIB_MARGIN
-            for fnt in fonts:
-                lines = fit_lines(text, fnt.measure, avail)
-                if lines:
-                    break
-            else:
-                fnt, lines = fonts[-1], fit_lines(text, fonts[-1].measure, avail, force=True)
-            out.append((row, l, fnt, lines))
+            i, lines = passt(l, text, seite)
+            out.append((row, l, fonts[i], lines))
         rows = {}
         for row, _l, _f, lines in out:
             rows[row] = max(rows.get(row, 1), len(lines))
-        for row, l, fnt, lines in out:
-            l.tk.call(l._w, 'configure', '-text', chr(10).join(lines), '-font', str(fnt), '-height', rows[row])   # ohne Uebersetzung (schon uebersetzt)
+        zeile = {id(f): f.metrics('linespace') for _r, _l, f, _t in out}
+        hoch = {}
+        for row, _l, fnt, _t in out:
+            hoch[row] = max(hoch.get(row, 0), zeile[id(fnt)] * rows[row])
+        for row, l, fnt, lines in out:                                 # kleinere Schrift: der fehlende Platz wird Rand, sonst waere diese Kachel niedriger als
+            rand = 1 + (hoch[row] - zeile[id(fnt)] * rows[row] + 1) // 2      # ihre Nachbarin und darunter schaute ein blanker Streifen heraus (0.193.1)
+            l.tk.call(l._w, 'configure', '-text', chr(10).join(lines), '-font', str(fnt), '-height', rows[row], '-pady', rand)   # ohne Uebersetzung (schon uebersetzt)
+
+    # Diese Formen stehen vorn auf dem Ordner (0.193.1, Nutzer: „Warum wirken die Kacheln der Ordner so kaputt? ... Kannst du das hübscher
+    # machen?“): groß zuerst, farbig genug fuer den gelben Grund. Ordner ohne Eintrag (fremde Add-ons): _ordner_formen waehlt selbst
+    ORDNER_VORN = {
+        'Schrauben': ('Schraube mit Gewinde', 'Schraubdom mit Gewinde'), 'Zahnräder': ('Schrägzahnrad', 'Schnecke mit Schneckenrad'),
+        'Zahnriemen': ('Zahnriemenscheibe', 'Zahnriemen'), 'Federn': ('Druckfeder', 'Wellenfeder'),
+        'Scharniere': ('Scharnier mit Stift', 'Reibungsscharnier'), 'Steckverbinder': ('Rasthaken', 'Gehäusestecker'),
+        'Vasen': ('Kugelvase', 'Amphore'), 'Haken': ('Wandhaken', 'Lochwandhaken'), 'Rührwerkzeuge': ('Rührbesen', 'Rührbesen, verdreht'),
+        'Kettengeflecht': ('Drachenschuppen', 'Dreieck-Gewebe'), 'QR Code': ('QR-Code',),
+        'Ventilkappen': ('Autoventil (AV)', 'Ventilkappe in Figur'), 'Lithophane': ('Bild farbig', 'Mondlampe')}
+
+    def _ordner_formen(self, folder):
+        """Die ein oder zwei Kacheln, die vorn auf dem Ordner stehen"""
+        es = [e for e, _f in sc.walk_entries(folder.entries)]
+        L = [e for n in self.ORDNER_VORN.get(folder.label, ()) for e in es if e[0] == n]
+
+        def gelb(e):
+            try:
+                r, g, b = (int(str(e[4])[i:i + 2], 16) for i in (1, 3, 5))
+            except (ValueError, IndexError):
+                return False
+            return r > 200 and g > 120 and b < 110
+        return L or sorted(es, key=gelb)[:2]
+
+    def _ordner_bilder(self, cache=None, by='', lazy=True, nur=None):
+        """Ordner-Kacheln zeichnen: ihre Formen sind freigestellte Kachelbilder (wie im Aero-Design, auch in Hell und Dunkel), aus dem
+        Zwischenspeicher oder mitgebracht. -> [(Ordnername, Form, Name im Zwischenspeicher)] der noch fehlenden (_thumb_lazy_step)"""
+        import io
+        fehlt = []
+        for c in ([nur] if nur is not None else self._lib_tiles):
+            t = c._tile
+            if t['kind'] == 'entry' or not c.winfo_exists():
+                continue
+            if t['kind'] == 'back':                              # anderes Design: andere Farbe
+                if t.get('stil') != self._zeichen_stil():
+                    self._zeichen_malen(c)
+                continue
+            t['formen'] = {}
+            for item in self._ordner_formen(t['item']):
+                try:
+                    im = self._tile_img(item)
+                    if im is None and cache is not None:
+                        from PIL import Image
+                        k = self._thumb_key(item, True, by)
+                        png = cache.get(k)
+                        if png is None and not lazy:
+                            im = self._thumb_neu(item, True, cache, k)
+                        elif png is None:
+                            fehlt.append((t['item'].label, item, k))
+                            png = cache.old(k)
+                        if png is not None:
+                            im = Image.open(io.BytesIO(png)).convert('RGBA')
+                    if im is not None:
+                        t['formen'][item[0]] = im
+                except Exception:  # noqa - dann ohne diese Form
+                    pass
+            self._zeichen_malen(c)
+        return fehlt
+
+    def _zeichen_stil(self):
+        return 'aero' if aero.ACTIVE else THEME_NAME if THEME_NAME in aero.ZEICHEN else 'light'
+
+    def _zeichen_malen(self, c):
+        """Bild einer Ordner- oder Zurueck-Kachel zeichnen (aero.folder_img, aero.back_img) und zeigen"""
+        t = c._tile
+        stil = t['stil'] = self._zeichen_stil()
+        t['folder_ph'] = None
+        if render.HAVE_PIL and render.ImageTk:
+            try:
+                if t['kind'] == 'folder':
+                    da = t.get('formen') or {}
+                    im = aero.folder_img(self._tile_f, [da[e[0]] for e in self._ordner_formen(t['item']) if e[0] in da],
+                                         sum(1 for _ in sc.walk_entries(t['item'].entries)), stil)
+                else:
+                    im = aero.back_img(self._tile_f, stil)
+                t['folder_ph'] = render.ImageTk.PhotoImage(im, master=self)
+            except Exception:  # noqa - dann das einfache Zeichen
+                pass
+        self._zeichen_zeigen(c)
+
+    def _zeichen_zeigen(self, c):
+        t = c._tile
+        if t.get('aero'):
+            if t.get('key'):
+                self._tile_shape(c, t['key'][0])
+            return
+        c.delete('all')
+        if t.get('folder_ph') is not None:
+            c.create_image(self.TILE_W / 2.0, self.TILE_TOP / 2.0, image=t['folder_ph'])
+        elif t['kind'] == 'folder':
+            self._draw_folder_icon(c, t['item'])
+        else:
+            self._draw_back_icon(c)
 
     def _draw_folder_icon(self, c, folder):
-        """Ordner-Symbol (honiggelb) mit der Anzahl der enthaltenen Formen."""
+        """Einfaches Ordner-Symbol mit der Anzahl (nur ohne Pillow)."""
         col, dark = '#f5b942', '#c98a1c'
         c.create_polygon(22, 22, 44, 22, 50, 29, 78, 29, 78, 56, 22, 56, fill=dark, outline='')
         c.create_polygon(22, 56, 28, 33, 84, 33, 78, 56, fill=col, outline='')
@@ -3722,7 +3894,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         c.scale('all', 0, 0, self._tile_f, self._tile_f)
 
     def _draw_back_icon(self, c):
-        """Pfeil 'zurueck' (Kehrtwende nach links)."""
+        """Einfacher Pfeil 'zurueck' (nur ohne Pillow)."""
         col = '#8a8f9c'
         c.create_line(70, 22, 70, 40, 34, 40, fill=col, width=5 * self._tile_f, capstyle='round', joinstyle='round')
         c.create_polygon(26, 40, 42, 28, 42, 52, fill=col, outline='')
@@ -3746,6 +3918,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                 t['key'] = None
                 c.delete('all')
                 f.configure(bg=PANEL, highlightthickness=0)
+                f.grid_configure(sticky='new')                  # nicht strecken: unter der Karte liegt der Hintergrund der Seite
                 c.configure(bg=PANEL, width=self.TILE_W + 2)    # + flacher Rahmen 2: gleiche Breite auch in verborgenen Reitern
                 if l.winfo_manager() == 'pack':
                     l.pack_forget()
@@ -3760,13 +3933,10 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                 c.configure(bg=PANEL2, width=self.TILE_W, height=self.TILE_TOP)
                 c.pack_configure(fill='none')
                 f.configure(bg=PANEL2, highlightthickness=1, highlightbackground=LINE)
+                f.grid_configure(sticky='nsew')
                 l.configure(bg=PANEL2)
                 l.pack(pady=(0, 3))
-                if t['kind'] == 'folder':
-                    self._draw_folder_icon(c, t['item'])
-                elif t['kind'] == 'back':
-                    self._draw_back_icon(c)
-        except tk.TclError:
+        except tk.TclError:                                     # (das Bild legt danach _render_thumbs auf)
             pass
 
     def _tile_layout(self, c):
@@ -3803,28 +3973,14 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
             pass
 
     def _tile_shape(self, c, W):
-        """Bild auf der Glaskarte: freigestellte Form (Kachelbild), glaenzender Ordner mit Anzahl oder Zurueck-Pfeil."""
+        """Bild auf der Glaskarte: freigestellte Form (Kachelbild), Ordner mit Formen und Anzahl oder Zurueck-Pfeil."""
         t = c._tile
         c.delete('tshape')
         top = self.TILE_TOP
         cx, cy = W / 2.0, top / 2.0
-        if t['kind'] == 'entry':
-            ph = t.get('shape_ph')
-            if ph is not None:
-                c.create_image(cx, cy, image=ph, tags='tshape')
-        elif t['kind'] == 'folder':
-            fw, fh = int(round(58 * self._tile_f)), int(round(44 * self._tile_f))
-            ph = aero.photo(c, ('folder', fw, fh), lambda: aero.folder_img(fw, fh))
-            t['folder_ph'] = ph                           # festhalten: aero.photo sortiert alte Eintraege aus (PH_MAX)
+        ph = t.get('shape_ph' if t['kind'] == 'entry' else 'folder_ph')
+        if ph is not None:
             c.create_image(cx, cy, image=ph, tags='tshape')
-            n = sum(1 for _ in sc.walk_entries(t['item'].entries))
-            c.create_text(cx, cy + 7 * self._tile_f, text=str(n), fill='#5a3a00', font=('Segoe UI', 11, 'bold'), tags='tshape')
-        else:
-            col, k = '#3f8fd6', self._tile_f
-            c.create_line(70, 22, 70, 40, 34, 40, fill=col, width=5 * k, capstyle='round', joinstyle='round', tags='tshape')
-            c.create_polygon(26, 40, 42, 28, 42, 52, fill=col, outline='', tags='tshape')
-            c.scale('tshape', 0, 0, k, k)
-            c.move('tshape', (W - 100 * k) / 2.0, 0)
         c.tag_raise('tshape', 'tbg')
 
     def _tile_hover(self, c, on):
@@ -3998,6 +4154,25 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         from . import kachelbau
         return kachelbau.form(item)
 
+    def _thumb_key(self, item, glas, by):
+        """Name des Kachelbilds im Zwischenspeicher: freigestellt (glas: Aero, Ordner) oder auf dem Grund der Kachel"""
+        from . import thumbcache
+        cam = self._thumb_cam_aero(item) if glas else self._thumb_cam
+        if glas:
+            return thumbcache.key('rgba', item[0], item[1], sorted(item[2].items()), item[3], item[4], cam.w, cam.h, cam.yaw, cam.pitch, cam.dist,
+                                  render.EDGE, by=by)
+        return thumbcache.key(item[0], item[1], sorted(item[2].items()), item[3], item[4], PANEL2, cam.w, cam.h, cam.yaw, cam.pitch, cam.dist, by=by)
+
+    def _thumb_neu(self, item, glas, cache, k, o=None):
+        """Kachelbild zeichnen und merken -> Bild"""
+        import io
+        img = self._thumb_img(item, glas, o)
+        buf = io.BytesIO()
+        img.save(buf, 'PNG')
+        cache.put(k, buf.getvalue())
+        self._thumb_built += 1
+        return img
+
     def _render_thumbs(self, lazy=False):
         """Kachelbilder der Bibliothek. Fertige Bilder kommen aus dem Zwischenspeicher (thumbcache: neben den Einstellungen, gilt
         nur fuer genau diesen Programmstand und Hintergrund); nur fehlende werden gebaut und gezeichnet. lazy (Designwechsel; Aero seit
@@ -4027,14 +4202,10 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         by = gl_stand() if getattr(self, 'gpu', None) is not None else 'cpu'
         for i, (c, item) in enumerate(self._thumb_items):
             try:
+                if self._thumb_fertig(c, item):
+                    continue
                 if pil:
-                    if glas:
-                        ca = self._thumb_cam_aero(item)
-                        k = thumbcache.key('rgba', item[0], item[1], sorted(item[2].items()),
-                                           item[3], item[4], ca.w, ca.h, ca.yaw, ca.pitch, ca.dist, render.EDGE, by=by)
-                    else:
-                        k = thumbcache.key(item[0], item[1], sorted(item[2].items()), item[3], item[4], PANEL2, cam.w, cam.h,
-                                           cam.yaw, cam.pitch, cam.dist, by=by)
+                    k = self._thumb_key(item, glas, by)
                     png = cache.get(k)
                     if png is None and lazy:
                         if not glas:
@@ -4045,12 +4216,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                             continue                             # leere Karte
                     if png is None:
                         self._sp(T('Vorschaubild: %s') % T(item[0]), 0.25 + 0.14 * i / n)
-                        img = self._thumb_img(item, glas)
-                        buf = io.BytesIO()
-                        img.save(buf, 'PNG')
-                        png = buf.getvalue()
-                        cache.put(k, png)
-                        self._thumb_built += 1
+                        img = self._thumb_neu(item, glas, cache, k)
                     else:
                         img = Image.open(io.BytesIO(png))
                         img.load()
@@ -4063,6 +4229,7 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
                                              bg=PANEL2)
             except Exception:  # noqa
                 pass
+        pend += self._ordner_bilder(cache, by, lazy)
         if pend:
             self._thumb_lazy_step(pend, cache)
         elif cache is not None:
@@ -4151,24 +4318,25 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
         from . import kachelbau
         self._thumb_lazy = None
         if first:
-            pend.sort(key=lambda p: 1 if p[1][1] in kachelbau.ARTEN else 2 * (p[1][1] in self.THUMB_HEAVY))      # stabil: leichte zuerst
+            pend.sort(key=lambda p: (0.5 if isinstance(p[0], str) else 1) if p[1][1] in kachelbau.ARTEN else 2 * (p[1][1] in self.THUMB_HEAVY))      # stabil: leichte zuerst, dann die fuer die Ordner
             self._thumb_wait0 = None
             self._thumb_bau_zu()
-            bau = [p[1] for p in pend if p[1][1] in kachelbau.ARTEN]
+            bau = list({id(p[1]): p[1] for p in pend if p[1][1] in kachelbau.ARTEN}.values())      # (eine Form fuer Kachel und Ordner)
             if bau:
                 self._thumb_bau = kachelbau.Bau(bau)
             self._thumb_lazy = self.after(60, lambda: self._thumb_lazy_step(pend, cache, False))
             return
         import io
+        from PIL import Image
         while pend:
-            c, item, k = pend[0]
-            o = False
-            if self._thumb_bau is not None and item[1] in kachelbau.ARTEN:
+            c, item, k = pend[0]                                 # c = Kachel oder Name des Ordners
+            o, png = False, cache.get(k)                         # (eben fuer den Ordner gezeichnet: gleich nehmen)
+            if png is None and self._thumb_bau is not None and item[1] in kachelbau.ARTEN:
                 o = self._thumb_bau.hole(item)
                 if o is None:                                    # noch nicht fertig
                     self._thumb_lazy = self.after(40, lambda: self._thumb_lazy_step(pend, cache, False))
                     return
-            if not o and item[1] in self.THUMB_HEAVY and self._user_idle_ms() < self.THUMB_IDLE_MS:
+            if png is None and not o and item[1] in self.THUMB_HEAVY and self._user_idle_ms() < self.THUMB_IDLE_MS:
                 w0 = getattr(self, '_thumb_wait0', None)
                 if w0 is None:
                     self._thumb_wait0 = w0 = time.perf_counter()
@@ -4178,18 +4346,26 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
             self._thumb_wait0 = None
             pend.pop(0)
             try:
-                if not c.winfo_exists():
+                ordner = isinstance(c, str)
+                if not ordner and not c.winfo_exists():
                     continue
-                glas = bool(aero.ACTIVE)                         # (ein Designwechsel bricht den alten Leerlauf-Bau ab)
-                img = self._thumb_img(item, glas, o or None)
-                buf = io.BytesIO()
-                img.save(buf, 'PNG')
-                cache.put(k, buf.getvalue())
-                self._thumb_built += 1
-                self._tile_thumb(c, img) if glas else self._thumb_show(c, img)
+                glas = ordner or bool(aero.ACTIVE)               # (ein Designwechsel bricht den alten Leerlauf-Bau ab)
+                if png is not None:
+                    img = Image.open(io.BytesIO(png))
+                    img.load()
+                else:
+                    img = self._thumb_neu(item, glas, cache, k, o or None)
+                if ordner:                                       # (ueber den Namen: ein Add-on kann die Seite inzwischen neu gebaut haben)
+                    for q in self._lib_tiles:
+                        if q._tile['kind'] == 'folder' and q._tile['item'].label == c and q.winfo_exists():
+                            q._tile.setdefault('formen', {})[item[0]] = img
+                            self._zeichen_malen(q)
+                else:
+                    self._tile_thumb(c, img) if glas else self._thumb_show(c, img)
             except Exception:  # noqa
                 continue
-            break
+            if png is None:
+                break
         if pend:
             if self._thumb_built % 30 == 0:                      # falls HoneyCAD vorher zugeht
                 cache.save()
@@ -4203,9 +4379,11 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
 
     def _show_tab(self, name):
         for n, fr in self.tab_frames.items():
-            fr.pack_forget()
+            if n != name:                                        # der offene Reiter bleibt haengen: kurz aus- und wieder eingehaengt zeichnete Tk seine Seite nicht neu (leer)
+                fr.pack_forget()
             self.tab_btns[n].set_active(n == name)
-        self.tab_frames[name].pack(fill='both', expand=True)
+        if not self.tab_frames[name].winfo_manager():
+            self.tab_frames[name].pack(fill='both', expand=True)
         self._cur_tab = name
 
     def _sync_list(self):
@@ -8593,14 +8771,15 @@ class App(HistoryMixin, HollowMixin, MoldMixin, NegMoldMixin, FlatBoxMixin, Stam
 
     @staticmethod
     def _lib_obj(entry):
-        if entry[1] == 'mech' and entry[2].get('style') == 'relief':         # rechnet laenger: sofort grob, das Fenster macht es fertig
+        if entry[1] == 'mech':
             from . import mechgen as mg
-            return mg.quick_obj(entry[2], entry[0])
+            if entry[2].get('style') in mg.SLOW:                 # rechnet laenger: sofort grob, das Fenster macht es fertig
+                return mg.quick_obj(entry[2], entry[0])
         return sc.new_from_lib(entry)
 
     def _new_obj(self, entry):
         o = self._lib_obj(entry)
-        if entry[1] == 'mech' and entry[2].get('style') == 'relief':
+        if entry[1] == 'mech' and o.params.get('mech_draft'):
             self._mech_new_id = o.id
         return o
 

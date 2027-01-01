@@ -1,0 +1,20 @@
+# HoneyCAD add-on description / Beschreibung eines HoneyCAD-Add-ons.
+# HoneyCAD reads this file WITHOUT running any code (like Blender's blender_manifest.toml).
+# HoneyCAD liest diese Datei, OHNE Code auszufuehren (wie Blenders blender_manifest.toml).
+
+schema_version = 1
+name = "Lithophane"
+version = "0.1.0"
+author = "HoneyCAD"
+honeycad_min = "0.193.0"
+
+description = "Leuchtbilder aus deinen Fotos: als Platte, Herz, Fensterbild, Lichtkasten, Halbrund, Lampe (rund, konisch, eckig) oder Kugel. Einfarbig in Weiß oder farbig mit Cyan, Magenta, Gelb und Weiß. Mit Fuß, Deckel, Platz für LED-Lichter und frei wählbarer Kabel-Aussparung. Die Vorschau zeigt, wie das Stück mit Licht aussieht."
+description_en = "Glowing pictures from your photos: as a plate, heart, window picture, light box, arc, lamp (round, conical, angular) or ball. In plain white or in colour with cyan, magenta, yellow and white. With stand, lid, room for LED lights and a cable opening you can place freely. The preview shows how the piece looks with the light on."
+location = "Rechts in der Bibliothek: Reiter „Generator“, Ordner „Lithophane“"
+location_en = "Library on the right: tab “Generator”, folder “Lithophanes”"
+
+[permissions]
+Dateien = "liest nur die Bilder, die du auswählst"
+
+[permissions_en]
+files = "only reads the pictures you choose"

@@ -30,7 +30,7 @@ MANIFEST = 'addon.toml'
 API_VERSION = 1
 KEY_ON = 'addons_on'            # einstellungen.json: Liste der aktiven Add-ons (Ordnernamen)
 KEY_OWN = 'addons_known'        # einstellungen.json: eigene Add-ons, die schon einmal von selbst eingeschaltet wurden
-OWN = ('PictureImport', 'CYMKMischer', 'Wandloecher', 'Colorierer', 'Aufnahme', 'ObjektSeparieren')   # gehoeren zu HoneyCAD: ab Werk an (0.164.0)
+OWN = ('PictureImport', 'CYMKMischer', 'Wandloecher', 'Colorierer', 'Aufnahme', 'ObjektSeparieren', 'Lithophane')   # gehoeren zu HoneyCAD: ab Werk an (0.164.0)
 KEY_SET = 'addon_settings'      # einstellungen.json: eigene Einstellungen je Add-on {Ordnername: {...}}
 MENUS = {'file': '_file_menu', 'edit': '_edit_menu', 'view': '_view_menu', 'functions': '_func_menu',
          'options': '_opt_menu'}
@@ -96,6 +96,12 @@ class Info:
         return {str(k): str(v) for k, v in p.items()} if isinstance(p, dict) else {}
 
     @property
+    def requires(self):
+        """Ordnernamen der Add-ons, ohne die dieses nicht arbeitet (addon.toml: requires = ["..."], seit 0.193.0). Sie gehen mit an."""
+        v = self.meta.get('requires', [])
+        return [str(k) for k in ([v] if isinstance(v, str) else v if isinstance(v, list) else []) if str(k) != self.key]
+
+    @property
     def usable(self):
         return self.problem is None
 
@@ -142,6 +148,16 @@ def _import(info):
     return mod
 
 
+def load_generators(folder, modul):
+    """Hilfsprozess eines Generator-Fensters (hc.rechner): nur das Rechenteil eines Add-ons laden und seine Generatoren anmelden, ohne register(api)
+    und ohne Fenster (seit 0.193.0)"""
+    from . import mechgen
+    info = Info(folder, os.path.basename(os.path.normpath(folder)))
+    m = importlib.import_module(_import(info).__name__ + '.' + modul)
+    for spec in m.GENERATORS:
+        mechgen.anmelden(spec, info.key)
+
+
 def serve(folder):
     """Hilfsprozess ohne Fenster (hc.worker, Aufgabe "addon", seit 0.177.0): farm.py des Add-ons arbeitet Auftraege von der Standardeingabe ab"""
     if not os.path.isfile(os.path.join(folder, 'farm.py')):
@@ -167,6 +183,7 @@ class Manager:
         self.infos = {}            # Ordnername -> Info
         self.loaded = {}           # Ordnername -> (Modul, api)
         self.errors = {}           # Ordnername -> kurzer Fehlertext
+        self.also = []             # was das letzte enable / disable im Fenster ausserdem umgeschaltet hat (Ordnernamen)
 
     # ------------------------------------------------------------ Liste, Zustand
     def rescan(self):
@@ -207,9 +224,13 @@ class Manager:
             self.app.settings[KEY_OWN] = known + new
             self._save_wanted(self.wanted() + new)
 
-    def enable(self, key, save=True):
+    def enable(self, key, save=True, _weg=()):
         """Laden + register(api). save: im Fenster eingeschaltet -> gemerkt, aber nur wenn es klappt (wie Blender); beim
-        Programmstart (save=False) bleibt ein gemerktes Add-on gemerkt, auch wenn es diesmal scheitert."""
+        Programmstart (save=False) bleibt ein gemerktes Add-on gemerkt, auch wenn es diesmal scheitert. Was es braucht (Info.requires), geht
+        vorher mit an und bleibt es auch (seit 0.193.0); self.also nennt, was dazukam."""
+        from . import i18n
+        if not _weg:
+            self.also = []
         info = self.infos.get(key)
         if info is None:
             return False
@@ -218,6 +239,15 @@ class Manager:
         if not info.usable:
             self.errors[key] = info.problem
             return False
+        for q in info.requires:
+            if q in self.loaded or q in _weg:                    # (im Kreis: das andere ist schon unterwegs)
+                continue
+            if not self.enable(q, True, _weg + (key,)):
+                name = self.infos[q].name if q in self.infos else q
+                self.errors[key] = i18n.T('braucht das Add-on „%s“, und das ließ sich nicht einschalten' if q in self.infos else
+                                          'braucht das Add-on „%s“, und das fehlt im Ordner „AddOn“') % name
+                return False
+            self.also.append(q)
         api = AddonAPI(self.app, self, info)
         try:
             mod = _import(info)
@@ -236,7 +266,13 @@ class Manager:
         return True
 
     def disable(self, key, save=True):
+        """Ausschalten. Im Fenster (save) gehen die Add-ons mit aus, die ohne dieses nicht arbeiten (self.also)"""
         if save:
+            mit = []
+            for q in [k for k, i in self.infos.items() if k in self.loaded and key in i.requires]:
+                self.disable(q)
+                mit += [q] + self.also
+            self.also = mit
             self._save_wanted([k for k in self.wanted() if k != key])
         mod, api = self.loaded.pop(key, (None, None))
         ok = True
@@ -296,6 +332,8 @@ class AddonAPI:
         self._features = []                   # eigene Merkmale (add_feature, seit 0.139.0)
         self._mcp = []                        # MCP-Werkzeuge (add_mcp_tool, seit 0.152.0)
         self._quit = []                       # Fragen vor dem Beenden (on_quit, seit 0.152.0)
+        self._gens = []                       # Generatoren (add_generators, seit 0.193.0)
+        self._tiles = []                      # Kachel-Ordner (add_tiles, seit 0.193.0): (Reiter, Ordner, Bilder)
 
     # ------------------------------------------------------------ Sprache
     @property
@@ -527,6 +565,34 @@ class AddonAPI:
         mcptools.add_extra(name, description, schema, fn, write, title, self.key)
         self._mcp.append(name)
 
+    # ------------------------------------------------------------ Generatoren und Kacheln (seit 0.193.0)
+    def add_generators(self, module):
+        """Eigene Generatoren: module = ein Modul des Add-ons (from . import gen) mit der Liste GENERATORS. Jeder Eintrag ist ein dict: style, label,
+        defaults, help, print, fields und calc(d) -> dict(parts=[dict(mesh=Manifold, color, name)], facts, notes); dazu frei, was hc/mechgen.py bei
+        EXTERN aufzaehlt. Das Fenster, die Vorschau, Profile, Rueckgaengig, „Generator bearbeiten“ und die KI-Werkzeuge kommen von HoneyCAD.
+        Gerechnet wird meist in einem Hilfsprozess: das Modul und die __init__.py duerfen beim Laden kein Fenster und kein Tk brauchen."""
+        from . import mechgen
+        for spec in module.GENERATORS:
+            mechgen.anmelden(spec, self.key, (self.folder, module.__name__.rsplit('.', 1)[-1]))
+            self._gens.append(spec['style'])
+
+    def add_tiles(self, folder, entries, images=None, tab='Generator'):
+        """Ordner mit Kacheln rechts in der Bibliothek: entries = [(Beschriftung, 'mech', {'style': ..., Werte}, (B, T, H) in mm, Farbe)];
+        images = {Beschriftung: PNG-Datei mit durchsichtigem Grund} fuer fertige Kachelbilder (sonst zeichnet HoneyCAD die Form)"""
+        from . import scene as sc
+        lib = dict(sc.CATEGORIES)[tab]
+        f = sc.Folder(folder, entries)
+        lib.append(f)
+        sc.TILE_IMG.update(images or {})
+        self._tiles.append((tab, f, list(images or {})))
+        self._lib_new(tab)
+
+    def _lib_new(self, tab):
+        try:
+            self.app._lib_neu(tab)
+        except AttributeError:                                   # (Tests ohne Fenster)
+            pass
+
     def on_quit(self, callback):
         """callback() vor dem Beenden von HoneyCAD: False = nicht beenden (z. B. weil im Fenster des Add-ons noch etwas offen ist und
         der Nutzer es behalten will). Seit 0.152.0."""
@@ -539,6 +605,21 @@ class AddonAPI:
 
     def _cleanup(self):
         from . import scene as sc
+        if self._gens:
+            from . import mechgen
+            w = getattr(self.app, '_mech_win', None)
+            if w is not None and self.app._mech_def.get('style') in self._gens:       # sein Fenster ist offen
+                self.app._mech_close(keep=True)
+            for st in self._gens:
+                mechgen.abmelden(st)
+            self._gens = []
+        for tab, f, bilder in self._tiles:
+            lib = dict(sc.CATEGORIES)[tab]
+            lib[:] = [e for e in lib if e is not f]
+            for b in bilder:
+                sc.TILE_IMG.pop(b, None)
+            self._lib_new(tab)
+        self._tiles = []
         if self._mcp:
             from . import mcptools
             for n in self._mcp:

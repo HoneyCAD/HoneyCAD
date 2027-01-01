@@ -276,6 +276,7 @@ LIBRARY_GEN = [
 ]
 
 CATEGORIES = [('Basis', LIBRARY), ('Spezial', LIBRARY_SPECIAL), ('Generator', LIBRARY_GEN)]
+TILE_IMG = {}                                    # Beschriftung einer Kachel -> fertiges Bild (AddonAPI.add_tiles, seit 0.193.0)
 
 
 def walk_entries(lib, folder=None):
@@ -1101,7 +1102,7 @@ def evaluate_netz(members, merken=None):
     return None if r is None else r[:5]
 
 
-def _verschneide(members, merken=None):
+def _verschneide(members, merken=None, frei=False):
     """evaluate_netz, dazu der Name des Netzes im Zwischenspeicher (None: nicht dort)"""
     import numpy as np
     if not csg.HAVE_MANIFOLD:
@@ -1131,6 +1132,9 @@ def _verschneide(members, merken=None):
         colors[i] = c
     name = netzcache.inhalt(solids, holes) if merken else None
     res = netzcache.get(name) if name else None
+    if res is None and frei and not holes:                  # die Koerper beruehren sich nicht: nebeneinander legen genuegt
+        V = np.concatenate([A for A, _c in solids]).reshape(-1, 3).astype(np.float32)
+        res = V, np.arange(len(V), dtype=np.uint32).reshape(-1, 3), np.concatenate([c for _a, c in solids])
     if res is None:
         from . import fleck
         dauer, res = 0.0, fleck.netz(solids, holes)         # kleine Teile an einem riesigen Netz: nur die Stelle rechnen
@@ -1320,10 +1324,11 @@ def _normalize_base(polys, c0, s0):
     return base
 
 
-def make_group(objs):
+def make_group(objs, frei=False):
+    """frei: die Koerper beruehren sich nachweislich nicht (Farbteile eines Lithophans auf der Platte), das Verschneiden entfaellt"""
     from . import npmesh
     objs = [o.clone() for o in objs]                        # der Stand von jetzt: waehrend des Verschneidens kann das Fenster weiterlaufen
-    r = _verschneide(objs)
+    r = _verschneide(objs, frei=frei)
     if r is not None:                                       # schneller Weg: numpy-Felder direkt nach/aus manifold
         V, T, ci, colors, only_holes, name = r
         if not len(T):

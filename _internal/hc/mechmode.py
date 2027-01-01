@@ -10,6 +10,7 @@ Knopf "Generator bearbeiten" bei den Eigenschaften.
 
 Die Vorschau folgt dem Regler; steht er still, kommt dasselbe Ergebnis in den Entwurf. Was laenger rechnet (mechgen.SCHWER oder gemessen),
 rechnet seit 0.191.0 ein Hilfsprozess (hc.rechner), das Fenster bleibt dabei bedienbar."""
+import json
 import tkinter as tk
 
 from . import hollow as hw
@@ -19,7 +20,7 @@ from . import profiles as pr
 from . import rechner
 from .hollowmode import _ToolWin, _num, aero_sb
 
-PV_VIEWS = {'iso': (-32.0, 40.0), 'top': (0.0, 89.0), 'side': (0.0, 6.0), 'cast': (-22.0, 16.0), 'sil': (-22.0, 16.0)}
+PV_VIEWS = {'iso': (-32.0, 40.0), 'top': (0.0, 89.0), 'side': (0.0, 6.0), 'cast': (-22.0, 16.0), 'sil': (-22.0, 16.0), 'light': (-16.0, 12.0)}
 XRAY_ALPHA = 0.3                                                 # Vorschau "X-Ray" (seit 0.114.1)
 NEBEN = 0.05                                                     # so lange (s) darf das Fenster selbst rechnen, dann uebernimmt der Hilfsprozess
 RUHE = 200                                                       # so lange (ms) muss der Regler stehen, bis das Teil in den Entwurf kommt
@@ -43,6 +44,8 @@ class MechMixin:
         """Fenster fuer das gewaehlte (oder uebergebene) Generator-Teil oeffnen."""
         if o is None:
             o = self.sel[0] if len(self.sel) == 1 else None
+        if mg.is_mech(o) and mg.fremd(o) is not None and not self._mech_addon_an(mg.fremd(o)[1]):
+            return
         if not mg.is_mech(o):
             self.nein('Generator: zuerst ein Teil aus den Ordnern „Zahnräder“, „Zahnriemen“, „Federn“, „Vasen“ oder „Schrauben“ wählen (Reiter „Generator“)')
             return
@@ -77,14 +80,37 @@ class MechMixin:
             from . import reliefcalc as rlf
             views = [('iso', 'Schräg'), ('top', 'Von oben'), ('side', 'Von der Seite'), ('xray', 'X-Ray'), ('cast', 'Fertiger Guss'), ('sil', 'Silikonform')]
             t.info_button(rlf.INFO_TITLE, rlf.INFO, rlf.INFO_NOTE)
+        spec = mg.EXTERN.get(st0) or {}                          # Generator aus einem Add-on: eigene Ansichten und eigener Info-Knopf
+        views = spec.get('views') or views
+        if spec.get('info'):
+            t.info_button(*spec['info'])
         t.preview_setup(views, None, cols=3 if len(views) > 4 else None, job=self._mech_jobs)
         t.pv['still'] = 0.8                                      # (die Schnecke braucht 0.6 s je Schritt: das Bild flackerte beim Ziehen)
-        t.pv['yaw'], t.pv['pitch'] = PV_VIEWS['iso']
+        t.pv['yaw'], t.pv['pitch'] = PV_VIEWS.get(views[0][0], PV_VIEWS['iso'])
         for key, b in t.pv['btn'].items():
             b._cmd = (lambda k=key: self._mech_view(k))
         t.on_rebuild = self._mech_build
         self._mech_build()
         self._mech_poll()
+
+    def _mech_addon_an(self, key):
+        """Das Teil kommt aus einem Add-on, das gerade aus ist: anbieten, es einzuschalten (seit 0.193.0) -> ist es jetzt an?"""
+        from tkinter import messagebox
+        man = self._addons
+        man.rescan()
+        titel = i18n.T('Generator')
+        if key not in man.infos:
+            messagebox.showinfo(titel, i18n.T('Dieses Teil stammt aus dem Add-on „%s“. Das fehlt im Ordner „AddOn“. Das Teil bleibt, wie es ist, nur seine '
+                                              'Einstellungen lassen sich ohne das Add-on nicht ändern.') % (key or '?'), parent=self)
+            return False
+        name = man.infos[key].name
+        if not messagebox.askyesno(titel, i18n.T('Dieses Teil stammt aus dem Add-on „%s“, und das ist gerade aus.') % name + chr(10) * 2
+                                   + i18n.T('Jetzt einschalten und das Teil öffnen?'), parent=self):
+            return False
+        if not man.enable(key):
+            messagebox.showerror(titel, i18n.T('Fehler: %s') % i18n.T(man.errors.get(key, '?')), parent=self)
+            return False
+        return True
 
     def _mech_view(self, key):
         t = self._mech_win
@@ -191,7 +217,7 @@ class MechMixin:
 
         def work():
             try:
-                r = rech.rechne(d, i18n.LANG)
+                r = rech.rechne(d, i18n.LANG, mg.quelle(st))
             except rechner.Keiner:
                 if self._mech_rech is not rech:                  # (Fenster zu)
                     return None
@@ -233,7 +259,14 @@ class MechMixin:
             if mode == 'xray':                                   # durchsichtig mit Kanten: Stift, Kegel, Mulden innen sichtbar
                 return [(m, c, XRAY_ALPHA) for m, c in items]
             return items
-        return dict(build=build, edges=res['n'] < mg.KANTEN and not (big and d['edge'] != 'none'), info=self._mech_text(res))
+        sz = dict(build=build, edges=res['n'] < mg.KANTEN and not (big and d['edge'] != 'none'), info=self._mech_text(res))
+        licht = (mg.EXTERN.get(d['style']) or {}).get('light')
+        if licht is not None and res['raw'].get('licht'):        # Ansicht „Mit Licht“ (Lithophane): Lampe und Raum gelten sofort, ohne neu zu rechnen
+            from .preview3d import Leuchten
+            sz['leuchten'] = L = Leuchten(**res['raw']['licht'])
+            persp = not getattr(getattr(self, 'cam', None), 'ortho', False)
+            sz['bild'] = lambda mode, r, w, h, yaw, pitch: r.glow(L, w, h, yaw, pitch, persp=persp, **licht(self._mech_def)) if mode == 'light' else None
+        return sz
 
     def _mech_halt(self):
         """Das Teil soll doch noch nicht in den Entwurf"""
@@ -413,10 +446,31 @@ class MechMixin:
     def _mech_set(self, key, value, rebuild=False):
         d, again = mg.on_change(self._mech_def, key, value)
         self._mech_def = d
+        if key in ((mg.EXTERN.get(d['style']) or {}).get('view_keys') or ()):
+            return self._mech_nur_ansicht(rebuild)
         self._mech_touch(rebuild or again or self._mech_visible(d) != self._mech_sig)
         self._mech_readouts()                                    # Lesefelder (Blindenschrift) sofort mitziehen
         if getattr(self, '_vimg_win', None) is not None:         # Fenster "Bild bearbeiten" ist offen: dort mitziehen
             self._vimg_follow(key, d.get(key))
+
+    def _mech_nur_ansicht(self, rebuild):
+        """Ein Wert, der nur die Vorschau aendert (Licht): neu zeichnen, das Teil im Entwurf merkt ihn sich und bleibt sonst, wie es ist"""
+        t, o = self._mech_win, self._mech_obj()
+        if o is not None and not self._mech_due:
+            if not self._mech_changed:
+                self.push_undo()
+                self._mech_changed = True
+            o.params['mech'] = json.dumps(self._mech_def)
+        if t is None:
+            return
+        if rebuild:
+            y = t.canvas.yview()[0]
+            self._mech_build()
+            t.canvas.yview_moveto(y)
+        if t.pv is not None and t.pv['mode'] != 'light' and 'light' in t.pv['btn']:
+            self._mech_view('light')                             # sonst saehe man nichts von der Aenderung
+        else:
+            t._pv_draw()
 
     def _mech_profile_apply(self, d):
         """Profil uebernehmen (seit 0.133.0): alle Werte auf einmal, Teil und Fenster neu"""
@@ -446,7 +500,8 @@ class MechMixin:
             elif f['t'] == 'hint':
                 t.hint(f['text'](d) if callable(f['text']) else f['text'])
             elif f['t'] == 'button':                             # Knopf: ruft die Methode f['act'] des Fensters auf
-                t.w['btn_' + f['act']] = t.wide(f['label'], False, getattr(self, f['act']), f['label'])
+                a = f['act']                                     # (Add-ons geben eine Funktion, sie bekommt das Hauptfenster)
+                t.w['btn_' + getattr(a, '__name__', str(a))] = t.wide(f['label'], False, (lambda a=a: a(self)) if callable(a) else getattr(self, a), f['label'])
             elif f['t'] == 'chips' and f.get('pick'):            # Auswahl mit Vorschaubild statt vieler Knoepfe (Muster der Vase)
                 t.w[k] = getattr(self, f['pick'])(t, f, d, setter)
             elif f['t'] == 'chips':

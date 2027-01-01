@@ -1908,7 +1908,7 @@ class Dimensioner:
         import json
         from . import mechgen as mg
         try:
-            return mg.norm(json.loads(m.params['mech']))
+            return None if mg.fremd(m) else mg.norm(json.loads(m.params['mech']))
         except Exception:  # noqa
             return None
 
